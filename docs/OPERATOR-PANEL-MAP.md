@@ -13,7 +13,7 @@ O serviço publicado no EasyPanel (**`trading-lab`**, comando **`v4-ops`**) escu
 | **Menu do dia a dia** | `panel_ops_html` (`src/panel_ops_html.py`) | Depois de `GET /login`, com cookie de operador (`DASHBOARD_OPERATOR_SESSION` no ambiente do container). `GET /` vira **Central** com menu lateral. |
 | **Command Panel v1** (página única) | `render_page` (`src/v4_web_dashboard.py`) | `GET /` **somente** quando a variável de sessão de operador **não** está definida (modo bearer/HTML legado). Com sessão de operador ligada, esta página **não** aparece em `/` — o menu da Central toma o lugar. |
 
-Rotas do menu (após login): **`/`** (Central), **`/sinais`**, **`/estrategias`**, **`/analise-google`**, **`/ordens`**, **`/historico`**, **`/prodigy`**, **`/performance`**. Ainda não há item de menu para Tá Barato nem melhoria contínua (eventos de evolução).
+Rotas do menu (após login, **Shell v3 N73**): **`/`** (Central/Overview), **`/sinais`** (Feed), **`/estrategias`** (Strategy), **`/backtest`** (stub research), **`/ordens`**, **`/performance`**, **`/historico`** (Journal), **`/prodigy`**, **`/analise-google`**. Sidebar agrupa Visão → Pipeline → Execução → Pesquisa. Ainda não há Tá Barato no menu.
 
 JSON de monitoramento (Bearer, como antes): **`GET /api/status`** — inclui `command_panel`, `platform_health` e chaves citadas abaixo, **independente** de qual superfície HTML você usaria.
 

@@ -13,6 +13,7 @@ from strategy_data_adapter import load, num, timestamp
 MIN_TRADES = 5
 WINDOW_DAYS = 15
 PEARL_TOP_N = 10
+PRODIGY_YOUNG_MAX_DAYS = 183
 
 
 def pearl_sort_key(row: dict) -> tuple[float, float, float, float]:
@@ -47,6 +48,20 @@ def is_pearl_candidate(item: dict) -> bool:
   return True
 
 
+def is_prodigy_young_candidate(item: dict) -> bool:
+  """Prodígio sub-session: good 15d screen plus canonical history under six months."""
+  if not is_pearl_candidate(item):
+    return False
+  span = item.get('history_span_days')
+  if span is None:
+    return False
+  try:
+    days = int(span)
+  except (TypeError, ValueError):
+    return False
+  return 0 <= days <= PRODIGY_YOUNG_MAX_DAYS
+
+
 def calculate(base, now=None):
     now = now or datetime.now(timezone.utc)
     start = now - timedelta(days=WINDOW_DAYS)
@@ -65,6 +80,10 @@ def calculate(base, now=None):
                     # for descriptive win/loss metrics only, never as net returns.
                     chosen.append((closed, gross))
             chosen.sort()
+            all_closed = [timestamp(t['CloseDate']) for t in trades]
+            if all_closed:
+                span_days = (max(all_closed) - min(all_closed)).days
+                item['history_span_days'] = span_days
             n=len(chosen)
             item['closed_trades_15d']=n
             if n < MIN_TRADES:

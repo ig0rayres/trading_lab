@@ -89,7 +89,9 @@
 | N62 | N | Inbox Sinais: top 10 por retorno 15d; pérola sem pending/TV; P/L>0; LIVE false | concluida | 6 | observability | ISS-024 fechado · PR #84–#85 · homolog. 2026-11-27 | *(abaixo)* |
 | N63 | N | Campanha SINAIS-3F frente 1: pérola = centro + critérios visíveis; LIVE false | concluida | 6 | observability | SINAIS-3F · PR #87 · homolog. operador 2026-11-27 | *(abaixo)* |
 | N64 | N | SINAIS-3F frente 2: adotar na pérola = execução demo; C2 elegível; live-ready path | concluida | 6 | observability, paper-gateway | SINAIS-3F frente 2 · homolog pendente | *(abaixo)* |
-| N65 | N | SINAIS-3F frente 3: adotado → ordens demo automáticas; mesmo path live-ready | planejada | 6 | paper-gateway, signal-gate-a | pós-N64 · ordens demo | *(abaixo)* |
+| N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | planejada | 6 | observability | `/pmo plan` 2026-11-30 | *(abaixo)* |
+| N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | planejada | 7 | observability, paper-gateway | pós-N66 · reverte drift N62 | *(abaixo)* |
+| N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N67 | *(abaixo)* |
 
 \* D5: código + CI + `docs/HOMOLOGATION.md`; fill real Alpaca permanece passo operador (Feature 5 `[ ]` único critério).
 
@@ -7720,10 +7722,77 @@ Avoid: enviar ordem nesta sprint; live host; inventar API C2 nova; pérola multi
 
 ---
 
-## Sprint N65 — SINAIS-3F frente 3: adotado → ordens demo (automático)
+## Sprint N66 — Contrato plataforma: Sinais + Prodígio; operar demo/paper
 
 > Categoria: N  
 > Status: planejada  
+> Gerado via: `/pmo plan` 2026-11-30 · campanha **PLATAFORMA-CONTRATO**  
+> titulo_humano: Uma verdade só — Sinais no centro, Prodígio &lt;6m, gates para operar  
+> resumo_humano: Documento canônico, REQUIREMENTS alinhado, N65 congelado até fila Sinais correta. LIVE false.  
+> Gate: `docs/PRODUCT-PLATFORM.md` + Feature 9 sem drift N62; N65 `on_hold` no índice; operador valida contrato  
+> Brief: `docs/.briefs/N66.brief.md`  
+> Depende de: N64 `main`  
+> LIVE_TRADING_ENABLED: false  
+> plan_only: true  
+
+### Em uma frase
+
+Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67 deve corrigir no código.
+
+### O que muda para você
+
+- **Sinais** (não “pérola”) = terceiros assináveis + números na tela.
+- **Prodígio** = sub-sessão &lt;6 meses.
+- **Operar** = defaults demo/paper, gates calibrados — não bloquear tudo por padrão.
+- **N65** só depois da lista certa.
+
+| nº | Entrega | Como você confere |
+|----|---------|-------------------|
+| 1 | Contrato escrito | `docs/PRODUCT-PLATFORM.md` |
+| 2 | REQ sem contradição | Feature 9 lista Sinais ≠ só N62 |
+| 3 | N65 pausado | Índice ROADMAP `on_hold` |
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [x] | P | N66.0 `PRODUCT-PLATFORM.md` + operador assina | — |
+| [x] | P | N66.1 Reescrever Feature 4/9 (Sinais/Prodígio/N55/N62) | N66.0 |
+| [x] | P | N66.2 Mapa drift mockups × `main` + ISS-019/024 nota | N66.0 |
+| [x] | P | N66.3 Política operar: defaults demo + gates (doc) | N66.0 |
+| [x] | P | N66.4 Marcar N65 on_hold + campanha PLATAFORMA-CONTRATO | N66.1 |
+
+### Fora de escopo N66
+
+- Código de fila/UI (→ **N67**).  
+- Laço ordens (→ **N65** após N67).
+
+---
+
+## Sprint N67 — Reconciliar lista Sinais (código)
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo plan` 2026-11-30 · **bloqueia N65**  
+> titulo_humano: A tela Sinais lista terceiros com métricas; Prodígio vira sub-sessão  
+> resumo_humano: Reverte drift N62 na hero; multiplataforma; renomear pérola→Sinais; refresh partial não esvazia lista. LIVE false.  
+> Gate: pytest painel; homolog lista &gt;0 quando volume tem elegíveis; assinar inalterado N64  
+> plan_only: true  
+> Depende de: N66  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [x] | P | N67.0 Git First fila + rank janelas | N66 |
+| [x] | M | N67.1 `build_preapproval_queue` multiplataforma | N67.0 |
+| [x] | M | N67.2 UI **Sinais** + sub **Prodígio** &lt;6m | N67.1 |
+| [x] | M | N67.3 Métricas/histórico na linha | N67.1 |
+| [x] | M | N67.4 Testes + regressão N64 adopt | N67.2–N67.3 |
+| [ ] | P | N67.5 Homolog operador + merge `main` | N67.4 |
+
+---
+
+## Sprint N65 — SINAIS-3F frente 3: adotado → ordens demo (automático)
+
+> Categoria: N  
+> Status: **on_hold** (até N67)  
 > Gerado via: `/pmo new N65` 2026-11-30 · campanha **SINAIS-3F** · frente **3 de 3** · N64 código na frente  
 > titulo_humano: Depois de adotar na pérola, o laço demo copia sinais C2 na Alpaca paper (com gates)  
 > resumo_humano: Conecta ids adotados ao worker/feed Collective2 e ao `signal_paper_runner` com `demo_operation_on` e Gate B. Mesmo caminho documentado para conta real só trocando destino no env. LIVE false nesta sprint.  

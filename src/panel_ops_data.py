@@ -1264,43 +1264,122 @@ def _unique_tradingview_origins(signals: list[dict[str, Any]]) -> list[str]:
     return sorted(origins, key=str.lower)
 
 
+def _prodigy_young_subsection(root: Path) -> dict[str, Any]:
+    from prodigy_rank import (
+        PEARL_TOP_N,
+        PRODIGY_YOUNG_MAX_DAYS,
+        is_prodigy_young_candidate,
+        pearl_sort_key,
+    )
+
+    rows = [
+        dict(row)
+        for row in _load_prodigy_rank_provider_rows(root)
+        if is_prodigy_young_candidate(row)
+    ]
+    rows.sort(key=pearl_sort_key)
+    queue: list[dict[str, Any]] = []
+    for row in rows[: PEARL_TOP_N]:
+        pid = str(row.get('provider_id') or row.get('provider') or '').strip()
+        if not pid:
+            continue
+        queue.append(
+            {
+                'platform': 'prodigy',
+                'provider_id': pid,
+                'metrics': _overlay_research_metrics(row),
+                'history_span_days': row.get('history_span_days'),
+            }
+        )
+    return {
+        'queue': queue,
+        'metrics_label': PREAPPROVAL_METRICS_LABEL,
+        'max_history_days': PRODIGY_YOUNG_MAX_DAYS,
+    }
+
+
 def build_preapproval_queue(
     root: Path,
     conn_factory: Callable[..., Any] | None,
     signals: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    del signals
-    from prodigy_rank import is_pearl_candidate, pearl_sort_key
-
     ledger = _provider_approval_map(conn_factory)
-    pearls = [dict(row) for row in _load_prodigy_rank_provider_rows(root) if is_pearl_candidate(row)]
-    pearls.sort(key=pearl_sort_key)
+    seen: set[tuple[str, str]] = set()
     queue: list[dict[str, Any]] = []
-    for row in pearls[:10]:
-        pid = str(row.get('provider_id') or row.get('provider') or '').strip()
+
+    def add(
+        platform: str,
+        provider_id: str,
+        metrics_row: dict[str, Any] | None,
+        *,
+        seed: bool = False,
+    ) -> None:
+        pid = str(provider_id or '').strip()
         if not pid:
-            continue
-        key = ('prodigy', pid)
-        ledger_row = ledger.get(key)
-        if ledger_row:
-            status = ledger_row['status']
-            source = ledger_row['source']
+            return
+        key = (platform, pid)
+        if key in seen:
+            return
+        seen.add(key)
+        row = ledger.get(key)
+        if row:
+            status = row['status']
+            source = row['source']
+        elif seed and platform == 'collective2':
+            status = 'pending'
+            source = _c2_seed_source_for_id(root, pid)
         else:
             status = 'pending'
-            source = 'prodigy_rank'
-        adopted_demo = pearl_demo_adoption_active(ledger, pid)
+            source = 'discovered'
+        adopted_demo = (
+            pearl_demo_adoption_active(ledger, pid)
+            if platform in ('prodigy', 'collective2') and _is_pearl_numeric_c2_id(pid)
+            else False
+        )
         queue.append(
             {
-                'platform': 'prodigy',
+                'platform': platform,
                 'provider_id': pid,
                 'status': status,
                 'source': source,
-                'metrics': _overlay_research_metrics(row),
+                'metrics': _overlay_research_metrics(metrics_row or {}),
                 'metrics_label': PREAPPROVAL_METRICS_LABEL,
                 'adopted_for_execution_demo': adopted_demo,
             }
         )
-    return {'queue': queue, 'metrics_label': PREAPPROVAL_METRICS_LABEL}
+
+    metrics_by_c2: dict[str, dict[str, Any]] = {}
+    for row in _load_c2_research_rows(root):
+        pid = row.get('provider_id') or row.get('provider')
+        if pid is not None:
+            metrics_by_c2[str(pid).strip()] = row
+            add('collective2', str(pid), row)
+
+    for pid in load_c2_paper_copy_approved_ids(root):
+        add('collective2', pid, metrics_by_c2.get(pid), seed=True)
+
+    for pid in discover_c2_strategy_ids_from_raw(root):
+        add('collective2', pid, metrics_by_c2.get(pid))
+
+    for row in _load_prodigy_research_rows(root):
+        pid = row.get('provider') or row.get('provider_id')
+        if pid is None:
+            continue
+        status = str(row.get('status') or '').strip()
+        if status and status != 'PRODIGY_CANDIDATE_RESEARCH':
+            continue
+        add('prodigy', str(pid), row)
+
+    sigs = signals if signals is not None else []
+    for origin in _unique_tradingview_origins(sigs):
+        add('tradingview', origin, None)
+
+    queue.sort(key=lambda item: (item['platform'], item['provider_id']))
+    return {
+        'queue': queue,
+        'metrics_label': PREAPPROVAL_METRICS_LABEL,
+        'prodigy_young': _prodigy_young_subsection(root),
+    }
 
 
 _C2_ALLOWLIST_FILENAME = 'c2_paper_copy_allowlist.json'

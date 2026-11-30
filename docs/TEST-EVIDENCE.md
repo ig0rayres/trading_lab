@@ -453,6 +453,23 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 
 **Operador:** rebuild EasyPanel `trading-lab` necessário para ver o semáforo em produção — fora desta evidência pytest.
 
+## Sprint N64 — Adotar pérola = demo C2 (SINAIS-3F frente 2)
+
+> `LIVE_TRADING_ENABLED=false` · campanha **SINAIS-3F** · merge produção **pendente** (código na frente `front/sinais-raw-path`) · **adotar ≠ fill** até N65
+
+| Closeout | Prova |
+|----------|-------|
+| Pytest painel | `LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m pytest tests/test_panel_ops.py -q` → **130 passed** (2026-11-30, workspace frente) |
+| Classe N64 | `tests.test_panel_ops.N64AdoptForDemoExecutionTests` (espelho ledger `collective2`, API `adopted_for_execution_demo`, `approved_ids`) |
+| Regressão N63/N51 | `N63SinaisPearlHeroTests`; botão «Adotar para execução (demo)» |
+
+| Critério homologação EasyPanel | Evidência (operador redige) | Status |
+|--------------------------------|------------------------------|--------|
+| Adotar na pérola → id aparece em bloco Collective2 / `copy.collective2.approved_ids` | *(pendente pós-deploy)* | pendente |
+| Rejeitar remove id da lista C2 | *(pendente)* | pendente |
+| `demo_operation_on=false` → aviso visível; **sem** ordem automática | *(pendente)* | pendente |
+| Ordens automáticas demo | **Fora N64** — sprint **N65** | n/a |
+
 ## Sprint N44 — Passeio painel US + cripto (ISS-017 onda 4)
 
 > `LIVE_TRADING_ENABLED=false` · **roteiro** `docs/HOMOLOGATION.md` § **Homologar operar US + cripto pelo menu do painel** · **pytest ≠ passeio** · **não** colar tokens, chaves Alpaca nem ids completos  

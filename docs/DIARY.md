@@ -4,6 +4,8 @@
 
 | Sprint | Módulos | Temas | Linhas | 
 |--------|---------|-------|--------|
+| N64 | panel_ops_data, panel_ops_html, v4_web_dashboard, tests, docs | Adotar pérola espelha C2; SINAIS-3F frente 2; ordens=N65; LIVE false | 39–47 |
+| N63 | panel_ops_html, tests, docs | Pérola hero + critérios N62; secundários `<details>`; SINAIS-3F frente 1 | 48–56 |
 | N61 | v4_web_dashboard, panel_ops_html, Dockerfile, CI, tests, docs | APP_GIT_SHA; aviso listagem com código; refresh honesto; F-024 | 38–46 |
 | N58 | c2_history_collect, v4_web_dashboard, panel_ops_data, tests, docs | SearchStrategies + Feature 4; F-021; TV scan OUT ISS-025; disco = cache | 37–45 |
 | N57 | v4_web_dashboard, panel_ops_data, tests, docs | C2 na fila via raw glob; F-020; allowlist = cópia paper | 47–58 |
@@ -33,6 +35,16 @@
 | N24 | v4_web_dashboard, panel_ops | Onda 3 bundle N24–N26; PR #27; MVP-OP-1.3 | 40–69 |
 | D1 | baseline, vendor | CI, submodule, EasyPanel 2 apps | 25–41 |
 | D2 | ledger | migrations, ledger_store, CI Postgres | 15–21 |
+
+---
+
+## Sprint N64 — Adotar pérola = demo Collective2 (SINAIS-3F frente 2)
+
+**Entrega:** `upsert_signal_provider_approval` espelha `collective2` quando `prodigy` + id numérico; UI «Adotar para execução (demo)» + badge; `GET /api/signals` usa ledger injetado; aviso `demo_operation_off`.
+
+**Honestidade:** adotar **≠** fill; laço paper automático **N65**; `LIVE_TRADING_ENABLED=false`. ISS-019/021 parcial (proveniência ordem↔adoção ainda aberta).
+
+**Testes:** `tests/test_panel_ops.py` **130 passed**; `N64AdoptForDemoExecutionTests`.
 
 ---
 

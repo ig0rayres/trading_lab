@@ -964,6 +964,39 @@ def fetch_signal_provider_approvals(conn_factory: Callable[..., Any]) -> list[di
             return rows
 
 
+def _is_pearl_numeric_c2_id(provider_id: str) -> bool:
+    return bool(_C2_NAMED_ID_RE.match(str(provider_id or '').strip()))
+
+
+def _write_signal_provider_approval_row(
+    cur: Any, platform: str, provider_id: str, status: str
+) -> None:
+    cur.execute(
+        '''
+        INSERT INTO signal_provider_approvals (
+            platform, provider_id, status, source, decided_at
+        ) VALUES (%s, %s, %s, 'panel', now())
+        ON CONFLICT (platform, provider_id) DO UPDATE SET
+            status = EXCLUDED.status,
+            source = 'panel',
+            decided_at = now(),
+            updated_at = now()
+        ''',
+        (platform, provider_id, status),
+    )
+
+
+def pearl_demo_adoption_active(
+    ledger: dict[tuple[str, str], dict[str, Any]], provider_id: str
+) -> bool:
+    pid = str(provider_id or '').strip()
+    if not _is_pearl_numeric_c2_id(pid):
+        return False
+    prod = ledger.get(('prodigy', pid)) or {}
+    c2 = ledger.get(('collective2', pid)) or {}
+    return prod.get('status') == 'approved' and c2.get('status') == 'approved'
+
+
 def upsert_signal_provider_approval(
     conn_factory: Callable[..., Any],
     platform: str,
@@ -979,23 +1012,27 @@ def upsert_signal_provider_approval(
     if action not in ('approve', 'reject'):
         raise ValueError('INVALID_BODY')
     status = 'approved' if action == 'approve' else 'rejected'
+    mirror_c2 = plat == 'prodigy' and _is_pearl_numeric_c2_id(pid)
     with conn_factory() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                '''
-                INSERT INTO signal_provider_approvals (
-                    platform, provider_id, status, source, decided_at
-                ) VALUES (%s, %s, %s, 'panel', now())
-                ON CONFLICT (platform, provider_id) DO UPDATE SET
-                    status = EXCLUDED.status,
-                    source = 'panel',
-                    decided_at = now(),
-                    updated_at = now()
-                ''',
-                (plat, pid, status),
-            )
+            _write_signal_provider_approval_row(cur, plat, pid, status)
+            if mirror_c2:
+                _write_signal_provider_approval_row(cur, 'collective2', pid, status)
         conn.commit()
-    return {'platform': plat, 'provider_id': pid, 'status': status, 'source': 'panel'}
+    adopted = pearl_demo_adoption_active(
+        _provider_approval_map(conn_factory),
+        pid,
+    ) if mirror_c2 and action == 'approve' else False
+    out: dict[str, Any] = {
+        'platform': plat,
+        'provider_id': pid,
+        'status': status,
+        'source': 'panel',
+    }
+    if mirror_c2:
+        out['collective2_mirrored'] = True
+        out['adopted_for_execution_demo'] = adopted
+    return out
 
 
 def _provider_approval_map(
@@ -1251,6 +1288,7 @@ def build_preapproval_queue(
         else:
             status = 'pending'
             source = 'prodigy_rank'
+        adopted_demo = pearl_demo_adoption_active(ledger, pid)
         queue.append(
             {
                 'platform': 'prodigy',
@@ -1259,6 +1297,7 @@ def build_preapproval_queue(
                 'source': source,
                 'metrics': _overlay_research_metrics(row),
                 'metrics_label': PREAPPROVAL_METRICS_LABEL,
+                'adopted_for_execution_demo': adopted_demo,
             }
         )
     return {'queue': queue, 'metrics_label': PREAPPROVAL_METRICS_LABEL}
@@ -1509,6 +1548,23 @@ def build_panel_copy(
     adoption = _build_copy_adoption(strategy_catalog)
     adoption['collective2_closed'] = not bool(approved_ids)
     preapproval = build_preapproval_queue(root, conn_factory, signals=signals)
+    demo_operation_on: bool | None = None
+    if conn_factory is not None:
+        try:
+            from risk_control_flags import fetch_control_flags
+
+            flags = fetch_control_flags(conn_factory=conn_factory)
+            demo_operation_on = flags.get('demo_operation_on') is True
+        except Exception:
+            demo_operation_on = None
+    if demo_operation_on is False:
+        preapproval = {
+            **preapproval,
+            'demo_operation_off_notice': (
+                'Laço demo desligado (demo_operation_on=false). Adotar prepara cópia C2; '
+                'ordens automáticas só após N65 com o laço ligado.'
+            ),
+        }
     refresh_meta = load_candidates_refresh(root)
     copy_block: dict[str, Any] = {
         'operating': operating,

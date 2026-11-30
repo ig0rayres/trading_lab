@@ -49,14 +49,15 @@ JSON de monitoramento (Bearer, como antes): **`GET /api/status`** — inclui `co
 | **Superfície** | **Menu do dia a dia** — mesma rota `/sinais` (**N48–N53**); cockpit (**N52** / ISS-022) + shell visual (**N53** / ISS-023): **Pré-aprovação** (métricas de pesquisa completas + botão refresh) → **Em operação / assinados** → inventário → **Collective2** → pool Prodígio → critérios → **auditoria** por último. Desenho: `docs/design/mockups/sinais.md`. **Não** é página separada no Command Panel v1. |
 | **Selo** | **VISÍVEL** |
 
-### Inbox pérola — pré-aprovação (**N51** / **N62** / ISS-021)
+### Inbox pérola — pré-aprovação (**N51** / **N62** / **N64** / ISS-021)
 
 | Campo | Detalhe |
 |-------|---------|
-| **Ação** | Logado: botões **Aprovar** / **Rejeitar** por linha. API: `POST /api/signals/providers` corpo `{platform, provider_id, action: approve\|reject}` — **401** sem sessão; **503** sem livro-razão / migration `003`. |
-| **Fila** | `copy.preapproval.queue[]` (**N62**): até **10** linhas `platform: prodigy` — candidatos pérola com `reported_pnl_sum` > 0 na janela 15d; sem Collective2 pendente nem TradingView nesta fila. Bloco de métricas (**N52**): `win_rate_pct`, `shrunk_win_rate_pct`, `profit_factor_reported`, `reported_pnl_sum`, `net_return_pct`, `max_drawdown_pct`, `prodigy_score`/`score`, `status` — cada um rotulado pesquisa; ausente = **indisponível** (nunca zero inventado). |
-| **Persistência** | Tabela `signal_provider_approvals` (migration `003`). Rejeição no painel vence `config/c2_paper_copy_allowlist.json` / `C2_PAPER_COPY_APPROVED_IDS`. JSON/env são semente quando não há linha no livro-razão. |
-| **Não faz** | Não envia ordem; não chama Alpaca/C2; Live desligado. |
+| **Ação** | Logado: **Adotar para execução (demo)** / **Rejeitar** por linha (**N64**). API: `POST /api/signals/providers` corpo `{platform, provider_id, action: approve\|reject}` — **401** sem sessão; **503** sem livro-razão / migration `003`. Resposta pode incluir `adopted_for_execution_demo` e `collective2_mirrored` quando o id pérola é numérico (estratégia Collective2). |
+| **Fila** | `copy.preapproval.queue[]` (**N62**): até **10** linhas `platform: prodigy` — candidatos pérola com `reported_pnl_sum` > 0 na janela 15d; sem Collective2 pendente nem TradingView nesta fila. Cada linha expõe `adopted_for_execution_demo` quando `prodigy` **e** `collective2` estão aprovados para o mesmo id (**N64**). Badge na UI: **Adotado · demo**. Bloco de métricas (**N52**): `win_rate_pct`, `shrunk_win_rate_pct`, `profit_factor_reported`, `reported_pnl_sum`, `net_return_pct`, `max_drawdown_pct`, `prodigy_score`/`score`, `status` — cada um rotulado pesquisa; ausente = **indisponível** (nunca zero inventado). |
+| **Persistência** | Tabela `signal_provider_approvals` (migration `003`). Adotar na pérola grava **prodigy** + **collective2** com o mesmo `provider_id` (**N64**). Rejeição remove elegibilidade em ambos. Rejeição no painel vence `config/c2_paper_copy_allowlist.json` / `C2_PAPER_COPY_APPROVED_IDS`. JSON/env são semente quando não há linha no livro-razão. `copy.collective2.approved_ids` reflete ids adotados. |
+| **Demo off** | Se `demo_operation_on=false`, aviso em `copy.preapproval.demo_operation_off_notice` — adotar **prepara** cópia C2; ordens automáticas = **N65** com laço ligado. |
+| **Não faz** | **N64** não envia ordem sozinha; não chama Alpaca; Live desligado. Conta real no futuro: **mesmo fluxo**, troca só destino/credencial no ambiente (documentado; fora do merge N64). |
 
 ### Em operação / assinados (**N50** título; conteúdo N48/N49)
 

@@ -1882,7 +1882,7 @@ class PanelSinaisN51Tests(unittest.TestCase):
                     body = resp.read().decode('utf-8')
                 self.assertIn(N51_PREAPPROVAL_SECTION, body)
                 self.assertIn('55.0', body)
-                self.assertIn('Aprovar', body)
+                self.assertIn('Adotar para execução (demo)', body)
             finally:
                 self._shutdown(server, thread)
 
@@ -4295,6 +4295,58 @@ class N62InboxPearlTests(unittest.TestCase):
     def test_candidates_reload_script_settled_guard(self):
         self.assertIn('settled', _CANDIDATES_RELOAD_SCRIPT)
         self.assertIn('release()', _CANDIDATES_RELOAD_SCRIPT)
+
+
+class N64AdoptForDemoExecutionTests(unittest.TestCase):
+    """N64 — pérola adopt mirrors collective2 for paper-copy eligibility."""
+
+    def test_prodigy_approve_mirrors_collective2_ledger(self):
+        store: dict = {'signal_provider_approvals': {}}
+        conn = _approvals_memory_connect(store)
+        result = upsert_signal_provider_approval(conn, 'prodigy', '114146885', 'approve')
+        self.assertTrue(result.get('collective2_mirrored'))
+        self.assertTrue(result.get('adopted_for_execution_demo'))
+        self.assertEqual(
+            store['signal_provider_approvals'][('collective2', '114146885')]['status'],
+            'approved',
+        )
+
+    def test_prodigy_reject_removes_c2_eligibility(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            store: dict = {'signal_provider_approvals': {}}
+            conn = _approvals_memory_connect(store)
+            upsert_signal_provider_approval(conn, 'prodigy', '42', 'approve')
+            self.assertIn('42', resolve_c2_paper_copy_approved_ids(root, conn))
+            upsert_signal_provider_approval(conn, 'prodigy', '42', 'reject')
+            self.assertNotIn('42', resolve_c2_paper_copy_approved_ids(root, conn))
+
+    def test_api_signals_preapproval_adopted_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(root)
+            store: dict = {'signal_provider_approvals': {}}
+            conn = _approvals_memory_connect(store)
+            pid = '9'
+            upsert_signal_provider_approval(conn, 'prodigy', pid, 'approve')
+            handler = make_handler(
+                root, operator_session='panel-secret', connect_factory=conn
+            )
+            server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            base = 'http://127.0.0.1:' + str(server.server_port)
+            try:
+                req = _get(base + '/api/signals', session='panel-secret')
+                with urlopen(req, timeout=3) as resp:
+                    payload = json.loads(resp.read().decode('utf-8'))
+                row = payload['copy']['preapproval']['queue'][0]
+                self.assertTrue(row.get('adopted_for_execution_demo'))
+                self.assertIn(pid, payload['copy']['collective2']['approved_ids'])
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(3)
 
 
 class N63SinaisPearlHeroTests(unittest.TestCase):

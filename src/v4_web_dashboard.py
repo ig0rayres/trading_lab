@@ -809,9 +809,22 @@ def load_triggers_for_page(connect_factory):
     return outcome
 
 
+def _panel_bundle_for_request(root: Path, snapshot: dict, connect_factory) -> dict:
+    bundle = snapshot.get('panel_ops') if isinstance(snapshot, dict) else None
+    if not isinstance(bundle, dict):
+        bundle = {}
+    if connect_factory is not None:
+        try:
+            bundle = _panel_ops.build_panel_bundle(root, connect_factory)
+        except Exception:
+            if not bundle:
+                bundle = {'status': 'PANEL_OPS_UNAVAILABLE'}
+    return bundle
+
+
 def serve_operator_panel(handler, root: Path, path: str, connect_factory):
     data = build_snapshot(root)
-    bundle = data.get('panel_ops') or {}
+    bundle = _panel_bundle_for_request(root, data, connect_factory)
     triggers = load_triggers_for_page(connect_factory)
     if path in ('/', '/central'):
         if data.get('platform_health') is not None:
@@ -845,12 +858,18 @@ def _panel_ops_bundle(snapshot: dict) -> dict:
     return bundle
 
 
-def serve_panel_json(handler, root: Path, path: str):
+def serve_panel_json(handler, root: Path, path: str, connect_factory=None):
     try:
         data = build_snapshot(root)
     except Exception:
         data = {}
-    bundle = _panel_ops_bundle(data)
+    if connect_factory is not None:
+        try:
+            bundle = _panel_ops.build_panel_bundle(root, connect_factory)
+        except Exception:
+            bundle = _panel_ops_bundle(data)
+    else:
+        bundle = _panel_ops_bundle(data)
     if path == '/api/signals':
         payload = {
             'signals': bundle.get('signals') or [],
@@ -1585,7 +1604,7 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                 if operator_session and not operator_session_authorized(self.headers, operator_session):
                     send_empty_response(self, 401)
                     return
-                serve_panel_json(self, root, path)
+                serve_panel_json(self, root, path, db_connect)
                 return
             if path == '/api/triggers':
                 if not operator_session_authorized(self.headers, operator_session):

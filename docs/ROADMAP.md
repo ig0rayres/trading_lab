@@ -7866,7 +7866,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N70.0 Inventário UX mockup × hero atual | N69 |
+| [x] | P | N70.0 Inventário UX mockup × hero atual | N69 |
 | [ ] | M | N70.1 HTML/CSS hierarquia + ARIA pérola primeiro | N70.0 |
 | [ ] | M | N70.2 Limite render (só pearl no SSR/primeiro paint) | N70.1 |
 | [ ] | P | N70.3 Docs OPERATOR-PANEL-MAP + ISS-022 nota | N70.2 |

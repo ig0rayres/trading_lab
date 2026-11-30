@@ -93,7 +93,7 @@
 | N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
 | N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | concluida | 7 | observability | docs-only · RESTRUCT 2026-11-30 | *(abaixo)* |
 | N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | concluida | 7 | observability | PR #91 · homolog N69.5 pendente | *(abaixo)* |
-| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 homolog | *(abaixo)* |
+| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | em execução | 7 | observability | ativada 2026-11-30 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (técnica) | planejada | 7 | observability | pós-N70 | *(abaixo)* |
 | N72 | N | UX RoboQuant: mapa telas + wireframes paridade | planejada | 8 | observability | `UX-REFERENCE-ROBOQUANT.md` | *(abaixo)* |
 | N73 | N | Shell navegação global (interação tipo app) | planejada | 8 | observability | pós-N72 · ISS-022 | *(abaixo)* |
@@ -7830,12 +7830,12 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 ## Sprint N69 — Código: fila pérola curada
 
 > Categoria: N  
-> Status: planejada  
-> Gerado via: `/pmo plan` RESTRUCT 2026-11-30 · **desbloqueia N65** após homolog  
+> Status: **concluida** · merge **main** PR **#91** · closeout código 2026-11-30  
+> Gerado via: `/pmo plan` RESTRUCT 2026-11-30 · **desbloqueia N65** após **N69.5** homolog  
 > titulo_humano: Hero ≤10 elegíveis multiplataforma; descoberta/raw fora da pérola  
 > resumo_humano: `build_pearl_queue` (ou equivalente) separado de inventário; `discover_c2_strategy_ids_from_raw` **não** alimenta hero; reuse Feature 4/15d e ranks existentes. LIVE false.  
 > Gate: pytest; EasyPanel hero ≤10 linhas típicas; adopt N64 intacto  
-> plan_only: true  
+> plan_only: false  
 > Depende de: N68  
 
 | Status | Tamanho | Tarefa | Depende de |
@@ -7857,7 +7857,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 ## Sprint N70 — Shell Sinais + performance da hero
 
 > Categoria: N  
-> Status: planejada  
+> Status: **em execução** (ativada 2026-11-30)  
 > Gerado via: `/pmo plan` RESTRUCT 2026-11-30  
 > titulo_humano: Abrir `/sinais` sustentável — hierarquia pérola → Prodígio &lt;6m → secundários  
 > resumo_humano: ISS-022 parcial; não renderizar centenas de linhas; lazy/paginação fora da pérola se necessário. LIVE false.  

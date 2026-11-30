@@ -4387,6 +4387,42 @@ class N64AdoptForDemoExecutionTests(unittest.TestCase):
                 thread.join(3)
 
 
+class N70SignalsHeroPerfTests(unittest.TestCase):
+    """N70 — agrupamento secundários + cap SSR em auditoria."""
+
+    def test_more_details_group_wraps_secondary_sections(self):
+        from panel_ops_html import _N70_MORE_DETAILS_SUMMARY, render_signals_page
+
+        bundle = {'copy': {'preapproval': {'queue': []}}, 'signals': []}
+        html = render_signals_page(bundle)
+        self.assertIn('pearl-hero', html)
+        self.assertIn('sinais-more-details', html)
+        self.assertIn(_N70_MORE_DETAILS_SUMMARY, html)
+        self.assertLess(html.index('pearl-hero'), html.index('sinais-more-details'))
+
+    def test_audit_section_caps_ssr_rows(self):
+        from panel_ops_html import (
+            SIGNALS_AUDIT_SSR_MAX_ROWS,
+            _signals_audit_section_html,
+        )
+
+        over = SIGNALS_AUDIT_SSR_MAX_ROWS + 5
+        signals = [
+            {
+                'received_at': '2026-01-01',
+                'origin': 'tv',
+                'symbol': 'SPY',
+                'market': 'us',
+                'destination': 'blocked',
+                'reject_reason': 'test',
+            }
+            for _ in range(over)
+        ]
+        html = _signals_audit_section_html(signals)
+        self.assertIn(f'Mostrando {SIGNALS_AUDIT_SSR_MAX_ROWS} de {over}', html)
+        self.assertEqual(html.count('<tr>') - 1, SIGNALS_AUDIT_SSR_MAX_ROWS)
+
+
 class N63SinaisPearlHeroTests(unittest.TestCase):
     """N63 — pérola hero + critérios visíveis + secundários recolhidos."""
 

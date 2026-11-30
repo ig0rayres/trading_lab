@@ -25,8 +25,8 @@ Mesmo recolhidos, o servidor gera todas as `<tr>` antes do primeiro byte — ris
 
 ## Plano N70.1–N70.2
 
-1. **N70.1** — Ordem visual: pérola → Prodígio jovem → um `<details>` “Mais sinais e auditoria” agrupando o restante (ISS-022 parcial).
-2. **N70.2** — Placeholder leve nos `<details>` fechados (contagem + link “carregar” via endpoint existente ou lazy fragment) **ou** omitir linhas além de N nas seções pesadas até `open`.
+1. **N70.1** — **Feito:** pérola → `<details id="sinais-more-details">` com sub-seções aninhadas.
+2. **N70.2** — **Feito:** cap SSR (audit/inventário/pool/C2/história) com nota honesta; lista completa em `GET /api/signals`.
 
 ## Fora de N70
 

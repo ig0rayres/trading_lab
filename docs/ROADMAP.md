@@ -93,7 +93,7 @@
 | N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
 | N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | concluida | 7 | observability | docs-only · RESTRUCT 2026-11-30 | *(abaixo)* |
 | N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | concluida | 7 | observability | PR #91 · homolog N69.5 pendente | *(abaixo)* |
-| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | em execução | 7 | observability | ativada 2026-11-30 | *(abaixo)* |
+| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | concluida | 7 | observability | código frente 2026-11-30 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (técnica) | planejada | 7 | observability | pós-N70 | *(abaixo)* |
 | N72 | N | UX RoboQuant: mapa telas + wireframes paridade | planejada | 8 | observability | `UX-REFERENCE-ROBOQUANT.md` | *(abaixo)* |
 | N73 | N | Shell navegação global (interação tipo app) | planejada | 8 | observability | pós-N72 · ISS-022 | *(abaixo)* |
@@ -7857,7 +7857,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 ## Sprint N70 — Shell Sinais + performance da hero
 
 > Categoria: N  
-> Status: **em execução** (ativada 2026-11-30)  
+> Status: **concluida** (código frente 2026-11-30; homolog operador pendente)  
 > Gerado via: `/pmo plan` RESTRUCT 2026-11-30  
 > titulo_humano: Abrir `/sinais` sustentável — hierarquia pérola → Prodígio &lt;6m → secundários  
 > resumo_humano: ISS-022 parcial; não renderizar centenas de linhas; lazy/paginação fora da pérola se necessário. LIVE false.  
@@ -7867,9 +7867,9 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
 | [x] | P | N70.0 Inventário UX mockup × hero atual | N69 |
-| [ ] | M | N70.1 HTML/CSS hierarquia + ARIA pérola primeiro | N70.0 |
-| [ ] | M | N70.2 Limite render (só pearl no SSR/primeiro paint) | N70.1 |
-| [ ] | P | N70.3 Docs OPERATOR-PANEL-MAP + ISS-022 nota | N70.2 |
+| [x] | M | N70.1 HTML/CSS hierarquia + ARIA pérola primeiro | N70.0 |
+| [x] | M | N70.2 Limite render (só pearl no SSR/primeiro paint) | N70.1 |
+| [x] | P | N70.3 Docs OPERATOR-PANEL-MAP + ISS-022 nota | N70.2 |
 
 ---
 

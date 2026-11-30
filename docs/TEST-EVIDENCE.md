@@ -501,6 +501,20 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | Discovery/contagens fora da hero honestas | JSON `pearl_eligible_total` / aviso cap | pendente |
 | **N65** demo copy | só após linhas acima OK | bloqueado |
 
+## Sprint N70 — Hero Sinais + SSR (PLATAFORMA-RESTRUCT)
+
+> Código na frente · `LIVE_TRADING_ENABLED=false`
+
+| Closeout | Prova |
+|----------|-------|
+| Pytest painel | `tests/test_panel_ops.py` → **134 passed** (2026-11-30) |
+| Classe N70 | `N70SignalsHeroPerfTests` |
+| Mapa | `docs/design/N70-hero-inventory.md` · `OPERATOR-PANEL-MAP.md` |
+
+| Homolog operador | Status |
+|------------------|--------|
+| `/sinais` abre rápido; pérola primeiro; “Mais detalhes…” recolhido | pendente |
+
 ## Sprint N44 — Passeio painel US + cripto (ISS-017 onda 4)
 
 > `LIVE_TRADING_ENABLED=false` · **roteiro** `docs/HOMOLOGATION.md` § **Homologar operar US + cripto pelo menu do painel** · **pytest ≠ passeio** · **não** colar tokens, chaves Alpaca nem ids completos  

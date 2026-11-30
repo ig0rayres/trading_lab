@@ -15,6 +15,17 @@ OPERATOR_PANEL_PATHS = frozenset({
     '/ordens', '/historico', '/login',
 })
 
+# N70 — cap SSR rows in collapsed sections (full data remains on GET /api/signals).
+SIGNALS_AUDIT_SSR_MAX_ROWS = 100
+SIGNALS_INVENTORY_SSR_MAX_ITEMS = 100
+SIGNALS_POOL_SSR_MAX_ITEMS = 100
+SIGNALS_C2_CANDIDATES_SSR_MAX = 100
+SIGNALS_OPERATING_HISTORY_SSR_MAX = 100
+
+_N70_MORE_DETAILS_SUMMARY = (
+    'Mais detalhes (operação, inventário, Collective2, Prodígio, auditoria…)'
+)
+
 _TIP_LABEL_PT = {
     'research_tip': 'dica de pesquisa',
     'suggestion': 'sugestão',
@@ -183,6 +194,10 @@ details.signals-secondary>summary{cursor:pointer;font-weight:600;padding:12px 16
 details.signals-secondary>summary::-webkit-details-marker{display:none}
 details.signals-secondary[open]>summary{border-bottom:1px solid var(--border-subtle)}
 .signals-secondary__body{padding:12px 16px 16px}
+details.signals-more{border-width:2px}
+.signals-more__body{padding:8px 12px 12px}
+.signals-more__body details.signals-secondary{margin:8px 0}
+.ssr-truncate-note{margin:8px 0;font-size:var(--text-sm)}
 table{width:100%;border-collapse:collapse}td,th{border:1px solid var(--border-subtle);padding:12px 16px;
 text-align:left;font-size:var(--text-sm);font-variant-numeric:tabular-nums}
 .warn{background:var(--status-warning-bg);border:1px solid #e6c48a;padding:12px;border-radius:var(--radius-md);
@@ -644,8 +659,14 @@ def _signals_copy_research_html(research: list[dict[str, Any]]) -> str:
     )
 
 
-def _signals_inventory_html(inventory: dict[str, Any]) -> str:
-    items = inventory.get('items') or []
+def _signals_inventory_html(
+    inventory: dict[str, Any],
+    *,
+    max_items: int = SIGNALS_INVENTORY_SSR_MAX_ITEMS,
+) -> str:
+    items_all = inventory.get('items') or []
+    total = len(items_all)
+    items = items_all[:max_items] if total > max_items else items_all
     if not items:
         empty = inventory.get('empty_label') or _N49_INVENTORY_EMPTY
         return (
@@ -669,9 +690,11 @@ def _signals_inventory_html(inventory: dict[str, Any]) -> str:
             f'<p class="muted">Vínculo desconhecido em {esc(unknown)} linha(s) — '
             'sem resultado por sinal inventado.</p>'
         )
+    note = _ssr_truncate_note(len(items), total)
     return (
         f'<h2>{esc(_N49_INVENTORY_SECTION)}</h2>'
         '<p class="muted">Resultado por sinal só com fill confirmado; valores brutos se o custo faltar.</p>'
+        f'{note}'
         '<table><thead><tr><th>Origem</th><th>Sinal</th><th>Em operação</th>'
         f'<th>Fills</th><th>Resultado</th><th>Rótulo</th></tr></thead><tbody>{rows}</tbody></table>'
         f'{extra}'
@@ -706,8 +729,14 @@ def _provider_cell(it: dict[str, Any]) -> str:
     return esc(it.get('provider') or it.get('provider_id') or '—')
 
 
-def _signals_prodigy_pool_html(pool: dict[str, Any]) -> str:
-    items = pool.get('items') or []
+def _signals_prodigy_pool_html(
+    pool: dict[str, Any],
+    *,
+    max_items: int = SIGNALS_POOL_SSR_MAX_ITEMS,
+) -> str:
+    items_all = pool.get('items') or []
+    total = len(items_all)
+    items = items_all[:max_items] if total > max_items else items_all
     if not items:
         return (
             f'<h2>{esc(_N50_POOL_SECTION)}</h2>'
@@ -722,10 +751,12 @@ def _signals_prodigy_pool_html(pool: dict[str, Any]) -> str:
         for it in items
     )
     disclaimer = esc(pool.get('disclaimer') or 'Research rank only; does not authorize orders.')
+    note = _ssr_truncate_note(len(items), total)
     return (
         f'<h2>{esc(_N50_POOL_SECTION)}</h2>'
         f'<p class="muted">{esc(_N49_POOL_SUBTITLE)}</p>'
         f'<p class="muted">{disclaimer}</p>'
+        f'{note}'
         f'<table><thead><tr><th>Provedor</th><th>Status</th><th>Score</th>'
         f'<th>Rótulo</th></tr></thead><tbody>{rows}</tbody></table>'
     )
@@ -740,17 +771,21 @@ def _signals_operating_section_html(copy: dict[str, Any]) -> str:
     subscribed = collective2.get('subscribed') or []
     c2_operating = copy.get('collective2_operating') or []
     label = esc(perf.get('pnl_label') or PERFORMANCE_LABEL_GROSS)
+    hist_total = len(history)
+    hist_slice = history[:SIGNALS_OPERATING_HISTORY_SSR_MAX]
     hist_rows = ''.join(
         f'<tr><td class="mono">{esc(h.get("client_order_id") or "—")}</td>'
         f'<td>{esc(h.get("symbol"))}</td>'
         f'<td class="mono">{esc(h.get("realized_gross_pnl_usd") or "—")}</td>'
         f'<td>{label}</td></tr>'
-        for h in history
+        for h in hist_slice
     )
     hist_block = ''
     if hist_rows:
+        hist_note = _ssr_truncate_note(len(hist_slice), hist_total)
         hist_block = (
             '<h3>Fills confirmados (família de cópia)</h3>'
+            f'{hist_note}'
             '<table><thead><tr><th>ID cliente</th><th>Ativo</th><th>Resultado</th>'
             f'<th>Rótulo</th></tr></thead><tbody>{hist_rows}</tbody></table>'
         )
@@ -796,14 +831,22 @@ def _signals_collective2_section_html(collective2: dict[str, Any]) -> str:
     c2 = collective2 if isinstance(collective2, dict) else {}
     approved = c2.get('approved_ids') or []
     banner = _N50_C2_ALLOWLIST if approved else _N50_C2_EMPTY
-    candidates = c2.get('candidates') or []
+    candidates_all = c2.get('candidates') or []
+    cand_total = len(candidates_all)
+    candidates = (
+        candidates_all[:SIGNALS_C2_CANDIDATES_SSR_MAX]
+        if cand_total > SIGNALS_C2_CANDIDATES_SSR_MAX
+        else candidates_all
+    )
     cand_rows = ''.join(
         f'<tr><td class="mono">{esc(c.get("provider_id"))}</td>'
         f'<td>{esc(c.get("name"))}</td>'
         f'<td><code>{esc(c.get("label") or "research_only")}</code></td></tr>'
         for c in candidates
     )
+    cand_note = _ssr_truncate_note(len(candidates), cand_total)
     cand_block = (
+        f'{cand_note}'
         f'<table><thead><tr><th>ID</th><th>Nome</th><th>Rótulo</th></tr></thead>'
         f'<tbody>{cand_rows}</tbody></table>'
         if cand_rows
@@ -906,11 +949,33 @@ def _candidates_refresh_warning_html(copy: dict[str, Any]) -> str:
     return f'{meta}{banner}'
 
 
+def _ssr_truncate_note(shown: int, total: int, *, api_hint: bool = False) -> str:
+    if total <= shown:
+        return ''
+    extra = ' Lista completa: <code>GET /api/signals</code>.' if api_hint else ''
+    return (
+        f'<p class="muted ssr-truncate-note" role="status">'
+        f'Mostrando {shown} de {total} nesta página.{extra}</p>'
+    )
+
+
 def _signals_collapsible_section(summary: str, inner_html: str) -> str:
     return (
         f'<details class="signals-secondary">'
         f'<summary>{esc(summary)}</summary>'
         f'<div class="signals-secondary__body">{inner_html}</div>'
+        f'</details>'
+    )
+
+
+def _signals_more_details_group(sections: list[tuple[str, str]]) -> str:
+    inner = ''.join(
+        _signals_collapsible_section(summary, body) for summary, body in sections
+    )
+    return (
+        f'<details class="signals-secondary signals-more" id="sinais-more-details">'
+        f'<summary>{esc(_N70_MORE_DETAILS_SUMMARY)}</summary>'
+        f'<div class="signals-more__body">{inner}</div>'
         f'</details>'
     )
 
@@ -1040,17 +1105,25 @@ def _signals_preapproval_section_html(
     )
 
 
-def _signals_audit_section_html(signals: list[dict[str, Any]]) -> str:
+def _signals_audit_section_html(
+    signals: list[dict[str, Any]],
+    *,
+    max_rows: int = SIGNALS_AUDIT_SSR_MAX_ROWS,
+) -> str:
+    total = len(signals)
+    page = signals[:max_rows] if total > max_rows else signals
     rows = ''.join(
         f'<tr><td class="mono">{esc(s.get("received_at") or "—")}</td>'
         f'<td>{esc(s.get("origin"))}</td><td>{esc(s.get("symbol"))}</td>'
         f'<td>{esc(s.get("market"))}</td><td>{esc(s.get("destination"))}</td>'
         f'<td>{esc(s.get("reject_reason") or "—")}</td></tr>'
-        for s in signals
+        for s in page
     ) or f'<tr><td colspan="6">{esc(_N48_AUDIT_EMPTY)}</td></tr>'
+    note = _ssr_truncate_note(len(page), total, api_hint=True)
     return (
         f'<h2>{esc(_N48_AUDIT_SECTION)}</h2>'
         f'<p class="muted">{esc(_N48_AUDIT_SUBTITLE)}</p>'
+        f'{note}'
         '<table><thead><tr><th>Hora</th><th>Origem</th><th>Ativo</th><th>Mercado</th>'
         f'<th>Destino</th><th>Motivo</th></tr></thead><tbody>{rows}</tbody></table>'
     )
@@ -1077,15 +1150,18 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
     adoption_body = _signals_adoption_html(copy.get('adoption') or {})
     audit_body = _signals_audit_section_html(signals)
     footer = f'<p class="muted">{esc(_N48_FOOTER)}</p>'
+    more = _signals_more_details_group([
+        ('Em operação (cópia paper)', operating_body),
+        ('Inventário de sinais', inventory_body),
+        ('Collective2 — política de cópia', c2_body),
+        ('Pool Prodígio (pesquisa)', pool_body),
+        ('Critérios de adoção (referência)', adoption_body),
+        ('Auditoria de ingresso', audit_body),
+    ])
     body = (
         f'{version_line}'
         f'{preapproval_body}'
-        f'{_signals_collapsible_section("Em operação (cópia paper)", operating_body)}'
-        f'{_signals_collapsible_section("Inventário de sinais", inventory_body)}'
-        f'{_signals_collapsible_section("Collective2 — política de cópia", c2_body)}'
-        f'{_signals_collapsible_section("Pool Prodígio (pesquisa)", pool_body)}'
-        f'{_signals_collapsible_section("Critérios de adoção (referência)", adoption_body)}'
-        f'{_signals_collapsible_section("Auditoria de ingresso", audit_body)}'
+        f'{more}'
         f'{footer}'
     )
     research = (

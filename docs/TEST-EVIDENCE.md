@@ -485,6 +485,36 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 |--------------------------------|--------|
 | Li `INBOX-PEARL.md` e concordo (cap 10, Inbox pérola) | **pendente** |
 
+## Sprint N69 — Inbox pérola cap 10 (PLATAFORMA-RESTRUCT)
+
+> `LIVE_TRADING_ENABLED=false` · merge **PR #91** · **adotar ≠ ordens** (N65) · homolog painel **N69.5** fica com operador
+
+| Closeout | Prova |
+|----------|-------|
+| Pytest painel | `LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m pytest tests/test_panel_ops.py -q` → **132 passed** (2026-11-30, frente) |
+| Classe N69 | `tests.test_panel_ops.N69PearlInboxCapTests` |
+| Regressão | N55–N59 fila multiplataforma; N64 adopt; hero sem lista raw C2 |
+
+| Critério homologação EasyPanel (N69.5) | Evidência (operador) | Status |
+|----------------------------------------|----------------------|--------|
+| Hero **≤10** linhas típicas; título **Inbox pérola** | pós-deploy #91 | pendente |
+| Discovery/contagens fora da hero honestas | JSON `pearl_eligible_total` / aviso cap | pendente |
+| **N65** demo copy | só após linhas acima OK | bloqueado |
+
+## Sprint N70 — Hero Sinais + SSR (PLATAFORMA-RESTRUCT)
+
+> Código na frente · `LIVE_TRADING_ENABLED=false`
+
+| Closeout | Prova |
+|----------|-------|
+| Pytest painel | `tests/test_panel_ops.py` → **134 passed** (2026-11-30) |
+| Classe N70 | `N70SignalsHeroPerfTests` |
+| Mapa | `docs/design/N70-hero-inventory.md` · `OPERATOR-PANEL-MAP.md` |
+
+| Homolog operador | Status |
+|------------------|--------|
+| `/sinais` abre rápido; pérola primeiro; “Mais detalhes…” recolhido | pendente |
+
 ## Sprint N44 — Passeio painel US + cripto (ISS-017 onda 4)
 
 > `LIVE_TRADING_ENABLED=false` · **roteiro** `docs/HOMOLOGATION.md` § **Homologar operar US + cripto pelo menu do painel** · **pytest ≠ passeio** · **não** colar tokens, chaves Alpaca nem ids completos  

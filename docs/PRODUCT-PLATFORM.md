@@ -6,7 +6,9 @@
 
 ## Norte
 
-Plataforma automatizada de trading orientada a **lucro**, operando em **demo/paper** por padrão. O operador **descobre → assina sinais de terceiros → o motor executa** com gates de risco — sem confundir pesquisa com fill.
+Plataforma automatizada de trading orientada a **lucro**, operando em **demo/paper** por padrão.
+
+**Referência UX (2026-11-30):** paridade de **telas e interação** com [RoboQuant](https://roboquant.org/) (Feed → decisão → execução → performance + **backtest** research-only), adaptada a **sinais de terceiros** + pérola — ver `docs/design/UX-REFERENCE-ROBOQUANT.md` e sprints **N72–N75**. Não é reescrita em Kotlin. O operador **descobre → assina sinais de terceiros → o motor executa** com gates de risco — sem confundir pesquisa com fill.
 
 **Princípio operacional:** a plataforma **deve operar** em demo/paper. Regras restritivas só onde o custo é alto (live acidental, fraude, duplicata, kill switch, perda no teto). Defaults devem permitir demo legítimo quando o operador assina e liga `demo_operation_on`.
 

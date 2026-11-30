@@ -58,6 +58,40 @@ The agent working on **trading-lab** (`ig0rayres/trading_lab`) is **authorized a
 
 **Proven path (N61):** `git -C …/sinais-raw-path push` after delivery bound to `sprint_atual` N60 + stamp sync commit; merge #81.
 
+### 2026-11-30 — Build concluída = código em `main` (contrato de entrega)
+
+**Source:** operator chat (`/deploy`, memória de processo).
+
+When the operator and agent mark a **build/sprint concluída** for trading-lab:
+
+1. **Same closeout thread** (do not stop at «pytest verde» or «commit local»):
+   - Commit on the correct `front/*` worktree (`git -C …/trading-lab.fronts/<slug>`).
+   - Push (from **that** frente’s chat path — see GFX.2b note above).
+   - Open PR → wait CI green → **`gh pr merge` into `main`** (agent duty since 2026-11-11).
+2. **Forbidden closeout phrases** until `main` contains the merge commit: «finalizado», «pode homologar no ar», «deploy», «build entregue».
+3. **Allowed before merge:** «código pronto na frente», «commit local X», «aguardando push/PR».
+4. **After merge:** report merge SHA + remind operator **EasyPanel rebuild** only (CI-only deploy policy).
+
+**Checklist label for the agent:** `DELIVERY = merged main + SHA`, not `DELIVERY = local commit`.
+
+### 2026-11-30b — Operador só aperta Deploy no EasyPanel (zero git manual)
+
+**Source:** operator chat (pós-PR #88).
+
+**Operador faz só isto no closeout:**
+- **EasyPanel → rebuild/deploy** do app `trading-lab` (e webhook se mesma imagem), depois homologar no painel.
+- **Não** rodar `git push`, `git fetch`, `gh pr merge`, nem reconciliar frente no terminal — isso é **duty do agente**.
+
+**Agente faz tudo antes de dizer «pode dar Deploy»:**
+1. `git -C /home/igor/cursor/trading-lab.fronts/<slug>` para **toda** operação git/gh (mesmo se o chat IDE estiver em outro worktree).
+2. Commit + stamp/sessão se o hook exigir.
+3. **Push** + **PR** + esperar CI + **`gh pr merge`** em `main` — sem pedir ao operador «subir branch».
+4. Reportar **merge SHA**; então e só então: «Rebuild no EasyPanel e homolog § …».
+
+**Se push falhar no Shell do agente (GFX.2b):** retry com `git -C` na frente correta; se ainda bloquear, **HARD_STOP** com motivo — **não** passar checklist de git para o operador como workaround.
+
+**Frase permitida pós-merge:** «Código em `main` @ `<sha>`. Pode apertar Deploy no EasyPanel.»
+
 ## 2026-11-17 N38 closeout — pendências operador
 
 - Rebuild EasyPanel serviço `trading-lab` para ver faixa do freio (N38) + semáforo (N37).

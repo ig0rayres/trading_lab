@@ -4,7 +4,8 @@
 
 | Sprint | Módulos | Temas | Linhas | 
 |--------|---------|-------|--------|
-| N67 | panel_ops_data, panel_ops_html, prodigy_rank, tests, docs | Hero Sinais multiplataforma; sub Prodígio &lt;6m; reverte N62; pytest 137 | 31–38 |
+| N68 | docs | INBOX-PEARL canon; RESTRUCT; homolog 100+ C2 → N69 | 31–37 |
+| N67 | panel_ops_data, panel_ops_html, prodigy_rank, tests, docs | Hero Sinais multiplataforma; sub Prodígio &lt;6m; reverte N62; pytest 137 | 38–45 |
 | N66 | docs | PRODUCT-PLATFORM; DRIFT; DEMO-OPERATION-POLICY; REQ 0.7.9; N65 on_hold | 39–46 |
 | N64 | panel_ops_data, panel_ops_html, v4_web_dashboard, tests, docs | Adotar pérola espelha C2; SINAIS-3F frente 2; ordens=N65; LIVE false | 47–55 |
 | N63 | panel_ops_html, tests, docs | Pérola hero + critérios N62; secundários `<details>`; SINAIS-3F frente 1 | 48–56 |
@@ -37,6 +38,12 @@
 | N24 | v4_web_dashboard, panel_ops | Onda 3 bundle N24–N26; PR #27; MVP-OP-1.3 | 40–69 |
 | D1 | baseline, vendor | CI, submodule, EasyPanel 2 apps | 25–41 |
 | D2 | ledger | migrations, ledger_store, CI Postgres | 15–21 |
+
+---
+
+## Sprint N68 — Canon Inbox pérola
+
+**Entrega:** `INBOX-PEARL.md`, drift N69, TEST-EVIDENCE § N68; N65 bloqueado até N69. **Sem código.** Operador: validar canon em TEST-EVIDENCE (pendente).
 
 ---
 

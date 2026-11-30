@@ -26,8 +26,9 @@ Freio, saúde, mercados, limites globais, `demo_operation_on`. Kill switch bloqu
 
 ### Sinais (`/sinais`) — seção principal
 
+0. **Inbox pérola** — a superfície mais importante da plataforma; ver `docs/INBOX-PEARL.md` (camada **pérola** ≠ coleta bruta; cap **10** elegíveis; implementação **N69**).
 1. **Atualizar candidatos** — recalcula elegíveis no servidor (C2 + origens TV ingeridas + dados em `providers/raw`). Resposta honesta se `partial` / `time_budget`.
-2. **Lista Sinais** — candidatos elegíveis de **terceiros** (Collective2, TradingView ingerido, etc.), com **métricas de pesquisa na tela** (P/L, win rate, PF, drawdown, idade do histórico; ausente = indisponível).
+2. **Lista na pérola** — candidatos **elegíveis** de **terceiros** (Collective2, TradingView ingerido, etc.), com **métricas de pesquisa na tela** (P/L, win rate, PF, drawdown, idade do histórico; ausente = indisponível). **Não** listar todo `providers/raw` na hero (gap N67 → **N69**).
 3. **Assinar / Parar de assinar** — qualquer provedor; persiste em `signal_provider_approvals`; **não é fill**.
 4. **Sub-sessão Prodígio** — dentro de Sinais: bom desempenho com **histórico &lt; 6 meses** (critério e métricas distintos da lista principal).
 5. Blocos secundários (operação, C2 assinados, inventário, auditoria, critérios Feature 4/9 visíveis).

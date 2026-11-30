@@ -25,7 +25,7 @@
 | ISS-019 | aberto | N49 | Sinais: proveniência ordem↔sinal, inventário/assinaturas, critérios + pool Prodígio |
 | ISS-020 | aberto | N50 | Habilitar Collective2 + reorganizar tela Sinais; Prodígio provider None |
 | ISS-021 | aberto | N51 | Pré-aprovação manual no painel + métricas de decisão (qualquer fonte) |
-| ISS-022 | aberto | N52 | Redesign UX Sinais + planejamento visual do painel operacional |
+| ISS-022 | aberto | N52 / **N70** RESTRUCT | Redesign UX Sinais; inbox pérola canon **N68** (`INBOX-PEARL.md`) |
 | ISS-023 | aberto | N53/N54 | Botão refresh candidatos + redesign visual completo do painel |
 | ISS-024 | fechado | N62 (#84 `1a32d0f`) + homolog. operador 2026-11-27 | Critérios ao vivo + Inbox pérola homologados; `time_budget`/ISS-025 como aviso parcial esperado |
 | ISS-025 | aberto | follow-up (fora de N58) | TradingView: varredura de estratégias exige contrato de busca — não existe no código recuperado |
@@ -760,6 +760,8 @@
 **Nota planejamento N65 (2026-11-30):** SINAIS-3F **frente 3** — laço demo C2→paper para ids adotados; gates `demo_operation_on`; brief `docs/.briefs/N65.brief.md`. `plan_only: true` até `/pmo sprint iniciar N65`.
 
 **Nota planejamento N63 (2026-11-27):** `/pmo new N63` — campanha **SINAIS-3F frente 1**: pérola = hero visual + critérios Feature 4/9 na página; secundários recolhidos. Brief `docs/.briefs/N63.brief.md`. **Não** fecha ISS-022 (redesign plataforma); **não** fecha ISS-019 (proveniência = N64). `plan_only: true`.
+
+**Nota PLATAFORMA-RESTRUCT (2026-11-30, pós-PR #90):** homolog: hero com **100+** linhas Collective2 — coleta/raw na inbox viola pérola curada. Campanha **PLATAFORMA-RESTRUCT** N68–N70; **N65** bloqueado até **N69**. Canon `docs/INBOX-PEARL.md`. ISS-022 ganha onda N70.
 
 **Nota homologação operador (2026-11-27, EasyPanel pós-#84 `main` `1a32d0f`):** rebuild no ar. **Inbox pérola:** copy N62, sem linha `tradingview` na pré-aprovação; 1 candidato `prodigy`/`114146885` com métricas (ex.: P/L reportado **301,08**, `PRODIGY_CANDIDATE_RESEARCH`). **Refresh:** POST com `refreshed_at` **2026-11-27T17:12:32Z**; `sources_ok: collective2, prodigy, tradingview`; aviso parcial esperado — `collective2_closed_trades_partial_failed:time_budget`, `tradingview_scan_out:ISS-025`. **Botão Atualizar:** operador confirma que **voltou sozinho** (sem depender de F5 após o click). F5 citado só para abrir o painel após deploy. `APP_GIT_SHA` ainda `unknown` no painel (cosmético; rebuild com `--build-arg` opcional). **ISS-024 fechado** no escopo Feature 9 refresh + pérola. LIVE false. Aprovar ≠ fill.
 

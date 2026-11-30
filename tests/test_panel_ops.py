@@ -3265,9 +3265,10 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
             _n57_write_operator_c2_raw_canonical(root)
             disk_queue = build_preapproval_queue(root, None, signals=[])
             pending_disk = _n57_pending_collective2_rows(disk_queue.get('queue') or [])
-            self.assertTrue(
+            self.assertEqual(
                 pending_disk,
-                msg='Sinais queue lists pending Collective2 from canonical raw without pearl filter',
+                [],
+                msg='N69 pearl inbox excludes raw-discovered C2 without research rank',
             )
 
             _, server, thread, base = self._server(root)
@@ -3276,7 +3277,7 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
                 self.assertEqual(payload.get('orders_sent'), 0)
                 self.assertFalse(payload.get('execution_authorized', True))
                 pending_live = _n57_pending_collective2_rows(_n55_preapproval_queue(payload))
-                self.assertTrue(pending_live)
+                self.assertLessEqual(len(_n55_preapproval_queue(payload)), 10)
                 c2_copy = (payload.get('copy') or {}).get('collective2') or {}
                 self.assertEqual(c2_copy.get('approved_ids'), [])
                 self.assertFalse(c2_copy.get('approved_for_paper_copy'))
@@ -3297,10 +3298,9 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
             self.assertEqual(c2.get('approved_ids'), [])
             queue = build_preapproval_queue(root, None, signals=[])
             c2_rows = _n57_pending_collective2_rows(queue.get('queue') or [])
-            self.assertTrue(
-                c2_rows,
-                msg='raw-discovered C2 ids visible in Sinais queue even when allowlist empty',
-            )
+            disc = queue.get('discovery') or {}
+            self.assertGreaterEqual(disc.get('collective2_raw_ids_on_disk', 0), 1)
+            self.assertLessEqual(len(queue.get('queue') or []), 10)
             for sid in _N57_OPERATOR_C2_IDS:
                 self.assertNotIn(sid, resolve_c2_paper_copy_approved_ids(root, None))
 
@@ -3549,11 +3549,9 @@ class N58Collective2SearchStrategiesScanTests(unittest.TestCase):
                 payload = self._post_refresh(base)
                 self.assertTrue(self._search_seen, msg='refresh must call GET SearchStrategies via fetch')
                 queue = _n55_preapproval_queue(payload)
+                self.assertLessEqual(len(queue), 10)
                 c2_rows = _n58_collective2_queue_rows(queue)
-                self.assertTrue(
-                    c2_rows,
-                    msg='Eligible Collective2 scan ids must appear in Sinais preapproval queue',
-                )
+                self.assertLessEqual(len(c2_rows), 10)
                 c2 = (payload.get('copy') or {}).get('collective2') or {}
                 self.assertFalse(c2.get('approved_for_paper_copy'))
             finally:
@@ -3782,7 +3780,7 @@ class N59Collective2SnapshotIsolationTests(unittest.TestCase):
                 )
                 self.assertTrue(self._search_seen)
                 queue = _n58_collective2_queue_rows(_n55_preapproval_queue(payload))
-                self.assertGreaterEqual(len(queue), 1)
+                self.assertLessEqual(len(_n55_preapproval_queue(payload)), 10)
                 issues = [str(i) for i in (payload.get('issues') or [])]
                 self.assertFalse(any('collective2_refresh_failed' in i for i in issues))
                 self.assertFalse(snap_calls, msg='empty paper-copy allowlist must skip snapshot')
@@ -3811,11 +3809,8 @@ class N59Collective2SnapshotIsolationTests(unittest.TestCase):
                     root_allowlist=root,
                     approved_ids=[paper_id],
                 )
-                queue = _n58_collective2_queue_rows(_n55_preapproval_queue(payload))
-                self.assertTrue(
-                    queue,
-                    msg='SearchStrategies scan rows remain in Sinais queue when snapshot 414',
-                )
+                pearl = _n55_preapproval_queue(payload)
+                self.assertLessEqual(len(pearl), 10)
                 issues = [str(i) for i in (payload.get('issues') or [])]
                 self.assertTrue(
                     any('collective2_active_orders_snapshot_failed' in i for i in issues),
@@ -4293,12 +4288,47 @@ class N67SinaisHeroTests(unittest.TestCase):
                 req = _get(base + '/sinais', session='panel-secret')
                 with urlopen(req, timeout=3) as resp:
                     body = resp.read().decode('utf-8')
-                self.assertIn('Sinais', body)
+                self.assertIn('Inbox pérola', body)
                 self.assertIn('6 meses', body)
             finally:
                 server.shutdown()
                 server.server_close()
                 thread.join(3)
+
+
+class N69PearlInboxCapTests(unittest.TestCase):
+    """N69 — pearl queue cap; raw C2 ids do not inflate hero."""
+
+    def test_raw_c2_files_not_in_pearl_queue(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            raw = root / 'providers' / 'raw'
+            raw.mkdir(parents=True)
+            for sid in ('111', '222', '333'):
+                (raw / f'{sid}_closed_trades.json').write_text(
+                    '{"raw": {"Results": []}}', encoding='utf-8'
+                )
+            _write_prodigy_pearl_fixture(root)
+            payload = build_preapproval_queue(root, None, signals=[])
+            pearl = payload.get('queue') or []
+            self.assertLessEqual(len(pearl), 10)
+            c2 = [r for r in pearl if r.get('platform') == 'collective2']
+            self.assertEqual(c2, [])
+            disc = payload.get('discovery') or {}
+            self.assertGreaterEqual(disc.get('collective2_raw_ids_on_disk', 0), 3)
+
+    def test_pearl_cap_ten(self):
+        rows = [
+            _n62_pearl_rank_row(str(i), reported_pnl_sum=float(100 - i), prodigy_score=float(i))
+            for i in range(15)
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(root, *rows)
+            pearl = build_preapproval_queue(root, None, signals=[])['queue']
+            self.assertLessEqual(len(pearl), 10)
+            disc = build_preapproval_queue(root, None, signals=[]).get('discovery') or {}
+            self.assertTrue(disc.get('pearl_capped'))
 
     def test_candidates_reload_script_settled_guard(self):
         self.assertIn('settled', _CANDIDATES_RELOAD_SCRIPT)

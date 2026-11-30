@@ -13,7 +13,8 @@
 | Métricas na linha | Vitals na tabela principal | Parcial na pérola; TV/C2 fora da hero | N67 |
 | Adotar demo C2 | Botão na fila (N64) | OK no código; fila quase vazia por N62 | N67 |
 | Refresh partial | Não apagar outras fontes | OK (N55–N60); hero ignora fila multi | N67 |
-| Operação demo | Defaults operáveis + `demo_operation_on` | Aviso `demo_operation_off`; N65 pausado | N65 pós-N67 |
+| Operação demo | Defaults operáveis + `demo_operation_on` | Aviso `demo_operation_off`; N65 pausado | N65 pós-N69 |
+| Pérola curada cap 10 | `INBOX-PEARL.md` | **100+ C2** na hero pós-PR #90 (raw discover) | **N69** |
 
 ## Mockup × implementação
 

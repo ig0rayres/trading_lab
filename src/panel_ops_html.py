@@ -12,8 +12,41 @@ except ImportError:
 
 OPERATOR_PANEL_PATHS = frozenset({
     '/', '/central', '/sinais', '/estrategias', '/analise-google', '/prodigy', '/performance',
-    '/ordens', '/historico', '/login',
+    '/ordens', '/historico', '/backtest', '/login',
 })
+
+# N73 — navegação tipo RoboQuant (Feed → Strategy → Backtest → Trader → Performance → Journal).
+_PANEL_NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str | None], ...]], ...] = (
+    (
+        'Visão',
+        (
+            ('central', '/', 'Painel', 'Overview'),
+        ),
+    ),
+    (
+        'Pipeline',
+        (
+            ('sinais', '/sinais', 'Feed', 'Dados & pérola'),
+            ('estrategias', '/estrategias', 'Estratégias', 'Strategy'),
+            ('backtest', '/backtest', 'Backtest', 'Research run'),
+        ),
+    ),
+    (
+        'Execução',
+        (
+            ('ordens', '/ordens', 'Ordens', 'Trader'),
+            ('performance', '/performance', 'Performance', 'Equity'),
+            ('historico', '/historico', 'Histórico', 'Journal'),
+        ),
+    ),
+    (
+        'Pesquisa',
+        (
+            ('prodigy', '/prodigy', 'Prodígio', None),
+            ('analise_google', '/analise-google', 'Análise Google', None),
+        ),
+    ),
+)
 
 # N70 — cap SSR rows in collapsed sections (full data remains on GET /api/signals).
 SIGNALS_AUDIT_SSR_MAX_ROWS = 100
@@ -129,19 +162,40 @@ background:var(--color-canvas);color:var(--color-foreground)}
 .panel-topbar{height:48px;display:flex;align-items:center;justify-content:space-between;
 padding:0 var(--space-4);background:var(--color-surface);border-bottom:1px solid var(--color-border)}
 .env-badge{font-size:var(--text-sm);font-weight:600}.env-dot{color:var(--color-success-fg)}
-.layout{display:flex;flex:1;min-height:0}
-.side{width:240px;background:var(--color-sidebar);color:var(--color-sidebar-active);
-padding:var(--space-4);display:flex;flex-direction:column;gap:2px}
-.side-brand{margin-bottom:var(--space-4);font-weight:700}
+.layout{display:flex;flex:1;min-height:0;align-items:stretch}
+.side{width:248px;min-width:248px;background:var(--color-sidebar);color:var(--color-sidebar-active);
+padding:var(--space-4) var(--space-4) var(--space-6);display:flex;flex-direction:column;gap:2px;
+position:sticky;top:48px;align-self:flex-start;height:calc(100vh - 48px);overflow-y:auto;
+box-shadow:2px 0 12px rgba(15,23,42,.12)}
+.side-brand{margin-bottom:var(--space-4);font-weight:700;line-height:1.3}
+.side-brand__tag{display:block;font-size:var(--text-xs);font-weight:500;color:var(--color-sidebar-muted);
+margin-top:4px}
 .badge-ops{font-size:var(--text-xs);background:var(--color-sidebar-active-bg);
 padding:2px 6px;border-radius:var(--radius-sm);margin-left:6px;font-weight:500}
-.nav-link{color:var(--color-sidebar-muted);text-decoration:none;display:block;
-padding:10px 12px;border-radius:var(--radius-md);border-left:3px solid transparent}
+.nav-group{margin:10px 0 2px}
+.nav-group__label{display:block;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+color:var(--color-sidebar-muted);padding:6px 12px 4px;opacity:.9}
+.nav-link{color:var(--color-sidebar-muted);text-decoration:none;display:flex;flex-direction:column;
+gap:2px;padding:10px 12px;border-radius:var(--radius-md);border-left:3px solid transparent;
+transition:background .15s ease,color .15s ease}
+.nav-link__title{font-weight:600;font-size:var(--text-sm)}
+.nav-link__hint{font-size:11px;font-weight:400;opacity:.85;line-height:1.25}
+.nav-link:hover{background:rgba(30,41,59,.55);color:var(--color-sidebar-active)}
 .nav-link:focus-visible{outline:3px solid var(--color-ring);outline-offset:2px}
 .nav-link--active{color:var(--color-sidebar-active);background:var(--color-sidebar-active-bg);
 border-left-color:var(--color-primary)}
-.side-version{margin-top:auto;font-size:var(--text-xs);color:var(--color-sidebar-muted)}
-.main{flex:1;padding:var(--space-6);background:var(--color-canvas)}
+.side-version{margin-top:auto;padding-top:var(--space-4);font-size:var(--text-xs);
+color:var(--color-sidebar-muted);border-top:1px solid rgba(148,163,184,.2)}
+.main{flex:1;padding:var(--space-6);background:var(--color-canvas);max-width:1200px;width:100%}
+.workflow-steps{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 var(--space-4);padding:0;list-style:none}
+.workflow-steps li{font-size:var(--text-xs);padding:6px 10px;border-radius:var(--radius-sm);
+background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-muted)}
+.workflow-steps li.workflow-steps__active{border-color:var(--color-primary);color:var(--color-primary);
+font-weight:600;background:var(--color-research-bg)}
+.form-grid{display:grid;gap:12px;max-width:520px}
+.form-grid label{font-size:var(--text-sm);display:flex;flex-direction:column;gap:4px}
+.form-grid input,.form-grid select{padding:10px;border:1px solid var(--color-border);
+border-radius:var(--radius-md);font:inherit}
 .page-header{margin-bottom:var(--space-6)}
 .page-header__row{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
 .page-header h1{margin:0 0 4px;font-size:var(--text-xl);font-weight:600}
@@ -273,30 +327,49 @@ def _wrap_panel_page(
         f'<title>{esc(title)}</title><style>{_PANEL_CSS}</style></head><body>'
         f'<div class="panel-shell">{_topbar_html()}'
         f'<div class="layout">{_nav(active)}<main class="main">{header}{banner}{body}</main></div>'
-        f'</div><!-- PanelShell v2 ISS-023 -->{script_tag}</body></html>'
+        f'</div><!-- PanelShell v3 N73-RoboQuant parity -->{script_tag}</body></html>'
+    )
+
+
+def _workflow_steps_html(active: str) -> str:
+    steps = (
+        ('central', '1 · Overview'),
+        ('sinais', '2 · Feed'),
+        ('estrategias', '3 · Strategy'),
+        ('backtest', '4 · Backtest'),
+        ('ordens', '5 · Trader'),
+        ('performance', '6 · Performance'),
+    )
+    items = []
+    for key, label in steps:
+        cls = 'workflow-steps__active' if key == active else ''
+        items.append(f'<li class="{cls}">{esc(label)}</li>')
+    return (
+        '<nav aria-label="Fluxo RoboQuant adaptado">'
+        f'<ol class="workflow-steps">{"".join(items)}</ol></nav>'
     )
 
 
 def _nav(active: str) -> str:
-    links = (
-        ('central', '/', 'Central'),
-        ('ordens', '/ordens', 'Ordens'),
-        ('historico', '/historico', 'Histórico'),
-        ('sinais', '/sinais', 'Sinais'),
-        ('estrategias', '/estrategias', 'Estratégias'),
-        ('prodigy', '/prodigy', 'Prodígio'),
-        ('performance', '/performance', 'Performance'),
-        ('analise_google', '/analise-google', 'Análise Google'),
-    )
     parts = [
         '<nav class="side panel-sidebar" aria-label="Menu principal">',
-        '<div class="side-brand">Trading Lab<span class="badge-ops">Ops</span></div>',
+        '<div class="side-brand">Trading Lab<span class="badge-ops">Paper</span>'
+        '<span class="side-brand__tag">Pipeline Feed → Performance</span></div>',
     ]
-    for key, href, label in links:
-        cls = 'nav-link nav-link--active' if key == active else 'nav-link'
-        aria = ' aria-current="page"' if key == active else ''
-        parts.append(f'<a class="{cls}" href="{href}"{aria}>{esc(label)}</a>')
-    parts.append('<span class="side-version">ISS-023</span></nav>')
+    for group_label, links in _PANEL_NAV_GROUPS:
+        parts.append(f'<div class="nav-group"><span class="nav-group__label">{esc(group_label)}</span>')
+        for key, href, title, hint in links:
+            cls = 'nav-link nav-link--active' if key == active else 'nav-link'
+            aria = ' aria-current="page"' if key == active else ''
+            hint_html = (
+                f'<span class="nav-link__hint">{esc(hint)}</span>' if hint else ''
+            )
+            parts.append(
+                f'<a class="{cls}" href="{href}"{aria}>'
+                f'<span class="nav-link__title">{esc(title)}</span>{hint_html}</a>'
+            )
+        parts.append('</div>')
+    parts.append('<span class="side-version">Shell v3 · ISS-022 / N73</span></nav>')
     return ''.join(parts)
 
 
@@ -468,11 +541,12 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         f'<h2>Sinais recentes</h2><table><tbody>{sig_rows}</tbody></table>'
         f'<p><a href="/sinais">Ver todos os sinais</a></p>'
     )
+    body = f'{_workflow_steps_html("central")}{body}'
     return _wrap_panel_page(
         title='Central',
         active='central',
         page_title='Central',
-        subtitle='Conta demo · Live desligado (sem botão)',
+        subtitle='Overview · conta paper, gates e freio. Broker demo; live desligado.',
         body=body,
         scripts=_KILL_PATCH_SCRIPT,
     )
@@ -492,11 +566,12 @@ def render_orders_page(bundle: dict[str, Any]) -> str:
         '<th>Corretora</th><th>Qtd rest.</th><th>Estratégia</th></tr></thead>'
         f'<tbody>{rows}</tbody></table>'
     )
+    body = f'{_workflow_steps_html("ordens")}{body}'
     return _wrap_panel_page(
         title='Ordens',
         active='ordens',
-        page_title='Ordens abertas',
-        subtitle='Somente leitura — paper demo. Live desligado.',
+        page_title='Ordens',
+        subtitle='Trader · ordens abertas no paper (leitura). Live desligado.',
         body=body,
     )
 
@@ -514,11 +589,62 @@ def render_history_page(bundle: dict[str, Any]) -> str:
         '<table><thead><tr><th>ID cliente</th><th>Ativo</th><th>Lado</th><th>Resultado</th>'
         f'<th>Rótulo</th><th>Estratégia</th></tr></thead><tbody>{rows}</tbody></table>'
     )
+    body = f'{_workflow_steps_html("historico")}{body}'
     return _wrap_panel_page(
         title='Histórico',
         active='historico',
-        page_title='Histórico de fills',
-        subtitle='Apenas fills confirmados — fila e HTTP 200 não entram.',
+        page_title='Histórico',
+        subtitle='Journal · só fills confirmados; fila/HTTP não contam.',
+        body=body,
+    )
+
+
+def render_backtest_page(bundle: dict[str, Any]) -> str:
+    copy = bundle.get('copy') if isinstance(bundle.get('copy'), dict) else {}
+    pre = copy.get('preapproval') if isinstance(copy.get('preapproval'), dict) else {}
+    queue = pre.get('queue') or []
+    provider_options = []
+    for item in queue[:10]:
+        plat = esc(str(item.get('platform') or '—'))
+        pid = esc(str(item.get('provider_id') or '—'))
+        provider_options.append(f'<option>{plat} · {pid}</option>')
+    if not provider_options:
+        provider_options.append('<option>Nenhum candidato na pérola — use Feed primeiro</option>')
+    providers_html = ''.join(provider_options)
+    body = (
+        f'{_workflow_steps_html("backtest")}'
+        '<section class="card">'
+        '<h2>Backtest (research)</h2>'
+        '<p class="muted">Mesmo fluxo conceitual que RoboQuant '
+        '<code>run(feed, strategy)</code> — adaptado ao Lab. '
+        'Sem métricas inventadas; live desligado.</p>'
+        '<form class="form-grid" action="#" method="get" onsubmit="return false;">'
+        '<label>Período (dias, pesquisa)'
+        '<input type="number" name="period_days" value="30" min="1" max="365" disabled '
+        'aria-describedby="bt-hint"></label>'
+        '<label>Modo'
+        '<select name="mode" disabled>'
+        '<option>Feed + catálogo (estratégias internas)</option>'
+        '<option>Provedor assinado na pérola</option>'
+        '</select></label>'
+        f'<label>Provedor (pérola)<select disabled>{providers_html}</select></label>'
+        '<button type="submit" class="btn btn-primary" disabled '
+        'title="N74 conecta o job research-only">Executar backtest</button>'
+        '</form>'
+        '<p id="bt-hint" class="muted">Job assíncrono e resultados honestos chegam na sprint '
+        '<strong>N74</strong>. Até lá, <code>orders_sent</code> permanece 0.</p>'
+        '<p><a class="nav-link" style="display:inline;padding:0" href="/sinais">← Voltar ao Feed</a></p>'
+        '</section>'
+    )
+    return _wrap_panel_page(
+        title='Backtest',
+        active='backtest',
+        page_title='Backtest',
+        subtitle='Research-only — não é fill nem promessa de lucro.',
+        research_banner=(
+            '<aside class="research-banner">Backtest — pesquisa. '
+            'Resultado não autoriza ordem.</aside>'
+        ),
         body=body,
     )
 
@@ -587,14 +713,16 @@ def render_strategies_page(bundle: dict[str, Any]) -> str:
         )
     disclaimer = 'Promoção de fase: somente operador (fora deste menu).'
     page_body = (
+        f'{_workflow_steps_html("estrategias")}'
         '<table><thead><tr><th>Chave</th><th>Fase</th><th>Paper permitido</th></tr></thead>'
         f'<tbody>{rows}</tbody></table><p class="muted">{esc(disclaimer)}</p>'
+        '<p class="muted">Sinais de terceiros (pérola) ficam no <a href="/sinais">Feed</a>.</p>'
     )
     return _wrap_panel_page(
         title='Estratégias',
         active='estrategias',
         page_title='Estratégias',
-        subtitle='Catálogo de fases — somente leitura. Live desligado.',
+        subtitle='Strategy · catálogo interno; pérola fica no Feed.',
         body=page_body,
     )
 
@@ -1159,6 +1287,7 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
         ('Auditoria de ingresso', audit_body),
     ])
     body = (
+        f'{_workflow_steps_html("sinais")}'
         f'{version_line}'
         f'{preapproval_body}'
         f'{more}'
@@ -1166,14 +1295,14 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
     )
     research = (
         '<aside class="research-banner">'
-        'Cópia de terceiros — pesquisa. Aprovar não é fill. Live desligado.</aside>'
+        'Feed — coleta e pérola. Aprovar não é fill. Live desligado.</aside>'
     )
     scripts = _PROVIDER_APPROVAL_SCRIPT + _CANDIDATES_RELOAD_SCRIPT
     return _wrap_panel_page(
         title='Sinais',
         active='sinais',
         page_title='Sinais',
-        subtitle='Comece pela Inbox pérola; demais seções são detalhe. Pesquisa — aprovar não é fill.',
+        subtitle='Feed · inbox pérola e Atualizar candidatos. Pesquisa — não é fill.',
         research_banner=research,
         body=body,
         scripts=scripts,
@@ -1222,6 +1351,7 @@ def render_performance_page(perf: dict[str, Any]) -> str:
         for s in perf.get('strategies') or []
     ) or '<tr><td colspan="3">Sem fills confirmados</td></tr>'
     body = (
+        f'{_workflow_steps_html("performance")}'
         f'<p class="warn">Valores rotulados <b>{label}</b> — ordens sem fill não entram.</p>'
         f'<p>Total: <span class="mono">{esc(total)}</span> ({label})</p>'
         '<table><thead><tr><th>Estratégia</th><th>Resultado</th><th>Rótulo</th></tr></thead>'
@@ -1231,6 +1361,6 @@ def render_performance_page(perf: dict[str, Any]) -> str:
         title='Performance',
         active='performance',
         page_title='Performance',
-        subtitle='Somente fills confirmados. Live desligado.',
+        subtitle='Equity / breakdown — só fills confirmados. Live desligado.',
         body=body,
     )

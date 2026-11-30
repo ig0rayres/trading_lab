@@ -391,7 +391,7 @@ class RenderCentralPageFreioCopyTests(unittest.TestCase):
         self.assertIn('id="kill-on"', html)
         self.assertNotIn('>Liberar freio<', html)
         self.assertNotIn('id="kill-off"', html)
-        self.assertIn('Conta demo · Live desligado (sem botão)', html)
+        self.assertIn('Overview · conta paper', html)
         self.assertIn('Live desligado', html)
         self.assertNotIn('>Live<', html)
         self.assertNotIn('id="live"', html)
@@ -2123,7 +2123,17 @@ class N53PanelShellRefreshTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             _, server, thread, base = self._server(d)
             try:
-                for path in ('/', '/ordens', '/historico', '/sinais', '/estrategias', '/prodigy', '/performance', '/analise-google'):
+                for path in (
+                    '/',
+                    '/ordens',
+                    '/historico',
+                    '/sinais',
+                    '/estrategias',
+                    '/backtest',
+                    '/prodigy',
+                    '/performance',
+                    '/analise-google',
+                ):
                     with self.subTest(path=path):
                         req = _get(base + path, session='panel-secret')
                         with urlopen(req, timeout=3) as resp:
@@ -4385,6 +4395,61 @@ class N64AdoptForDemoExecutionTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(3)
+
+
+class N73RoboQuantNavTests(unittest.TestCase):
+    """N73 — shell navegação pipeline + /backtest research stub."""
+
+    def _server(self, root=None, session='panel-secret'):
+        root = Path(root or tempfile.mkdtemp())
+        handler = make_handler(root, operator_session=session)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = 'http://127.0.0.1:' + str(server.server_port)
+        return root, server, thread, base
+
+    def _shutdown(self, server, thread):
+        server.shutdown()
+        server.server_close()
+        thread.join(3)
+
+    def test_n73_nav_pipeline_order_and_shell_v3(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, server, thread, base = self._server(d)
+            try:
+                req = _get(base + '/sinais', session='panel-secret')
+                with urlopen(req, timeout=3) as resp:
+                    body = resp.read().decode('utf-8')
+                self.assertIn('PanelShell v3', body)
+                self.assertIn('nav-group__label', body)
+                self.assertIn('Feed</span>', body)
+                self.assertIn('workflow-steps', body)
+                self.assertIn('2 · Feed', body)
+                feed_pos = body.index('href="/sinais"')
+                strat_pos = body.index('href="/estrategias"')
+                bt_pos = body.index('href="/backtest"')
+                ord_pos = body.index('href="/ordens"')
+                self.assertLess(feed_pos, strat_pos)
+                self.assertLess(strat_pos, bt_pos)
+                self.assertLess(bt_pos, ord_pos)
+            finally:
+                self._shutdown(server, thread)
+
+    def test_n73_backtest_page_honest_stub(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, server, thread, base = self._server(d)
+            try:
+                req = _get(base + '/backtest', session='panel-secret')
+                with urlopen(req, timeout=3) as resp:
+                    body = resp.read().decode('utf-8')
+                self.assertEqual(resp.status, 200)
+                self.assertIn('run(feed, strategy)', body)
+                self.assertIn('Executar backtest', body)
+                self.assertIn('disabled', body)
+                self.assertIn('orders_sent', body)
+            finally:
+                self._shutdown(server, thread)
 
 
 class N70SignalsHeroPerfTests(unittest.TestCase):

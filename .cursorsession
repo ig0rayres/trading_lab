@@ -16,7 +16,7 @@
   "beesy_version": "4.105.0",
   "decisions_applied_until": 427,
   "strategic_context_captured_at": null,
-  "fase_nome": "Campanha SINAIS-3F — Sprint N63 frente 1 (pérola centro)",
+  "fase_nome": "Campanha SINAIS-3F — Sprint N65 frente 3 (ordens demo)",
   "sprint_pending_merge": null,
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
@@ -124,8 +124,82 @@
     "/pmo plan N59",
     "/pmo sprint N60"
   ],
-  "contexto_rapido": "N62 concluida main #86; SINAIS-3F N63 planejada frente 1; N64/N65 adopt+copy; N27 pausado no chat; LIVE false",
+  "contexto_rapido": "N64 concluída local (pytest 130); homolog/PR pendente; N65 planejada frente 3 ordens demo; LIVE false",
   "sprint_tasks": [
+    {
+      "id": "N64.0",
+      "title": "Git First adoção C2 dual ledger",
+      "size": "P",
+      "status": "done",
+      "depends_on": [],
+      "files": [
+        "docs/.briefs/N64-GIT-FIRST-REUSE.md"
+      ]
+    },
+    {
+      "id": "N64.1",
+      "title": "Adotar grava collective2 + prodigy",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N64.0"
+      ],
+      "files": [
+        "src/panel_ops_data.py",
+        "src/v4_web_dashboard.py"
+      ]
+    },
+    {
+      "id": "N64.2",
+      "title": "UI Adotar para execução (demo)",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N64.1"
+      ],
+      "files": [
+        "src/panel_ops_html.py"
+      ]
+    },
+    {
+      "id": "N64.3",
+      "title": "Bundle/API approved_ids + aviso demo off",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N64.1"
+      ],
+      "files": [
+        "src/panel_ops_data.py"
+      ]
+    },
+    {
+      "id": "N64.4",
+      "title": "Testes N64AdoptForDemoExecution",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N64.2",
+        "N64.3"
+      ],
+      "files": [
+        "tests/test_panel_ops.py"
+      ]
+    },
+    {
+      "id": "N64.5",
+      "title": "Docs demo/live-ready + homolog operador",
+      "size": "P",
+      "status": "done",
+      "depends_on": [
+        "N64.4"
+      ],
+      "files": [
+        "docs/HOMOLOGATION.md",
+        "docs/TEST-EVIDENCE.md",
+        "docs/ISSUES.md"
+      ]
+    },
     {
       "id": "N63.0",
       "title": "Git First + wireframe pérola hero",
@@ -286,8 +360,8 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N62",
-  "sprint_nome": "Sprint N63 — SINAIS-3F frente 1",
+  "previous_sprint": "N63",
+  "sprint_nome": "Sprint N64 — SINAIS-3F frente 2",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -582,6 +656,18 @@
         "file": "pmo-new",
         "decision": "sprint_id=N63; campaign=SINAIS-3F frente 1; plan_only=true; pause N27 chat; sources ISS-022 ISS-019; skip new ISS (existing)",
         "rationale": "Operator /pmo new N63 pearl hero; N64/N65 adopt+copy deferred"
+      },
+      {
+        "timestamp": "2026-11-27T17:05:00-03:00",
+        "file": "pmo-new",
+        "decision": "sprint_id=N64; SINAIS-3F frente 2; adopt=demo execution; dual ledger collective2; orders=N65; live=env path only; plan_only=true",
+        "rationale": "Operator 3-step product: list pearl, adopt C2, execute N65; demo-first"
+      },
+      {
+        "timestamp": "2026-11-27T17:18:00-03:00",
+        "file": "sprint-init",
+        "decision": "activate N64 EXECUTE; sprint_atual=N64; plan_only cleared; branch front/sinais-raw-path",
+        "rationale": "Operator /pmo sprint iniciar N64; provenance script absent — ROADMAP gate ok"
       }
     ],
     "validator_available": true
@@ -594,8 +680,11 @@
   "operator_notes": [
     "2026-11-17: brake UX renumbered N37→N38/ISS-015 because main took N37 for platform_health"
   ],
-  "sprint_atual": "N63",
-  "sprint_planned": "N63",
-  "plan_only": false,
+  "sprint_atual": null,
+  "sprint_planned": "N65",
+  "plan_only": true,
+  "previous_sprint": "N64",
+  "sprint_pending_merge": "N64",
+  "checkpoint": null,
   "campaign": "SINAIS-3F"
 }

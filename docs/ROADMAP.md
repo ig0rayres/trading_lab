@@ -87,7 +87,9 @@
 | N60 | N | Histórico fechado parcial não derruba a Collective2; botão sai de «Atualizando…»; LIVE false | em_execucao | 5 | observability | ISS-024 / F-023 coleta em massa · plan_only | *(abaixo)* |
 | N61 | N | Versão do painel no ar e aviso da listagem Collective2 com número e hora; LIVE false | concluida | 6 | observability | ISS-024 / F-024 · main pós-#82 | *(abaixo)* |
 | N62 | N | Inbox Sinais: top 10 por retorno 15d; pérola sem pending/TV; P/L>0; LIVE false | concluida | 6 | observability | ISS-024 fechado · PR #84–#85 · homolog. 2026-11-27 | *(abaixo)* |
-| N63 | N | Campanha SINAIS-3F frente 1: pérola = centro + critérios visíveis; LIVE false | planejada | 6 | observability | ISS-022 parcial · SINAIS-3F · pós-N62 #86 | *(abaixo)* |
+| N63 | N | Campanha SINAIS-3F frente 1: pérola = centro + critérios visíveis; LIVE false | concluida | 6 | observability | SINAIS-3F · PR #87 · homolog. operador 2026-11-27 | *(abaixo)* |
+| N64 | N | SINAIS-3F frente 2: adotar na pérola = execução demo; C2 elegível; live-ready path | concluida | 6 | observability, paper-gateway | SINAIS-3F frente 2 · homolog pendente | *(abaixo)* |
+| N65 | N | SINAIS-3F frente 3: adotado → ordens demo automáticas; mesmo path live-ready | planejada | 6 | paper-gateway, signal-gate-a | pós-N64 · ordens demo | *(abaixo)* |
 
 \* D5: código + CI + `docs/HOMOLOGATION.md`; fill real Alpaca permanece passo operador (Feature 5 `[ ]` único critério).
 
@@ -162,6 +164,7 @@
 | N61 | senior+qa | Versão do painel no ar; aviso da listagem com número e hora; uma nova tentativa só em erro temporário; LIVE false |
 | N62 | senior+qa | Inbox: só top 10 `reported_pnl_sum` 15d + portões Feature 4; fix botão refresh; LIVE false |
 | N63 | senior+qa | Pérola hero em Sinais; critérios Feature 4/9 visíveis; seções secundárias recolhidas; LIVE false |
+| N64 | senior+qa | Adotar pérola liga Collective2 demo; mesmo caminho live-ready documentado; LIVE false |
 
 ---
 
@@ -7522,7 +7525,7 @@ P task. Update ISS-024/019/022 notes linking N62; REQUIREMENTS Feature 9 inbox c
 
 ## Sprint N63 — Campanha SINAIS-3F frente 1: pérola = centro da plataforma
 > Categoria: N  
-> Status: planejada  
+> Status: concluida *(VERIFY: PR #87 · homolog. operador 2026-11-27)*  
 > Gerado via: `/pmo new N63` 2026-11-27 · campanha **SINAIS-3F** · frente **1 de 3** · N62 concluída `main` pós-#86  
 > titulo_humano: Abrir Sinais e a pérola manda — com as regras escritas na tela  
 > resumo_humano: A Inbox pérola vira o centro visual de Sinais, com critérios Feature 4/9 visíveis e o restante da página em segundo plano. Não entrega adotar nem copiar ordens (N64/N65). LIVE false.  
@@ -7640,6 +7643,120 @@ guardrail_contract:
 **Por quê:** Closeout frente 1 sem alegar SINAIS-3F 100%.
 
 **Detalhe técnico:** P task. Não fechar ISS-019 (proveniência = N64).
+
+---
+
+## Sprint N64 — SINAIS-3F frente 2: adotar na pérola = execução demo (C2)
+> Categoria: N  
+> Status: concluida  
+> Gerado via: `/pmo new N64` 2026-11-27 · campanha **SINAIS-3F** · frente **2 de 3** · N63 `main` pós-#87  
+> titulo_humano: Na pérola você adota e o Collective2 fica pronto para copiar em demo  
+> resumo_humano: Adotar deixa de ser só papel: o id vira elegível para cópia Collective2 na conta demo, com copy claro. Ordens automáticas ficam para N65. Mesmo fluxo preparado para contas reais só trocando destino no ambiente. LIVE false nesta sprint.  
+> Gate: adotar na pérola ↔ linha `collective2` aprovada no ledger; `approved_ids` reflete adoção; UI «Adotar para execução (demo)»; API honesta; pytest verde; homolog demo; `orders_sent=0`; LIVE false  
+> review: senior+qa  
+> Brief: `docs/.briefs/N64.brief.md`  
+> Git First: `docs/.briefs/N64-GIT-FIRST-REUSE.md`  
+> bom_ref: BOM-3, BOM-4  
+> Depende de: N63 concluída · Release: **SINAIS-3F** frente 2  
+> LIVE_TRADING_ENABLED: false  
+> previous_sprint: N63  
+> plan_only: false  
+> campaign: SINAIS-3F  
+> frente: 2  
+
+### Em uma frase
+
+Você escolhe na pérola, o sistema marca como adotado para demo e o Collective2 entra na lista de cópia — ainda sem mandar ordem sozinho.
+
+### O que muda para você
+
+- **Adotar** na pérola passa a significar **pronto para executar em demo**, não só “aprovado no ledger”.
+- O **mesmo id** da estratégia Collective2 entra nos IDs elegíveis para cópia paper.
+- Você vê **Adotado · demo** na linha; rejeitar remove da cópia.
+- Se o laço demo estiver desligado (`demo_operation_on`), o painel avisa — **N64 não liga ordens** (isso é N65).
+- Conta **real** no futuro: **mesma tela**, troca só configuração (documentada; sem live nesta sprint).
+
+| nº | Entrega | Como você confere |
+|----|---------|-------------------|
+| 1 | Adotar liga C2 | Adotar na pérola → bloco Collective2 mostra id na lista de cópia |
+| 2 | Copy na UI | Botão diz «Adotar para execução (demo)» |
+| 3 | Rejeitar desliga | Rejeitar → id some da lista de cópia |
+| 4 | Live-ready doc | HOMOLOGATION descreve demo vs troca de destino real |
+| 5 | Homolog demo | Operador: adoção + lista C2 sem ordem ainda |
+
+| Status | Tamanho | Tarefa | Skill/Command | Depende de |
+|--------|---------|--------|---------------|------------|
+| [x] | P | N64.0 Git First adoção C2 + dual ledger | `docs/.briefs/N64-GIT-FIRST-REUSE.md` | — |
+| [x] | M | N64.1 Adotar: gravar `collective2` + `prodigy` coerente | `/dev` | N64.0 |
+| [x] | M | N64.2 UI/copy pérola: Adotar demo + badge | `/dev` | N64.1 |
+| [x] | M | N64.3 API/bundle: `approved_ids` + aviso demo_operation_off | `/dev` | N64.1 |
+| [x] | M | N64.4 Testes adoção → resolve_c2 paper copy | `/qa testes` | N64.1–N64.3 |
+| [x] | P | N64.5 Docs demo/live-ready + ISS-019 parcial; homolog operador | operador | N64.4 |
+
+**Closeout (2026-11-30):** código + pytest **130** `test_panel_ops`; homolog EasyPanel **pendente** operador (`TEST-EVIDENCE` § N64); merge PR pendente. Próximo: **`/pmo sprint iniciar N65`**.
+
+### Quality Brief (Sprint N64)
+
+Maintain: N62/N63 pérola e refresh; `LIVE_TRADING_ENABLED=false`; aprovar/adotar ainda **≠ fill** até N65; seed JSON rejeitado vence seed; fail-closed sem ledger.  
+Avoid: enviar ordem nesta sprint; live host; inventar API C2 nova; pérola multicanal salad; `LIVE_TRADING_ENABLED=true`.
+
+### Fora de escopo
+
+- **N65** — ordens automáticas a partir do sinal adotado.  
+- Conta **real** ligada no código (só doc + env path).  
+- ISS-025 TV; redesign ISS-022 completo.
+
+### Task N64.1 — Ledger dual-platform na adoção
+
+**Entrega:** `POST /api/signals/providers` com `approve` na pérola (`prodigy`, id numérico C2) grava também `collective2` aprovado com o mesmo id.  
+**Como conferir:** pytest + SQL/ledger mock: ambas plataformas `approved`.  
+**Por quê:** `resolve_c2_paper_copy_approved_ids` só lê `collective2`.
+
+**Detalhe técnico:** `upsert_signal_provider_approval`; helper `_adopt_pearl_provider_for_demo_execution`; rejeitar revoga ambos.
+
+### Task N64.4 — Testes
+
+**Entrega:** `N64AdoptForDemoExecutionTests`: approve pearl row → `resolve_c2_paper_copy_approved_ids` contém id; reject remove; regressão N62/N63 HTML.
+
+---
+
+## Sprint N65 — SINAIS-3F frente 3: adotado → ordens demo (automático)
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo new N65` 2026-11-30 · campanha **SINAIS-3F** · frente **3 de 3** · N64 código na frente  
+> titulo_humano: Depois de adotar na pérola, o laço demo copia sinais C2 na Alpaca paper (com gates)  
+> resumo_humano: Conecta ids adotados ao worker/feed Collective2 e ao `signal_paper_runner` com `demo_operation_on` e Gate B. Mesmo caminho documentado para conta real só trocando destino no env. LIVE false nesta sprint.  
+> Gate: sinal adotado + demo on → `queued_intent` honesto; demo off → recusa; pytest verde; homolog demo; `orders_sent` só paper; LIVE false  
+> Brief: `docs/.briefs/N65.brief.md`  
+> Git First: `docs/.briefs/N65-GIT-FIRST-REUSE.md`  
+> bom_ref: BOM-3, BOM-4  
+> Depende de: N64 · Release: **SINAIS-3F** frente 3  
+> LIVE_TRADING_ENABLED: false  
+> previous_sprint: N64  
+> plan_only: true  
+> campaign: SINAIS-3F  
+> frente: 3  
+
+### Em uma frase
+
+Adotar deixou o id pronto; N65 faz o laço demo **enviar** (paper) quando o operador liga `demo_operation_on`, sem segundo produto.
+
+### Tasks (rascunho)
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N65.0 Git First feed C2 + paper runner | — |
+| [ ] | M | N65.1 Ingest C2 só para `approved_ids` adotados | N65.0 |
+| [ ] | M | N65.2 Gates `demo_operation_on` + kill + idempotência | N65.1 |
+| [ ] | M | N65.3 Testes integração painel + runner (sem live) | N65.2 |
+| [ ] | P | N65.4 Docs homolog demo + path live (env only) | N65.3 |
+
+### Fora de escopo N65
+
+- `LIVE_TRADING_ENABLED=true` ou host live.  
+- Varredura TradingView (**ISS-025**).  
+- Redesign ISS-022 completo.
 
 ---
 

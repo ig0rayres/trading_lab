@@ -53,8 +53,10 @@ _N49_POOL_SUBTITLE = 'Pesquisa — não autoriza ordem / não promove.'
 _N51_PREAPPROVAL_SECTION = 'Inbox pérola'
 _N51_PREAPPROVAL_SUBTITLE = (
     'Top 10 por retorno reportado na janela de 15 dias (pesquisa apenas). '
-    'Não autoriza ordem; aprovar não é fill.'
+    'Adotar prepara cópia Collective2 em demo; ainda não é fill na corretora.'
 )
+_N64_ADOPT_DEMO_BUTTON = 'Adotar para execução (demo)'
+_N64_ADOPTED_DEMO_BADGE = 'Adotado · demo'
 _N63_PEARL_CRITERIA = (
     'Critérios (Feature 4 / Prodígio 15d): janela de 15 dias; mínimo 5 operações em pelo menos 3 dias; '
     'lucro somado positivo na pesquisa; até 10 melhores por retorno reportado; métricas rotuladas pesquisa — '
@@ -908,7 +910,10 @@ def _signals_collapsible_section(summary: str, inner_html: str) -> str:
     )
 
 
-def _preapproval_status_badge(status: Any) -> str:
+def _preapproval_status_badge(status: Any, *, adopted_for_demo: bool = False) -> str:
+    if adopted_for_demo:
+        css = 'badge-status badge-status--approved'
+        return f'<span class="{css}">{esc(_N64_ADOPTED_DEMO_BADGE)}</span>'
     raw = str(status or 'pending').lower()
     if raw == 'approved':
         css = 'badge-status badge-status--approved'
@@ -926,6 +931,12 @@ def _signals_preapproval_section_html(
 ) -> str:
     block = preapproval if isinstance(preapproval, dict) else {}
     partial_banner = _candidates_refresh_warning_html(copy or {})
+    demo_off = str(block.get('demo_operation_off_notice') or '').strip()
+    demo_off_html = ''
+    if demo_off:
+        demo_off_html = (
+            f'<p class="inline-alert inline-alert--warn" role="status">{esc(demo_off)}</p>'
+        )
     queue = block.get('queue') or []
     if not queue:
         body = f'<div class="empty-state">{esc(_N51_PREAPPROVAL_EMPTY)}</div>'
@@ -940,10 +951,14 @@ def _signals_preapproval_section_html(
             pid = esc(pid_raw)
             plat_attr = html.escape(plat_raw, quote=True)
             pid_attr = html.escape(pid_raw, quote=True)
-            status_badge = _preapproval_status_badge(item.get('status'))
+            adopted_demo = bool(item.get('adopted_for_execution_demo'))
+            status_badge = _preapproval_status_badge(
+                item.get('status'), adopted_for_demo=adopted_demo
+            )
             approve = (
                 f'<button type="button" class="btn btn-primary" data-provider-action="approve" '
-                f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">Aprovar</button>'
+                f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">'
+                f'{esc(_N64_ADOPT_DEMO_BUTTON)}</button>'
             )
             reject = (
                 f'<button type="button" class="btn btn-danger-outline" data-provider-action="reject" '
@@ -972,6 +987,7 @@ def _signals_preapproval_section_html(
         f'<h2 id="pearl-heading">{esc(_N51_PREAPPROVAL_SECTION)}</h2>'
         f'<p class="pearl-criteria" role="note">{esc(_N63_PEARL_CRITERIA)}</p>'
         f'{partial_banner}'
+        f'{demo_off_html}'
         f'{refresh_controls}'
         f'{body}'
     )

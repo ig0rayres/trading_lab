@@ -753,6 +753,12 @@
 
 **Implementação N62 (frente `sinais-raw-path`):** `build_preapproval_queue` e UI Sinais passam a expor apenas o Inbox pérola (top 10 Prodígio com P/L>0); varredura C2/TV no refresh permanece para cache e `issues`, fora da fila principal.
 
+**Nota planejamento N64 (2026-11-27):** `/pmo new N64` — **SINAIS-3F frente 2**: adotar na pérola = execução **demo**; espelhar id em `collective2` no ledger; UI «Adotar para execução (demo)»; ordens = **N65**; live = só troca destino documentada. Brief `docs/.briefs/N64.brief.md`. `plan_only: true`.
+
+**Nota N64 EXECUTE (2026-11-30):** frente `sinais-raw-path` — dual ledger na adoção pérola; bundle/API com `adopted_for_execution_demo`; pytest painel **130** OK. **Chamados permanecem parcialmente abertos:** **ISS-019** (proveniência ordem↔sinal fill); **ISS-021** (pré-aprovação multicanal + homolog operador pós-deploy). Homolog EasyPanel **pendente** (`docs/TEST-EVIDENCE.md` § N64). Merge/PR operador. Ordem automática demo → **N65**.
+
+**Nota planejamento N65 (2026-11-30):** SINAIS-3F **frente 3** — laço demo C2→paper para ids adotados; gates `demo_operation_on`; brief `docs/.briefs/N65.brief.md`. `plan_only: true` até `/pmo sprint iniciar N65`.
+
 **Nota planejamento N63 (2026-11-27):** `/pmo new N63` — campanha **SINAIS-3F frente 1**: pérola = hero visual + critérios Feature 4/9 na página; secundários recolhidos. Brief `docs/.briefs/N63.brief.md`. **Não** fecha ISS-022 (redesign plataforma); **não** fecha ISS-019 (proveniência = N64). `plan_only: true`.
 
 **Nota homologação operador (2026-11-27, EasyPanel pós-#84 `main` `1a32d0f`):** rebuild no ar. **Inbox pérola:** copy N62, sem linha `tradingview` na pré-aprovação; 1 candidato `prodigy`/`114146885` com métricas (ex.: P/L reportado **301,08**, `PRODIGY_CANDIDATE_RESEARCH`). **Refresh:** POST com `refreshed_at` **2026-11-27T17:12:32Z**; `sources_ok: collective2, prodigy, tradingview`; aviso parcial esperado — `collective2_closed_trades_partial_failed:time_budget`, `tradingview_scan_out:ISS-025`. **Botão Atualizar:** operador confirma que **voltou sozinho** (sem depender de F5 após o click). F5 citado só para abrir o painel após deploy. `APP_GIT_SHA` ainda `unknown` no painel (cosmético; rebuild com `--build-arg` opcional). **ISS-024 fechado** no escopo Feature 9 refresh + pérola. LIVE false. Aprovar ≠ fill.

@@ -241,3 +241,38 @@ Mesmos **cinco passos** com um ativo de **cripto** no paper loop.
 ### Se Ordens ou Histórico estiverem “cegos”
 
 Se a corretora paper (ou snapshots/jsonl/ledger no volume) mostra a linha **e** **Ordens** / **Histórico** permanecem vazios (com as strings vazias acima) **depois** do rebuild: **parar**. **Não** corrigir código nesta sprint N44. Volte a `/pmo plan` (correção em sprint futura). O agente **não** afirma que o passeio foi feito — só o operador preenche `docs/TEST-EVIDENCE.md` § Sprint N44.
+
+---
+
+## Homologar adotar pérola → Collective2 demo (Sprint N64, SINAIS-3F frente 2)
+
+> **`LIVE_TRADING_ENABLED=false` obrigatório.** Adotar **prepara** cópia paper C2; **não** substitui fill Alpaca. Ordens automáticas com laço demo = **N65**. Folha: [`docs/TEST-EVIDENCE.md` § Sprint N64](TEST-EVIDENCE.md). Mapa: `docs/OPERATOR-PANEL-MAP.md` § Inbox pérola.
+
+### Pré-requisitos
+
+1. Merge/deploy da frente **N64** (migration `003` já aplicada; `LEDGER_DATABASE_URL` no painel).
+2. Login no painel; `GET /sinais` com inbox pérola populada (refresh candidatos se vazio).
+3. Confirmar **`LIVE_TRADING_ENABLED=false`** no container.
+
+### Passos (operador)
+
+| Passo | Ação | Esperado |
+|-------|------|----------|
+| 1 | **Adotar para execução (demo)** numa linha pérola | Badge **Adotado · demo**; status aprovado |
+| 2 | Rolar até bloco **Collective2** | Mesmo **id numérico** em lista de cópia paper (`approved_ids`) |
+| 3 | `GET /api/signals` (logado) | `copy.preapproval.queue[].adopted_for_execution_demo: true`; id em `copy.collective2.approved_ids` |
+| 4 | **Rejeitar** a mesma linha | Id **some** da lista C2 |
+| 5 | Com `demo_operation_on=false` | Aviso em pérola; **nenhuma** ordem nova automática (**N64** não liga laço) |
+
+### Demo vs conta real (live-ready, só documentação)
+
+- **Demo:** Alpaca paper + ids adotados + (futuro **N65**) `demo_operation_on=true` no mesmo caminho de código.
+- **Real:** mesma UI e ledger; troca **somente** destino/credencial no ambiente (G-MKT / política operador) — **sem** `LIVE_TRADING_ENABLED=true` neste merge.
+
+### O que conta / não conta
+
+| Conta | Não conta |
+|-------|-----------|
+| Id C2 na lista após adotar | pytest verde sozinho |
+| Rejeitar remove id | HTTP 200 do POST sem conferir lista |
+| Aviso demo off | Adotar = fill na corretora |

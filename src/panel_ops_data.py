@@ -1298,11 +1298,20 @@ def _prodigy_young_subsection(root: Path) -> dict[str, Any]:
     }
 
 
+def _pearl_inbox_sort_key(item: dict[str, Any]) -> tuple[float, float, float, float]:
+    from prodigy_rank import pearl_sort_key
+
+    metrics = item.get('metrics') if isinstance(item.get('metrics'), dict) else {}
+    return pearl_sort_key(metrics)
+
+
 def build_preapproval_queue(
     root: Path,
     conn_factory: Callable[..., Any] | None,
     signals: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
+    from prodigy_rank import PEARL_TOP_N, is_pearl_candidate
+
     ledger = _provider_approval_map(conn_factory)
     seen: set[tuple[str, str]] = set()
     queue: list[dict[str, Any]] = []
@@ -1358,15 +1367,11 @@ def build_preapproval_queue(
     for pid in load_c2_paper_copy_approved_ids(root):
         add('collective2', pid, metrics_by_c2.get(pid), seed=True)
 
-    for pid in discover_c2_strategy_ids_from_raw(root):
-        add('collective2', pid, metrics_by_c2.get(pid))
-
     for row in _load_prodigy_research_rows(root):
         pid = row.get('provider') or row.get('provider_id')
         if pid is None:
             continue
-        status = str(row.get('status') or '').strip()
-        if status and status != 'PRODIGY_CANDIDATE_RESEARCH':
+        if not is_pearl_candidate(row):
             continue
         add('prodigy', str(pid), row)
 
@@ -1374,11 +1379,21 @@ def build_preapproval_queue(
     for origin in _unique_tradingview_origins(sigs):
         add('tradingview', origin, None)
 
-    queue.sort(key=lambda item: (item['platform'], item['provider_id']))
+    raw_c2_ids = discover_c2_strategy_ids_from_raw(root)
+    eligible = list(queue)
+    eligible.sort(key=_pearl_inbox_sort_key)
+    pearl_queue = eligible[:PEARL_TOP_N]
     return {
-        'queue': queue,
+        'queue': pearl_queue,
+        'pearl_queue': pearl_queue,
         'metrics_label': PREAPPROVAL_METRICS_LABEL,
         'prodigy_young': _prodigy_young_subsection(root),
+        'discovery': {
+            'pearl_cap': PEARL_TOP_N,
+            'pearl_eligible_total': len(eligible),
+            'pearl_capped': len(eligible) > PEARL_TOP_N,
+            'collective2_raw_ids_on_disk': len(raw_c2_ids),
+        },
     }
 
 

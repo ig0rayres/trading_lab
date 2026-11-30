@@ -92,7 +92,7 @@
 | N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | concluida | 6 | observability | PR #90 · `PRODUCT-PLATFORM.md` | *(abaixo)* |
 | N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
 | N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | concluida | 7 | observability | docs-only · RESTRUCT 2026-11-30 | *(abaixo)* |
-| N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | planejada | 7 | observability | bloqueia N65 | *(abaixo)* |
+| N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | em_execucao | 7 | observability | bloqueia N65 | *(abaixo)* |
 | N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (opcional) | backlog | 7 | observability | pós-N70 | *(abaixo)* |
 | N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |

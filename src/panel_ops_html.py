@@ -50,9 +50,9 @@ _N50_POOL_SECTION = 'Candidatos Prodígio (pesquisa)'
 _N49_INVENTORY_EMPTY = 'Nenhum sinal neste inventário.'
 _N49_POOL_EMPTY = 'Nenhum candidato de pesquisa no pool.'
 _N49_POOL_SUBTITLE = 'Pesquisa — não autoriza ordem / não promove.'
-_N51_PREAPPROVAL_SECTION = 'Sinais'
+_N51_PREAPPROVAL_SECTION = 'Inbox pérola'
 _N51_PREAPPROVAL_SUBTITLE = (
-    'Candidatos elegíveis de terceiros (Collective2, Prodígio, TradingView ingerido). '
+    'Até 10 candidatos elegíveis multiplataforma (Collective2, Prodígio, TradingView ingerido). '
     'Métricas rotuladas pesquisa. Adotar prepara cópia Collective2 em demo; não é fill.'
 )
 _N67_PRODIGY_YOUNG_HEADING = 'Prodígio — histórico menor que 6 meses'
@@ -935,6 +935,17 @@ def _signals_preapproval_section_html(
     copy: dict[str, Any] | None = None,
 ) -> str:
     block = preapproval if isinstance(preapproval, dict) else {}
+    discovery = block.get('discovery') if isinstance(block.get('discovery'), dict) else {}
+    pearl_cap_banner = ''
+    if discovery.get('pearl_capped'):
+        total = discovery.get('pearl_eligible_total')
+        cap = discovery.get('pearl_cap')
+        raw_n = discovery.get('collective2_raw_ids_on_disk')
+        pearl_cap_banner = (
+            f'<p class="muted pearl-cap-note" role="status">'
+            f'Mostrando {cap} de {total} elegíveis na pérola. '
+            f'Coleta no servidor: {raw_n} IDs C2 em arquivos brutos (não listados aqui).</p>'
+        )
     partial_banner = _candidates_refresh_warning_html(copy or {})
     demo_off = str(block.get('demo_operation_off_notice') or '').strip()
     demo_off_html = ''
@@ -1015,6 +1026,7 @@ def _signals_preapproval_section_html(
     inner = (
         f'<h2 id="sinais-heading">{esc(_N51_PREAPPROVAL_SECTION)}</h2>'
         f'<p class="pearl-criteria" role="note">{esc(_N63_PEARL_CRITERIA)}</p>'
+        f'{pearl_cap_banner}'
         f'{partial_banner}'
         f'{demo_off_html}'
         f'{refresh_controls}'

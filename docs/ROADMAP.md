@@ -92,9 +92,13 @@
 | N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | concluida | 6 | observability | PR #90 · `PRODUCT-PLATFORM.md` | *(abaixo)* |
 | N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
 | N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | concluida | 7 | observability | docs-only · RESTRUCT 2026-11-30 | *(abaixo)* |
-| N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | em_execucao | 7 | observability | bloqueia N65 | *(abaixo)* |
-| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 | *(abaixo)* |
-| N71 | N | Auditoria performance painel (opcional) | backlog | 7 | observability | pós-N70 | *(abaixo)* |
+| N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | concluida | 7 | observability | PR #91 · homolog N69.5 pendente | *(abaixo)* |
+| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 homolog | *(abaixo)* |
+| N71 | N | Auditoria performance painel (técnica) | planejada | 7 | observability | pós-N70 | *(abaixo)* |
+| N72 | N | UX RoboQuant: mapa telas + wireframes paridade | planejada | 8 | observability | `UX-REFERENCE-ROBOQUANT.md` | *(abaixo)* |
+| N73 | N | Shell navegação global (interação tipo app) | planejada | 8 | observability | pós-N72 · ISS-022 | *(abaixo)* |
+| N74 | N | Backtest (research-only, UI + job honesto) | planejada | 8 | research-cycle | pós-N73 · sem live | *(abaixo)* |
+| N75 | N | Performance UX paridade (gráficos/tabelas) | planejada | 8 | observability | pós-N74 · Feature 10 | *(abaixo)* |
 | N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |
 
 \* D5: código + CI + `docs/HOMOLOGATION.md`; fill real Alpaca permanece passo operador (Feature 5 `[ ]` único critério).
@@ -7836,11 +7840,11 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N69.0 Git First elegibilidade + ranks (sem duplicar upstream) | N68 |
-| [ ] | M | N69.1 Separar `pearl_queue` vs `discovery_inventory` no bundle | N69.0 |
-| [ ] | M | N69.2 UI **Inbox pérola** + subtitle Sinais multiplataforma | N69.1 |
-| [ ] | M | N69.3 API/JSON: contagem total fora da hero (honesto) | N69.1 |
-| [ ] | M | N69.4 Testes + regressão N55/N64/N67 | N69.2–N69.3 |
+| [x] | P | N69.0 Git First elegibilidade + ranks (sem duplicar upstream) | N68 |
+| [x] | M | N69.1 Separar `pearl_queue` vs `discovery_inventory` no bundle | N69.0 |
+| [x] | M | N69.2 UI **Inbox pérola** + subtitle Sinais multiplataforma | N69.1 |
+| [x] | M | N69.3 API/JSON: contagem total fora da hero (honesto) | N69.1 |
+| [x] | M | N69.4 Testes + regressão N55/N64/N67 | N69.2–N69.3 |
 | [ ] | P | N69.5 Homolog operador → desbloquear N65 | N69.4 |
 
 ### Fora de escopo N69
@@ -7869,11 +7873,11 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 ---
 
-## Sprint N71 — Performance painel (opcional)
+## Sprint N71 — Performance painel (técnica)
 
 > Categoria: N  
-> Status: backlog  
-> Gerado via: `/pmo plan` RESTRUCT 2026-11-30  
+> Status: planejada  
+> Gerado via: `/pmo plan` RESTRUCT 2026-11-30 · complementa **N75** (UX)  
 > titulo_humano: Medir e reduzir custo do bundle /signals  
 > resumo_humano: Auditoria leitura (sem live); propostas supervisionadas; sem broker. LIVE false.  
 > Gate: baseline + alvo documentado  
@@ -7883,6 +7887,81 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 |--------|---------|--------|------------|
 | [ ] | P | N71.0 Baseline homolog (bundle size, linhas HTML) | N70 |
 | [ ] | M | N71.1 Hipóteses + patch mínimo aprovado | N71.0 |
+
+---
+
+## Sprint N72 — UX RoboQuant: mapa de telas + wireframes
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo plan` RESTRUCT + operador 2026-11-30  
+> titulo_humano: Paridade de **telas e fluxo** RoboQuant adaptada ao Lab  
+> resumo_humano: Inventário 7 telas; wireframes; sem clonar marca; ISS-022. LIVE false.  
+> Gate: `docs/design/UX-REFERENCE-ROBOQUANT.md` + mockups aprovados  
+> Depende de: N68  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N72.0 Screenshots/notas operador vs roboquant.org | — |
+| [ ] | P | N72.1 Wireframes `docs/design/mockups/roboquant-parity/` | N72.0 |
+| [ ] | P | N72.2 Gap table × `OPERATOR-PANEL-MAP.md` | N72.1 |
+| [ ] | P | N72.3 Operador assina mapa antes de N73 | N72.2 |
+
+---
+
+## Sprint N73 — Shell navegação (interação tipo app)
+
+> Categoria: N  
+> Status: planejada  
+> titulo_humano: Menu global Fixo Feed/Strategy/Broker/Performance como RoboQuant  
+> resumo_humano: PanelShell v3; rotas alinhadas; pérola permanece em Sinais. LIVE false.  
+> Gate: navegação homolog; pytest layout  
+> Depende de: N72  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | M | N73.1 Menu + rotas canônicas (7 destinos) | N72 |
+| [ ] | M | N73.2 Copy/ARIA por tela | N73.1 |
+| [ ] | M | N73.3 Testes navegação + regressão pérola | N73.2 |
+
+---
+
+## Sprint N74 — Backtest (research-only)
+
+> Categoria: N  
+> Status: planejada  
+> titulo_humano: Tela Backtest honesta (período, origem, sem fill fingido)  
+> resumo_humano: Reusa scheduler/research existente; UI tipo `run(feed, strategy)`; orders_sent=0 default. LIVE false.  
+> Gate: job documentado; pytest; sem limiar novo  
+> Depende de: N73 · Git First obrigatório  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N74.0 Git First research-cycle + vendor | N73 |
+| [ ] | M | N74.1 Rota `/backtest` + formulário mínimo | N74.0 |
+| [ ] | M | N74.2 Job async + status honesto | N74.1 |
+| [ ] | M | N74.3 Testes + docs HOMOLOGATION | N74.2 |
+
+---
+
+## Sprint N75 — Performance UX paridade
+
+> Categoria: N  
+> Status: planejada  
+> titulo_humano: Performance visual (equity, breakdown) como referência RoboQuant  
+> resumo_humano: Só fills confirmados; gráfico/tabela; Feature 10. LIVE false.  
+> Gate: homolog operador  
+> Depende de: N74  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | M | N75.1 Layout performance (mockup N72) | N74 |
+| [ ] | M | N75.2 Dados existentes `performance` no template | N75.1 |
+| [ ] | P | N75.3 ISS-022 nota parcial se aplicável | N75.2 |
+
+### Ordem sugerida RESTRUCT (pós-#91)
+
+`N69.5 homolog` → **N65** (operar demo) **∥** **N70** (hero perf) → **N72–N75** (UX RoboQuant) → **N71** (métricas técnicas).
 
 ---
 

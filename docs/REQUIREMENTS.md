@@ -256,11 +256,16 @@ O identificador concreto da conta (login/account id) e as chaves ficam só no am
 - **Objetivo da função (tela Sinais):** permitir ao operador **pesquisar e pré-aprovar cópia de terceiros** com auditoria — ver candidatos elegíveis, decidir Aprovar/Rejeitar, acompanhar o que entrou em operação e o inventário — **sem** tratar aprovação, refresh ou HTTP 200 como fill. LIVE permanece desligado.
 
 **Fluxo principal (navegação mental):**
-1. **Inbox pérola / pré-aprovação** — a tabela principal mostra até **dez** provedores que passaram Feature 4 / Prodígio 15d com **lucro somado positivo** na janela, ordenados por retorno reportado (`reported_pnl_sum`); métricas rotuladas pesquisa; **sem** TradingView nem linhas `pending` vazias na pérola (ISS-025). Botão **Atualizar candidatos** continua a **varrer** Collective2 no servidor e atualizar o rank Prodígio (não inventário em disco e não só reler JSON). Collective2: listagem oficial + filtro 15d; **sem** allowlist para aparecer na coleta. TradingView: **sem varredura** até contrato de busca; origens ingeridas **fora** da pérola. Falha parcial (`time_budget`, etc.) não invalida a pérola já elegível.
-2. **Decisão** — Aprovar ou Rejeitar grava no livro-razão (`signal_provider_approvals`); rejeição vence semente JSON/env; aprovação **não** envia ordem.
-3. **Em operação** — sinais/ordens ligados a origem e destino (fila, barrado, ordem), com motivo de rejeição e gate quando barrado.
-4. **Inventário** — resultado por sinal **só** com fill confirmado; valores brutos se custo incompleto (`gross_unverified_costs`).
-5. **Critérios visíveis** — Feature 4 / Prodígio 15d (janela 15 dias, ≥5 operações em ≥3 dias, paper inicial R$ 20, fases; C2 lista nomeada; sem promoção automática) permanecem legíveis no painel; **sem fórmula nova**.
+
+> **Contrato plataforma (N66):** `docs/PRODUCT-PLATFORM.md`. **Produção até N67** ainda pode exibir *inbox pérola* N62; o alvo abaixo substitui esse recorte na reconciliação **N67**.
+
+1. **Sinais / pré-aprovação** — a tabela principal lista candidatos **elegíveis** de Collective2, Prodígio (Feature 4 / 15d) e TradingView (origens já ingeridas), com **métricas de pesquisa na linha**; botão **Atualizar candidatos** varre Collective2 no servidor e recalcula ranks (não só reler JSON). Collective2: sem allowlist para **aparecer** na fila; allowlist/ledger para **cópia paper**. TradingView: **sem varredura** (ISS-025); origens ingeridas na fila. Falha parcial (`time_budget`, etc.) **não** apaga elegíveis das outras fontes (N55+).
+2. **Sub-sessão Prodígio (&lt; 6 meses)** — dentro de `/sinais`, destaca provedores com bom desempenho e histórico canônico **menor que seis meses** (`history_span_days`); não substitui a fila principal multiplataforma.
+3. *(Legado N62, até N67)* **Inbox pérola** — top 10 Prodígio 15d por retorno; **será removida da hero** na N67.
+4. **Decisão** — Aprovar ou Rejeitar grava no livro-razão (`signal_provider_approvals`); rejeição vence semente JSON/env; aprovação **não** envia ordem.
+5. **Em operação** — sinais/ordens ligados a origem e destino (fila, barrado, ordem), com motivo de rejeição e gate quando barrado.
+6. **Inventário** — resultado por sinal **só** com fill confirmado; valores brutos se custo incompleto (`gross_unverified_costs`).
+7. **Critérios visíveis** — Feature 4 / Prodígio 15d (janela 15 dias, ≥5 operações em ≥3 dias, paper inicial R$ 20, fases; C2 lista nomeada; sem promoção automática) permanecem legíveis no painel; **sem fórmula nova**.
 
 **Fluxo de exceção:**
 - Fonte Collective2 indisponível ou sem chave → fail-closed, mensagem honesta; não inventar candidatos; **não** ocultar elegíveis de Prodígio nem de TradingView; preservar pesquisa anterior dessa fonte.
@@ -288,7 +293,9 @@ O identificador concreto da conta (login/account id) e as chaves ficam só no am
 - [x] Instantâneo de ordens ativas Collective2 **não** aborta varredura SearchStrategies + histórico fechado; falha do instantâneo é aviso isolado (`collective2_active_orders_snapshot_failed:*`), não critério de elegibilidade Feature 4 (N59 / ISS-024 / F-022; `tests/test_panel_ops.py` `N59Collective2SnapshotIsolationTests.test_n59_empty_allowlist_scan_ok_snapshot_skips_scan_page_ids`, `test_n59_snapshot_414_with_allowlist_does_not_abort_collective2_source`).
 - [x] Falha na coleta de histórico fechado Collective2 **depois** de a listagem passar **não** marca a fonte como morta; o que já foi gravado segue no filtro de quinze dias; o aviso é de histórico parcial (não «fonte inteira falhou»); o botão **Atualizar candidatos** sai de «Atualizando…» se a espera estourar (N60 / ISS-024 / F-023; `tests/test_panel_ops.py` `N60PartialClosedTradesCollectTests.test_n60_search_ok_closed_trades_partial_keeps_collective2_source`, `test_n60_search_strategies_http_error_still_collective2_refresh_failed`, `test_n60_candidates_reload_script_has_abort_signal_and_honest_timeout_copy`).
 - [x] Sinais e a checagem de vida mostram a versão do painel que está no ar (distinta do pin do vendor; desconhecida se o build não gravou). Falha da listagem Collective2 grava o número do erro e a hora desta tentativa; um aviso antigo de listagem sai quando a nova atualização começa. Falha temporária do servidor tenta a listagem mais uma vez; erro de acesso não. A hora e as fontes que responderam aparecem ao lado do aviso. O botão continua saindo de «Atualizando…» se a espera estourar. Constantes de quinze dias intactas. ISS-024 fechado após homologação operador (N61+N62; PR #84–#85).
-- [x] **Inbox pérola:** fila principal ≤10 linhas só candidatos `PRODIGY_CANDIDATE_RESEARCH` com `reported_pnl_sum > 0`; sem `tradingview` na tabela principal; ordenação por retorno 15d; botão **Atualizar** libera estado sem F5 após resposta (N62 / ISS-019/022/024; homolog. operador 2026-11-27; `tests/test_panel_ops.py` `N62InboxPearlTests`; `tests/test_prodigy_rank.py`).
+- [x] **Inbox pérola (N62, superseded):** fila principal ≤10 linhas só candidatos `PRODIGY_CANDIDATE_RESEARCH` com `reported_pnl_sum > 0`; sem `tradingview` na tabela principal; ordenação por retorno 15d (`N62InboxPearlTests`; substituído pelo contrato N66/N67).
+- [x] **Lista Sinais (N67):** hero multiplataforma alinhada a N55 (`collective2`, `prodigy`, `tradingview` quando elegível); copy «Sinais»; `adopted_for_execution_demo` preservado (N64); `tests/test_panel_ops.py` `N67SinaisHeroTests`; drift map `docs/design/DRIFT-PLATFORM-N66.md`.
+- [x] **Prodígio &lt; 6m (N67):** sub-sessão com `history_span_days ≤ 183` e gates de candidato (`prodigy_rank.is_prodigy_young_candidate`); `N67SinaisHeroTests.test_build_preapproval_queue_multiplatform`.
 
 ### Feature 10: Performance
 
@@ -449,6 +456,7 @@ Estas linhas não são aprovação. Servem para não perder o que já foi medido
 | 2026-11-13 | 0.4 | G-MKT: Clear Smart Trader simulado (B3), Alpaca Paper (cripto), OANDA Practice (forex); integrações e Feature 7 atualizados | Analista de Requisitos (IA) com o operador |
 | 2026-11-16 | 0.4 | Dúvida #8 G-AJUSTE respondida (ISS-012): ciclo diário fills+não-fills + TimesFM research-only; Feature 11 critérios 2–4 seguem `[ ]` até N28.2–4 | Planejador N31 (IA) com o operador |
 | 2026-11-16 | 0.4 | Feature 11 critérios 2–4 `[x]` após N28.2–4 (`tests/test_n28_supervised_adjustment.py`); closeout papel N33 — sem bump de versão de contrato | Sprint N33 docs |
+| 2026-11-30 | 0.7.9 | Contrato plataforma N66: PRODUCT-PLATFORM, DEMO-OPERATION-POLICY, DRIFT; Feature 9 alvo Sinais + Prodígio &lt;6m; aceites N67 `[ ]` | `/pmo plan` |
 | 2026-11-27 | 0.7.8 | Feature 9: aceite N62 `[x]` — Inbox pérola top 10 retorno 15d; refresh homolog; ISS-024 fechado | N62.6 docs |
 | 2026-11-19 | 0.7.7 | Feature 9: rascunho de aceite N60 `[ ]` — histórico fechado parcial não derruba a Collective2; botão sai de «Atualizando…»; constantes de quinze dias intactas; ISS-024 permanece aberto | N60 PLAN |
 | 2026-11-19 | 0.7.6 | Feature 9: aceite N58 `[x]` — Atualizar varre Collective2 via SearchStrategies + Feature 4/15d (disco = cache); TV varredura OUT ISS-025; F-021 corrigido (`N58Collective2SearchStrategiesScanTests`; ISS-024 aberto) | N58.3 docs |

@@ -1811,13 +1811,14 @@ class PanelSinaisN51Tests(unittest.TestCase):
             self.assertEqual(item['metrics_label'], PREAPPROVAL_METRICS_LABEL)
             self.assertNotIn('eligible', item['metrics'])
 
-    def test_n51_tradingview_without_rank_unavailable(self):
+    def test_n51_tradingview_ingested_origin_listed(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             signals = [{'origin': 'tradingview:alerts', 'source': 'tradingview', 'symbol': 'SPY'}]
             queue = build_preapproval_queue(root, None, signals=signals)
             tv = [r for r in queue['queue'] if r['platform'] == 'tradingview']
-            self.assertEqual(tv, [], msg='Inbox pérola must not list TradingView rows')
+            self.assertEqual(len(tv), 1)
+            self.assertEqual(tv[0]['provider_id'], 'tradingview:alerts')
 
     def test_n51_reject_beats_seed(self):
         with tempfile.TemporaryDirectory() as d:
@@ -2234,8 +2235,9 @@ def _n62_pearl_rank_row(
     profit_factor_reported: float = 1.5,
     shrunk_win_rate_pct: float = 58.0,
     win_rate_pct: float = 55.0,
+    history_span_days: int | None = 90,
 ) -> dict:
-    return {
+    row = {
         'provider_id': provider_id,
         'status': 'PRODIGY_CANDIDATE_RESEARCH',
         'prodigy_score': prodigy_score,
@@ -2245,6 +2247,9 @@ def _n62_pearl_rank_row(
         'shrunk_win_rate_pct': shrunk_win_rate_pct,
         'win_rate_pct': win_rate_pct,
     }
+    if history_span_days is not None:
+        row['history_span_days'] = history_span_days
+    return row
 
 
 def _write_prodigy_pearl_fixture(root: Path, *rows: dict) -> None:
@@ -2683,14 +2688,14 @@ class N55MultiPlatformLiveCriteriaTests(unittest.TestCase):
                 platforms = _n55_platforms_in_queue(queue)
                 self.assertEqual(
                     platforms,
-                    {'prodigy'},
-                    msg='Inbox pérola must list prodigy pearls only after live refresh',
+                    {'collective2', 'prodigy', 'tradingview'},
+                    msg='Sinais queue must include all eligible platforms after live refresh',
                 )
                 prodigy_rows = [r for r in queue if r.get('platform') == 'prodigy']
                 self.assertTrue(prodigy_rows)
                 self.assertEqual(prodigy_rows[0].get('provider_id'), '9')
-                self.assertFalse([r for r in queue if r.get('platform') == 'collective2'])
-                self.assertFalse([r for r in queue if r.get('platform') == 'tradingview'])
+                self.assertTrue([r for r in queue if r.get('platform') == 'collective2'])
+                self.assertTrue([r for r in queue if r.get('platform') == 'tradingview'])
                 research_path = root / 'intelligence' / 'provider-research-top10-latest.json'
                 c2_research = json.loads(research_path.read_text(encoding='utf-8'))
                 top = (c2_research.get('top_10_research') or [{}])[0]
@@ -2724,8 +2729,6 @@ class N55MultiPlatformLiveCriteriaTests(unittest.TestCase):
                 self.assertIn('C2_API4_KEY_missing', issues)
                 platforms = _n55_platforms_in_queue(_n55_preapproval_queue(payload))
                 self.assertIn('prodigy', platforms)
-                self.assertNotIn('tradingview', platforms)
-                self.assertNotIn('collective2', platforms)
                 self.assertEqual(c2_path.read_text(encoding='utf-8'), prior_c2_text)
             finally:
                 for p in reversed(patches):
@@ -2757,8 +2760,6 @@ class N55MultiPlatformLiveCriteriaTests(unittest.TestCase):
                 self.assertEqual(prodigy_path.read_text(encoding='utf-8'), prior_text)
                 platforms = _n55_platforms_in_queue(_n55_preapproval_queue(payload))
                 self.assertIn('prodigy', platforms)
-                self.assertNotIn('collective2', platforms)
-                self.assertNotIn('tradingview', platforms)
             finally:
                 for p in reversed(patches):
                     p.stop()
@@ -2794,7 +2795,7 @@ class N55MultiPlatformLiveCriteriaTests(unittest.TestCase):
                 )
                 platforms = _n55_platforms_in_queue(_n55_preapproval_queue(payload))
                 self.assertIn('prodigy', platforms)
-                self.assertNotIn('collective2', platforms)
+                self.assertGreaterEqual(len(_n55_preapproval_queue(payload)), 1)
             finally:
                 for p in reversed(patches):
                     p.stop()
@@ -2825,7 +2826,6 @@ class N55MultiPlatformLiveCriteriaTests(unittest.TestCase):
                 )
                 platforms = _n55_platforms_in_queue(_n55_preapproval_queue(payload))
                 self.assertIn('prodigy', platforms)
-                self.assertNotIn('tradingview', platforms)
             finally:
                 for p in reversed(patches):
                     p.stop()
@@ -3264,10 +3264,10 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
             _write_c2_allowlist_fixture(root, [])
             _n57_write_operator_c2_raw_canonical(root)
             disk_queue = build_preapproval_queue(root, None, signals=[])
-            self.assertEqual(
-                _n57_pending_collective2_rows(disk_queue.get('queue') or []),
-                [],
-                msg='Inbox pérola must not list pending Collective2 rows without pearl rank',
+            pending_disk = _n57_pending_collective2_rows(disk_queue.get('queue') or [])
+            self.assertTrue(
+                pending_disk,
+                msg='Sinais queue lists pending Collective2 from canonical raw without pearl filter',
             )
 
             _, server, thread, base = self._server(root)
@@ -3275,10 +3275,8 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
                 payload, _ = _n57_post_live_refresh(base, self._prodigy_calculate)
                 self.assertEqual(payload.get('orders_sent'), 0)
                 self.assertFalse(payload.get('execution_authorized', True))
-                self.assertEqual(
-                    _n57_pending_collective2_rows(_n55_preapproval_queue(payload)),
-                    [],
-                )
+                pending_live = _n57_pending_collective2_rows(_n55_preapproval_queue(payload))
+                self.assertTrue(pending_live)
                 c2_copy = (payload.get('copy') or {}).get('collective2') or {}
                 self.assertEqual(c2_copy.get('approved_ids'), [])
                 self.assertFalse(c2_copy.get('approved_for_paper_copy'))
@@ -3299,7 +3297,10 @@ class N57Collective2RawQueueDiscoveryTests(unittest.TestCase):
             self.assertEqual(c2.get('approved_ids'), [])
             queue = build_preapproval_queue(root, None, signals=[])
             c2_rows = _n57_pending_collective2_rows(queue.get('queue') or [])
-            self.assertEqual(c2_rows, [], msg='paper-copy allowlist must not surface C2 in pérola inbox')
+            self.assertTrue(
+                c2_rows,
+                msg='raw-discovered C2 ids visible in Sinais queue even when allowlist empty',
+            )
             for sid in _N57_OPERATOR_C2_IDS:
                 self.assertNotIn(sid, resolve_c2_paper_copy_approved_ids(root, None))
 
@@ -3548,10 +3549,10 @@ class N58Collective2SearchStrategiesScanTests(unittest.TestCase):
                 payload = self._post_refresh(base)
                 self.assertTrue(self._search_seen, msg='refresh must call GET SearchStrategies via fetch')
                 queue = _n55_preapproval_queue(payload)
-                self.assertEqual(
-                    _n58_collective2_queue_rows(queue),
-                    [],
-                    msg='Collective2 scan ids must not appear as collective2 rows in Inbox pérola',
+                c2_rows = _n58_collective2_queue_rows(queue)
+                self.assertTrue(
+                    c2_rows,
+                    msg='Eligible Collective2 scan ids must appear in Sinais preapproval queue',
                 )
                 c2 = (payload.get('copy') or {}).get('collective2') or {}
                 self.assertFalse(c2.get('approved_for_paper_copy'))
@@ -3603,7 +3604,7 @@ class N58Collective2SearchStrategiesScanTests(unittest.TestCase):
             try:
                 payload = self._post_refresh(base)
                 platforms = _n55_platforms_in_queue(_n55_preapproval_queue(payload))
-                self.assertNotIn('tradingview', platforms)
+                self.assertIn('tradingview', platforms)
                 issues_text = ' '.join(str(i) for i in (payload.get('issues') or [])).lower()
                 self.assertTrue(
                     'tradingview' in issues_text
@@ -3781,7 +3782,7 @@ class N59Collective2SnapshotIsolationTests(unittest.TestCase):
                 )
                 self.assertTrue(self._search_seen)
                 queue = _n58_collective2_queue_rows(_n55_preapproval_queue(payload))
-                self.assertEqual(queue, [])
+                self.assertGreaterEqual(len(queue), 1)
                 issues = [str(i) for i in (payload.get('issues') or [])]
                 self.assertFalse(any('collective2_refresh_failed' in i for i in issues))
                 self.assertFalse(snap_calls, msg='empty paper-copy allowlist must skip snapshot')
@@ -3811,7 +3812,10 @@ class N59Collective2SnapshotIsolationTests(unittest.TestCase):
                     approved_ids=[paper_id],
                 )
                 queue = _n58_collective2_queue_rows(_n55_preapproval_queue(payload))
-                self.assertEqual(queue, [])
+                self.assertTrue(
+                    queue,
+                    msg='SearchStrategies scan rows remain in Sinais queue when snapshot 414',
+                )
                 issues = [str(i) for i in (payload.get('issues') or [])]
                 self.assertTrue(
                     any('collective2_active_orders_snapshot_failed' in i for i in issues),
@@ -4244,27 +4248,7 @@ class N61Collective2RefreshHonestyTests(unittest.TestCase):
 
 
 class N62InboxPearlTests(unittest.TestCase):
-    """N62 — Inbox pérola: top 10 by reported_pnl_sum, no TV/C2 salad."""
-
-    def test_build_preapproval_queue_pearl_only_sorted_and_capped(self):
-        rows = [
-            _n62_pearl_rank_row('1', reported_pnl_sum=50.0, prodigy_score=1.0),
-            _n62_pearl_rank_row('2', reported_pnl_sum=200.0, prodigy_score=2.0),
-            _n62_pearl_rank_row('3', reported_pnl_sum=-5.0, prodigy_score=9.0),
-        ]
-        with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            _write_prodigy_pearl_fixture(root, *rows)
-            _write_c2_research_fixture(root, provider_id='44', win_rate=60.0)
-            _n55_write_tradingview_ingest_fixture(root)
-            queue = build_preapproval_queue(root, None, signals=[{'origin': 'tv-x'}])
-            items = queue['queue']
-            self.assertLessEqual(len(items), 10)
-            self.assertEqual({r['platform'] for r in items}, {'prodigy'})
-            self.assertEqual(items[0]['provider_id'], '2')
-            self.assertEqual(items[1]['provider_id'], '1')
-            self.assertFalse(any(r['provider_id'] == '3' for r in items))
-            self.assertFalse(any(r['provider_id'] == '44' for r in items))
+    """N62 historical — pearl candidate helpers (superseded hero list in N67)."""
 
     def test_is_pearl_candidate_requires_positive_pnl(self):
         bad = _n62_pearl_rank_row('x', reported_pnl_sum=-1.0)
@@ -4272,7 +4256,31 @@ class N62InboxPearlTests(unittest.TestCase):
         self.assertFalse(is_pearl_candidate(bad))
         self.assertTrue(is_pearl_candidate(good))
 
-    def test_sinais_html_inbox_pearl_copy(self):
+
+class N67SinaisHeroTests(unittest.TestCase):
+    """N67 — Sinais hero multiplatform + Prodígio young subsection."""
+
+    def test_build_preapproval_queue_multiplatform(self):
+        rows = [
+            _n62_pearl_rank_row('1', reported_pnl_sum=50.0, prodigy_score=1.0, history_span_days=90),
+            _n62_pearl_rank_row('2', reported_pnl_sum=200.0, prodigy_score=2.0, history_span_days=400),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(root, *rows)
+            _write_c2_research_fixture(root, provider_id='44', win_rate=60.0)
+            _n55_write_tradingview_ingest_fixture(root)
+            payload = build_preapproval_queue(root, None, signals=[{'origin': 'tv-ingest-1'}])
+            items = payload['queue']
+            platforms = {r['platform'] for r in items}
+            self.assertIn('collective2', platforms)
+            self.assertIn('prodigy', platforms)
+            self.assertIn('tradingview', platforms)
+            young = (payload.get('prodigy_young') or {}).get('queue') or []
+            self.assertTrue(any(r.get('provider_id') == '1' for r in young))
+            self.assertFalse(any(r.get('provider_id') == '2' for r in young))
+
+    def test_sinais_html_hero_copy(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             _write_prodigy_pearl_fixture(root)
@@ -4285,8 +4293,8 @@ class N62InboxPearlTests(unittest.TestCase):
                 req = _get(base + '/sinais', session='panel-secret')
                 with urlopen(req, timeout=3) as resp:
                     body = resp.read().decode('utf-8')
-                self.assertIn('Inbox pérola', body)
-                self.assertIn('15 dias', body)
+                self.assertIn('Sinais', body)
+                self.assertIn('6 meses', body)
             finally:
                 server.shutdown()
                 server.server_close()

@@ -16,7 +16,7 @@
   "beesy_version": "4.105.0",
   "decisions_applied_until": 427,
   "strategic_context_captured_at": null,
-  "fase_nome": "Campanha PLATAFORMA-CONTRATO — N66 plano; N65 on_hold até N67",
+  "fase_nome": "Campanha PLATAFORMA-CONTRATO — N67 código OK; homolog/PR; N65 desbloqueia após merge",
   "sprint_pending_merge": null,
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
@@ -124,7 +124,7 @@
     "/pmo plan N59",
     "/pmo sprint N60"
   ],
-  "contexto_rapido": "N64 em main; contrato PRODUCT-PLATFORM; N66 plan N67 reconcilia Sinais; N65 on_hold; LIVE false",
+  "contexto_rapido": "N66 docs + N67 Sinais multi hero; pytest 137; homolog EasyPanel N67.5; N65 depois merge",
   "sprint_tasks": [
     {
       "id": "N64.0",
@@ -682,9 +682,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": null,
-  "sprint_planned": "N66",
-  "plan_only": true,
+  "sprint_atual": "N67",
+  "sprint_planned": "N65",
+  "plan_only": false,
   "previous_sprint": "N64",
   "sprint_pending_merge": null,
   "checkpoint": null,

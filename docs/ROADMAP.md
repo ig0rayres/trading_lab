@@ -7754,11 +7754,11 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N66.0 `PRODUCT-PLATFORM.md` + operador assina | — |
-| [ ] | P | N66.1 Reescrever Feature 4/9 (Sinais/Prodígio/N55/N62) | N66.0 |
-| [ ] | P | N66.2 Mapa drift mockups × `main` + ISS-019/024 nota | N66.0 |
-| [ ] | P | N66.3 Política operar: defaults demo + gates (doc) | N66.0 |
-| [ ] | P | N66.4 Marcar N65 on_hold + campanha PLATAFORMA-CONTRATO | N66.1 |
+| [x] | P | N66.0 `PRODUCT-PLATFORM.md` + operador assina | — |
+| [x] | P | N66.1 Reescrever Feature 4/9 (Sinais/Prodígio/N55/N62) | N66.0 |
+| [x] | P | N66.2 Mapa drift mockups × `main` + ISS-019/024 nota | N66.0 |
+| [x] | P | N66.3 Política operar: defaults demo + gates (doc) | N66.0 |
+| [x] | P | N66.4 Marcar N65 on_hold + campanha PLATAFORMA-CONTRATO | N66.1 |
 
 ### Fora de escopo N66
 
@@ -7780,11 +7780,11 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N67.0 Git First fila + rank janelas | N66 |
-| [ ] | M | N67.1 `build_preapproval_queue` multiplataforma | N67.0 |
-| [ ] | M | N67.2 UI **Sinais** + sub **Prodígio** &lt;6m | N67.1 |
-| [ ] | M | N67.3 Métricas/histórico na linha | N67.1 |
-| [ ] | M | N67.4 Testes + regressão N64 adopt | N67.2–N67.3 |
+| [x] | P | N67.0 Git First fila + rank janelas | N66 |
+| [x] | M | N67.1 `build_preapproval_queue` multiplataforma | N67.0 |
+| [x] | M | N67.2 UI **Sinais** + sub **Prodígio** &lt;6m | N67.1 |
+| [x] | M | N67.3 Métricas/histórico na linha | N67.1 |
+| [x] | M | N67.4 Testes + regressão N64 adopt | N67.2–N67.3 |
 | [ ] | P | N67.5 Homolog operador + merge `main` | N67.4 |
 
 ---

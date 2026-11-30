@@ -89,9 +89,13 @@
 | N62 | N | Inbox Sinais: top 10 por retorno 15d; pérola sem pending/TV; P/L>0; LIVE false | concluida | 6 | observability | ISS-024 fechado · PR #84–#85 · homolog. 2026-11-27 | *(abaixo)* |
 | N63 | N | Campanha SINAIS-3F frente 1: pérola = centro + critérios visíveis; LIVE false | concluida | 6 | observability | SINAIS-3F · PR #87 · homolog. operador 2026-11-27 | *(abaixo)* |
 | N64 | N | SINAIS-3F frente 2: adotar na pérola = execução demo; C2 elegível; live-ready path | concluida | 6 | observability, paper-gateway | SINAIS-3F frente 2 · homolog pendente | *(abaixo)* |
-| N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | planejada | 6 | observability | `/pmo plan` 2026-11-30 | *(abaixo)* |
-| N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | planejada | 7 | observability, paper-gateway | pós-N66 · reverte drift N62 | *(abaixo)* |
-| N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N67 | *(abaixo)* |
+| N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | concluida | 6 | observability | PR #90 · `PRODUCT-PLATFORM.md` | *(abaixo)* |
+| N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
+| N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | planejada | 7 | observability | `/pmo plan` RESTRUCT 2026-11-30 | *(abaixo)* |
+| N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | planejada | 7 | observability | bloqueia N65 | *(abaixo)* |
+| N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 | *(abaixo)* |
+| N71 | N | Auditoria performance painel (opcional) | backlog | 7 | observability | pós-N70 | *(abaixo)* |
+| N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |
 
 \* D5: código + CI + `docs/HOMOLOGATION.md`; fill real Alpaca permanece passo operador (Feature 5 `[ ]` único critério).
 
@@ -7725,8 +7729,8 @@ Avoid: enviar ordem nesta sprint; live host; inventar API C2 nova; pérola multi
 ## Sprint N66 — Contrato plataforma: Sinais + Prodígio; operar demo/paper
 
 > Categoria: N  
-> Status: planejada  
-> Gerado via: `/pmo plan` 2026-11-30 · campanha **PLATAFORMA-CONTRATO**  
+> Status: concluida  
+> Gerado via: `/pmo plan` 2026-11-30 · campanha **PLATAFORMA-CONTRATO** · merge `main` PR #90  
 > titulo_humano: Uma verdade só — Sinais no centro, Prodígio &lt;6m, gates para operar  
 > resumo_humano: Documento canônico, REQUIREMENTS alinhado, N65 congelado até fila Sinais correta. LIVE false.  
 > Gate: `docs/PRODUCT-PLATFORM.md` + Feature 9 sem drift N62; N65 `on_hold` no índice; operador valida contrato  
@@ -7770,8 +7774,8 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 ## Sprint N67 — Reconciliar lista Sinais (código)
 
 > Categoria: N  
-> Status: planejada  
-> Gerado via: `/pmo plan` 2026-11-30 · **bloqueia N65**  
+> Status: concluida  
+> Gerado via: `/pmo plan` 2026-11-30 · PR #90 · **homolog:** volume C2 na hero → gap **N69**  
 > titulo_humano: A tela Sinais lista terceiros com métricas; Prodígio vira sub-sessão  
 > resumo_humano: Reverte drift N62 na hero; multiplataforma; renomear pérola→Sinais; refresh partial não esvazia lista. LIVE false.  
 > Gate: pytest painel; homolog lista &gt;0 quando volume tem elegíveis; assinar inalterado N64  
@@ -7785,14 +7789,107 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 | [x] | M | N67.2 UI **Sinais** + sub **Prodígio** &lt;6m | N67.1 |
 | [x] | M | N67.3 Métricas/histórico na linha | N67.1 |
 | [x] | M | N67.4 Testes + regressão N64 adopt | N67.2–N67.3 |
-| [ ] | P | N67.5 Homolog operador + merge `main` | N67.4 |
+| [x] | P | N67.5 Merge `main` PR #90 | N67.4 |
+| [ ] | P | N67.5b Homolog substituída por gate **N69** (inbox curada) | — |
+
+---
+
+## Sprint N68 — Inbox pérola: canon de reestruturação
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo plan` 2026-11-30 · campanha **PLATAFORMA-RESTRUCT**  
+> titulo_humano: A INBOX é a pérola — curada, multiplataforma, não o inventário bruto  
+> resumo_humano: Documenta coleta vs pérola; cap **10**; título **Inbox pérola**; alinha `PRODUCT-PLATFORM` e REQ; N65 só após N69. LIVE false.  
+> Gate: `docs/INBOX-PEARL.md` aprovado; drift homolog 100+ C2 registrado; ISS-022 atualizado  
+> Brief: `docs/.briefs/N68.brief.md`  
+> Depende de: N67 em `main`  
+> plan_only: true  
+
+### Em uma frase
+
+Para de misturar varredura/raw com decisão: a hero mostra só o que o operador deve ver agora.
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N68.0 `INBOX-PEARL.md` + operador valida | — |
+| [ ] | P | N68.1 Atualizar `PRODUCT-PLATFORM.md` (camada pérola) | N68.0 |
+| [ ] | P | N68.2 Feature 9 aceites N69–N70 `[ ]` + homolog gap ISS | N68.0 |
+| [ ] | P | N68.3 ROADMAP N69–N71 + N65 `blocked_by: N69` | N68.1 |
+
+### Fora de escopo N68
+
+- Código de fila (→ **N69**).
+
+---
+
+## Sprint N69 — Código: fila pérola curada
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo plan` RESTRUCT 2026-11-30 · **desbloqueia N65** após homolog  
+> titulo_humano: Hero ≤10 elegíveis multiplataforma; descoberta/raw fora da pérola  
+> resumo_humano: `build_pearl_queue` (ou equivalente) separado de inventário; `discover_c2_strategy_ids_from_raw` **não** alimenta hero; reuse Feature 4/15d e ranks existentes. LIVE false.  
+> Gate: pytest; EasyPanel hero ≤10 linhas típicas; adopt N64 intacto  
+> plan_only: true  
+> Depende de: N68  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N69.0 Git First elegibilidade + ranks (sem duplicar upstream) | N68 |
+| [ ] | M | N69.1 Separar `pearl_queue` vs `discovery_inventory` no bundle | N69.0 |
+| [ ] | M | N69.2 UI **Inbox pérola** + subtitle Sinais multiplataforma | N69.1 |
+| [ ] | M | N69.3 API/JSON: contagem total fora da hero (honesto) | N69.1 |
+| [ ] | M | N69.4 Testes + regressão N55/N64/N67 | N69.2–N69.3 |
+| [ ] | P | N69.5 Homolog operador → desbloquear N65 | N69.4 |
+
+### Fora de escopo N69
+
+- Ordens demo (→ **N65**).  
+- Otimização TTFB/HTML pesado (→ **N70**).
+
+---
+
+## Sprint N70 — Shell Sinais + performance da hero
+
+> Categoria: N  
+> Status: planejada  
+> Gerado via: `/pmo plan` RESTRUCT 2026-11-30  
+> titulo_humano: Abrir `/sinais` sustentável — hierarquia pérola → Prodígio &lt;6m → secundários  
+> resumo_humano: ISS-022 parcial; não renderizar centenas de linhas; lazy/paginação fora da pérola se necessário. LIVE false.  
+> Gate: smoke operador (tempo aceitável); hierarquia mockups  
+> Depende de: N69  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N70.0 Inventário UX mockup × hero atual | N69 |
+| [ ] | M | N70.1 HTML/CSS hierarquia + ARIA pérola primeiro | N70.0 |
+| [ ] | M | N70.2 Limite render (só pearl no SSR/primeiro paint) | N70.1 |
+| [ ] | P | N70.3 Docs OPERATOR-PANEL-MAP + ISS-022 nota | N70.2 |
+
+---
+
+## Sprint N71 — Performance painel (opcional)
+
+> Categoria: N  
+> Status: backlog  
+> Gerado via: `/pmo plan` RESTRUCT 2026-11-30  
+> titulo_humano: Medir e reduzir custo do bundle /signals  
+> resumo_humano: Auditoria leitura (sem live); propostas supervisionadas; sem broker. LIVE false.  
+> Gate: baseline + alvo documentado  
+> Depende de: N70  
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | N71.0 Baseline homolog (bundle size, linhas HTML) | N70 |
+| [ ] | M | N71.1 Hipóteses + patch mínimo aprovado | N71.0 |
 
 ---
 
 ## Sprint N65 — SINAIS-3F frente 3: adotado → ordens demo (automático)
 
 > Categoria: N  
-> Status: **on_hold** (até N67)  
+> Status: **on_hold** (até **N69** homolog)  
 > Gerado via: `/pmo new N65` 2026-11-30 · campanha **SINAIS-3F** · frente **3 de 3** · N64 código na frente  
 > titulo_humano: Depois de adotar na pérola, o laço demo copia sinais C2 na Alpaca paper (com gates)  
 > resumo_humano: Conecta ids adotados ao worker/feed Collective2 e ao `signal_paper_runner` com `demo_operation_on` e Gate B. Mesmo caminho documentado para conta real só trocando destino no env. LIVE false nesta sprint.  

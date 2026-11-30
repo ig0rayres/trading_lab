@@ -296,6 +296,8 @@ O identificador concreto da conta (login/account id) e as chaves ficam só no am
 - [x] **Inbox pérola (N62, superseded):** fila principal ≤10 linhas só candidatos `PRODIGY_CANDIDATE_RESEARCH` com `reported_pnl_sum > 0`; sem `tradingview` na tabela principal; ordenação por retorno 15d (`N62InboxPearlTests`; substituído pelo contrato N66/N67).
 - [x] **Lista Sinais (N67):** hero multiplataforma alinhada a N55 (`collective2`, `prodigy`, `tradingview` quando elegível); copy «Sinais»; `adopted_for_execution_demo` preservado (N64); `tests/test_panel_ops.py` `N67SinaisHeroTests`; drift map `docs/design/DRIFT-PLATFORM-N66.md`.
 - [x] **Prodígio &lt; 6m (N67):** sub-sessão com `history_span_days ≤ 183` e gates de candidato (`prodigy_rank.is_prodigy_young_candidate`); `N67SinaisHeroTests.test_build_preapproval_queue_multiplatform`.
+- [ ] **Inbox pérola curada (N69):** hero `pearl_queue` cap **10**, só elegíveis; raw discover fora da pérola; título **Inbox pérola**; `docs/INBOX-PEARL.md`.
+- [ ] **Performance hero Sinais (N70):** abertura sustentável; ISS-022 parcial.
 
 ### Feature 10: Performance
 

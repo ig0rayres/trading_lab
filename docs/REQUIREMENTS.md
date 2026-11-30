@@ -458,6 +458,7 @@ Estas linhas não são aprovação. Servem para não perder o que já foi medido
 | 2026-11-13 | 0.4 | G-MKT: Clear Smart Trader simulado (B3), Alpaca Paper (cripto), OANDA Practice (forex); integrações e Feature 7 atualizados | Analista de Requisitos (IA) com o operador |
 | 2026-11-16 | 0.4 | Dúvida #8 G-AJUSTE respondida (ISS-012): ciclo diário fills+não-fills + TimesFM research-only; Feature 11 critérios 2–4 seguem `[ ]` até N28.2–4 | Planejador N31 (IA) com o operador |
 | 2026-11-16 | 0.4 | Feature 11 critérios 2–4 `[x]` após N28.2–4 (`tests/test_n28_supervised_adjustment.py`); closeout papel N33 — sem bump de versão de contrato | Sprint N33 docs |
+| 2026-11-30 | 0.8.0 | N68 INBOX-PEARL canon; aceites N69/N70 Feature 9; ISS-022 → N70 | `/pmo sprint N68` |
 | 2026-11-30 | 0.7.9 | Contrato plataforma N66: PRODUCT-PLATFORM, DEMO-OPERATION-POLICY, DRIFT; Feature 9 alvo Sinais + Prodígio &lt;6m; aceites N67 `[ ]` | `/pmo plan` |
 | 2026-11-27 | 0.7.8 | Feature 9: aceite N62 `[x]` — Inbox pérola top 10 retorno 15d; refresh homolog; ISS-024 fechado | N62.6 docs |
 | 2026-11-19 | 0.7.7 | Feature 9: rascunho de aceite N60 `[ ]` — histórico fechado parcial não derruba a Collective2; botão sai de «Atualizando…»; constantes de quinze dias intactas; ISS-024 permanece aberto | N60 PLAN |

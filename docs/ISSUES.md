@@ -25,7 +25,7 @@
 | ISS-019 | aberto | N49 | Sinais: proveniência ordem↔sinal, inventário/assinaturas, critérios + pool Prodígio |
 | ISS-020 | aberto | N50 | Habilitar Collective2 + reorganizar tela Sinais; Prodígio provider None |
 | ISS-021 | aberto | N51 | Pré-aprovação manual no painel + métricas de decisão (qualquer fonte) |
-| ISS-022 | aberto | N52 | Redesign UX Sinais + planejamento visual do painel operacional |
+| ISS-022 | aberto | N52 / **N70** RESTRUCT | Redesign UX Sinais; inbox pérola canon **N68** (`INBOX-PEARL.md`) |
 | ISS-023 | aberto | N53/N54 | Botão refresh candidatos + redesign visual completo do painel |
 | ISS-024 | fechado | N62 (#84 `1a32d0f`) + homolog. operador 2026-11-27 | Critérios ao vivo + Inbox pérola homologados; `time_budget`/ISS-025 como aviso parcial esperado |
 | ISS-025 | aberto | follow-up (fora de N58) | TradingView: varredura de estratégias exige contrato de busca — não existe no código recuperado |

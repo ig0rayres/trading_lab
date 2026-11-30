@@ -54,3 +54,13 @@ Cap padrão: **10** linhas na hero (mesmo espírito N62/mockups, **multiplatafor
 - pytest: C2 raw discover **não** infla `pearl_queue`.
 
 `LIVE_TRADING_ENABLED=false`
+
+---
+
+## Validação operador (N68.0)
+
+| Campo | Valor |
+|-------|--------|
+| Documento | Este arquivo |
+| Status | **Aguardando** leitura/OK explícito do operador |
+| Bloqueia código N69? | Não — gate N69 exige hero ≤10 no ar |

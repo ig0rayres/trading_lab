@@ -91,7 +91,7 @@
 | N64 | N | SINAIS-3F frente 2: adotar na pérola = execução demo; C2 elegível; live-ready path | concluida | 6 | observability, paper-gateway | SINAIS-3F frente 2 · homolog pendente | *(abaixo)* |
 | N66 | N | Contrato plataforma: Sinais + Prodígio; REQUIREMENTS; pausar N65 | concluida | 6 | observability | PR #90 · `PRODUCT-PLATFORM.md` | *(abaixo)* |
 | N67 | N | Reconciliar lista Sinais (multiplataforma, renomear pérola) | concluida | 7 | observability | PR #90 · homolog 100+ C2 → N69 | *(abaixo)* |
-| N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | planejada | 7 | observability | `/pmo plan` RESTRUCT 2026-11-30 | *(abaixo)* |
+| N68 | N | Canon **Inbox pérola** (coleta ≠ hero; cap 10) | concluida | 7 | observability | docs-only · RESTRUCT 2026-11-30 | *(abaixo)* |
 | N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | planejada | 7 | observability | bloqueia N65 | *(abaixo)* |
 | N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | planejada | 7 | observability | pós-N69 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (opcional) | backlog | 7 | observability | pós-N70 | *(abaixo)* |
@@ -7797,8 +7797,8 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 ## Sprint N68 — Inbox pérola: canon de reestruturação
 
 > Categoria: N  
-> Status: planejada  
-> Gerado via: `/pmo plan` 2026-11-30 · campanha **PLATAFORMA-RESTRUCT**  
+> Status: concluida  
+> Gerado via: `/pmo sprint iniciar N68` 2026-11-30 · campanha **PLATAFORMA-RESTRUCT** · docs-only  
 > titulo_humano: A INBOX é a pérola — curada, multiplataforma, não o inventário bruto  
 > resumo_humano: Documenta coleta vs pérola; cap **10**; título **Inbox pérola**; alinha `PRODUCT-PLATFORM` e REQ; N65 só após N69. LIVE false.  
 > Gate: `docs/INBOX-PEARL.md` aprovado; drift homolog 100+ C2 registrado; ISS-022 atualizado  
@@ -7812,10 +7812,10 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N68.0 `INBOX-PEARL.md` + operador valida | — |
-| [ ] | P | N68.1 Atualizar `PRODUCT-PLATFORM.md` (camada pérola) | N68.0 |
-| [ ] | P | N68.2 Feature 9 aceites N69–N70 `[ ]` + homolog gap ISS | N68.0 |
-| [ ] | P | N68.3 ROADMAP N69–N71 + N65 `blocked_by: N69` | N68.1 |
+| [x] | P | N68.0 `INBOX-PEARL.md` + operador valida | — |
+| [x] | P | N68.1 Atualizar `PRODUCT-PLATFORM.md` (camada pérola) | N68.0 |
+| [x] | P | N68.2 Feature 9 aceites N69–N70 `[ ]` + homolog gap ISS | N68.0 |
+| [x] | P | N68.3 ROADMAP N69–N71 + N65 `blocked_by: N69` | N68.1 |
 
 ### Fora de escopo N68
 

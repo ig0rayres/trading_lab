@@ -470,6 +470,21 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | `demo_operation_on=false` → aviso visível; **sem** ordem automática | *(pendente)* | pendente |
 | Ordens automáticas demo | **Fora N64** — sprint **N65** | n/a |
 
+## Sprint N68 — Canon Inbox pérola (PLATAFORMA-RESTRUCT)
+
+> Docs-only · `LIVE_TRADING_ENABLED=false` · sem pytest de produto nesta sprint
+
+| Entrega | Evidência |
+|---------|-----------|
+| `docs/INBOX-PEARL.md` | Canon cap 10, coleta ≠ pérola |
+| `PRODUCT-PLATFORM.md` | Camada pérola § Sinais |
+| ROADMAP N69–N71 + N65 → N69 | `docs/ROADMAP.md` |
+| Homolog gap 100+ C2 | `docs/ISSUES.md` nota RESTRUCT 2026-11-30 |
+
+| Operador — validar canon N68.0 | Status |
+|--------------------------------|--------|
+| Li `INBOX-PEARL.md` e concordo (cap 10, Inbox pérola) | **pendente** |
+
 ## Sprint N44 — Passeio painel US + cripto (ISS-017 onda 4)
 
 > `LIVE_TRADING_ENABLED=false` · **roteiro** `docs/HOMOLOGATION.md` § **Homologar operar US + cripto pelo menu do painel** · **pytest ≠ passeio** · **não** colar tokens, chaves Alpaca nem ids completos  

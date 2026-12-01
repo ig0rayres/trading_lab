@@ -196,6 +196,17 @@ font-weight:600;background:var(--color-research-bg)}
 .form-grid label{font-size:var(--text-sm);display:flex;flex-direction:column;gap:4px}
 .form-grid input,.form-grid select{padding:10px;border:1px solid var(--color-border);
 border-radius:var(--radius-md);font:inherit}
+.perf-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:12px 0}
+.perf-kpi{padding:14px 16px;border-radius:var(--radius-md);border:1px solid var(--border-subtle);
+background:var(--color-surface)}
+.perf-kpi__label{font-size:var(--text-xs);color:var(--text-muted);text-transform:uppercase;letter-spacing:.06em}
+.perf-kpi__value{font-size:var(--text-xl);font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums}
+.perf-bars{margin:16px 0}
+.perf-bar{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:var(--text-sm)}
+.perf-bar__name{flex:0 0 140px;font-weight:500}
+.perf-bar__track{flex:1;height:10px;border-radius:4px;background:var(--color-research-bg);overflow:hidden}
+.perf-bar__fill{height:100%;background:var(--color-primary);border-radius:4px;min-width:2px}
+.perf-bar__val{flex:0 0 88px;text-align:right;font-variant-numeric:tabular-nums}
 .page-header{margin-bottom:var(--space-6)}
 .page-header__row{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px}
 .page-header h1{margin:0 0 4px;font-size:var(--text-xl);font-weight:600}
@@ -1395,20 +1406,71 @@ def render_prodigy_page(bundle: dict[str, Any], opportunities: dict[str, Any]) -
     )
 
 
+def _performance_metric_value(strategy_row: dict[str, Any]) -> str:
+    raw = strategy_row.get('gross_usd')
+    if raw is not None:
+        return str(raw)
+    cents = strategy_row.get('gross_brl_cents')
+    if cents is not None:
+        return str(cents)
+    return '—'
+
+
+def _performance_bars_html(strategies: list[dict[str, Any]]) -> str:
+    parsed: list[tuple[str, float, str]] = []
+    for row in strategies:
+        key = str(row.get('strategy_key') or '—')
+        display = _performance_metric_value(row)
+        try:
+            magnitude = abs(float(str(display).replace(',', '.')))
+        except (TypeError, ValueError):
+            continue
+        parsed.append((key, magnitude, display))
+    if not parsed:
+        return '<p class="muted">Sem breakdown — nenhum fill confirmado.</p>'
+    max_val = max(m for _, m, _ in parsed) or 1.0
+    bars = []
+    for key, magnitude, display in sorted(parsed, key=lambda x: x[1], reverse=True):
+        width = max(2, min(100, int(100 * magnitude / max_val)))
+        bars.append(
+            f'<div class="perf-bar"><span class="perf-bar__name">{esc(key)}</span>'
+            f'<div class="perf-bar__track"><span class="perf-bar__fill" '
+            f'style="width:{width}%"></span></div>'
+            f'<span class="perf-bar__val mono">{esc(display)}</span></div>'
+        )
+    return f'<div class="perf-bars" aria-label="Breakdown por estratégia">{"".join(bars)}</div>'
+
+
 def render_performance_page(perf: dict[str, Any]) -> str:
     label = esc(perf.get('pnl_label') or PERFORMANCE_LABEL_GROSS)
     total = perf.get('total_gross_usd') or perf.get('total_gross_brl_cents') or 'Indisponível'
+    source = esc(str(perf.get('source') or 'confirmed_fills_only'))
+    counted = esc(str(perf.get('orders_included', 0)))
+    strategies = perf.get('strategies') or []
     strat_rows = ''.join(
-        f'<tr><td>{esc(s.get("strategy_key"))}</td><td class="mono">{esc(s.get("gross_usd") or s.get("gross_brl_cents"))}</td>'
+        f'<tr><td>{esc(s.get("strategy_key"))}</td>'
+        f'<td class="mono">{esc(_performance_metric_value(s))}</td>'
         f'<td>{label}</td></tr>'
-        for s in perf.get('strategies') or []
+        for s in strategies
     ) or '<tr><td colspan="3">Sem fills confirmados</td></tr>'
+    bars = _performance_bars_html(strategies)
     body = (
         f'{_workflow_steps_html("performance")}'
         f'<p class="warn">Valores rotulados <b>{label}</b> — ordens sem fill não entram.</p>'
-        f'<p>Total: <span class="mono">{esc(total)}</span> ({label})</p>'
+        '<div class="perf-kpi-grid">'
+        f'<div class="perf-kpi"><span class="perf-kpi__label">Equity ({label})</span>'
+        f'<div class="perf-kpi__value mono">{esc(total)}</div></div>'
+        f'<div class="perf-kpi"><span class="perf-kpi__label">Fills incluídos</span>'
+        f'<div class="perf-kpi__value">{counted}</div></div>'
+        f'<div class="perf-kpi"><span class="perf-kpi__label">Fonte</span>'
+        f'<div class="perf-kpi__value" style="font-size:var(--text-sm)">{source}</div></div>'
+        '</div>'
+        '<h2>Breakdown</h2>'
+        f'{bars}'
+        '<h2>Tabela</h2>'
         '<table><thead><tr><th>Estratégia</th><th>Resultado</th><th>Rótulo</th></tr></thead>'
         f'<tbody>{strat_rows}</tbody></table>'
+        '<p class="muted"><a href="/historico">Journal</a> · detalhe ordem a ordem.</p>'
     )
     return _wrap_panel_page(
         title='Performance',

@@ -18,6 +18,7 @@ from panel_ops_html import (
     _N51_PREAPPROVAL_EMPTY,
     _N51_PREAPPROVAL_SECTION,
     render_central_page,
+    render_performance_page,
     render_signals_page,
 )
 from prodigy_rank import is_pearl_candidate, pearl_sort_key
@@ -477,6 +478,23 @@ class PanelOpsDataTests(unittest.TestCase):
             self.assertEqual(by_key['signal_copy']['gross_usd'], '10')
             self.assertEqual(by_key['momentum']['gross_usd'], '5')
             self.assertEqual(by_key['signal_copy']['pnl_label'], PERFORMANCE_LABEL_GROSS)
+
+    def test_render_performance_page_kpi_and_bars(self):
+        perf = {
+            'pnl_label': PERFORMANCE_LABEL_GROSS,
+            'total_gross_usd': '15',
+            'orders_included': 2,
+            'source': 'confirmed_fills_only',
+            'strategies': [
+                {'strategy_key': 'momentum', 'gross_usd': '5'},
+                {'strategy_key': 'signal_copy', 'gross_usd': '10'},
+            ],
+        }
+        html = render_performance_page(perf)
+        self.assertIn('perf-kpi-grid', html)
+        self.assertIn('perf-bar', html)
+        self.assertIn('momentum', html)
+        self.assertIn('Breakdown', html)
 
     def test_load_panel_signals_exposes_origin_destination_and_reject_reason(self):
         with tempfile.TemporaryDirectory() as d:

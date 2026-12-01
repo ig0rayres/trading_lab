@@ -4446,8 +4446,25 @@ class N73RoboQuantNavTests(unittest.TestCase):
                 self.assertEqual(resp.status, 200)
                 self.assertIn('run(feed, strategy)', body)
                 self.assertIn('Executar backtest', body)
-                self.assertIn('disabled', body)
+                self.assertIn('backtest-form', body)
+                self.assertIn('/api/backtest/run', body)
                 self.assertIn('orders_sent', body)
+            finally:
+                self._shutdown(server, thread)
+
+    def test_n74_backtest_api_requires_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            _, server, thread, base = self._server(d)
+            try:
+                req = Request(
+                    base + '/api/backtest/run',
+                    data=json.dumps({'period_days': 30}).encode(),
+                    headers={'Content-Type': 'application/json'},
+                    method='POST',
+                )
+                with self.assertRaises(HTTPError) as err:
+                    urlopen(req, timeout=10)
+                self.assertEqual(err.exception.code, 401)
             finally:
                 self._shutdown(server, thread)
 

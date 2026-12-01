@@ -420,6 +420,51 @@ _CANDIDATES_RELOAD_HINT = (
     'Não aprova nem envia ordem.'
 )
 
+_BACKTEST_RUN_SCRIPT = '''
+(async function(){
+  const form=document.getElementById('backtest-form');
+  const box=document.getElementById('backtest-feedback');
+  if(!form||!box)return;
+  form.addEventListener('submit',async(e)=>{
+    e.preventDefault();
+    const btn=form.querySelector('button[type="submit"]');
+    btn.disabled=true;
+    box.hidden=false;
+    box.className='inline-alert inline-alert--loading';
+    box.textContent='Executando ciclo research-only…';
+    const period=form.period_days.value||30;
+    const mode=form.mode.value||'feed_strategy';
+    try{
+      const res=await fetch('/api/backtest/run',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        credentials:'same-origin',
+        body:JSON.stringify({period_days:Number(period),mode})
+      });
+      const data=await res.json().catch(()=>({}));
+      if(!res.ok){
+        box.className='inline-alert inline-alert--err';
+        box.textContent=data.detail||data.reject_code||'Falha no backtest.';
+        return;
+      }
+      box.className='inline-alert inline-alert--ok';
+      box.textContent=(
+        'Status: '+data.status+
+        ' · decisões: '+(data.decision_count??'—')+
+        ' · orders_sent: '+(data.orders_sent??0)
+      );
+      const out=document.getElementById('backtest-last-json');
+      if(out) out.textContent=JSON.stringify(data,null,2);
+    }catch(_err){
+      box.className='inline-alert inline-alert--err';
+      box.textContent='Falha de rede.';
+    }finally{
+      btn.disabled=false;
+    }
+  });
+})();
+'''
+
 _CANDIDATES_RELOAD_SCRIPT = '''
 (async function(){
   const btn=document.getElementById('reload-candidates');
@@ -599,40 +644,47 @@ def render_history_page(bundle: dict[str, Any]) -> str:
     )
 
 
+def _backtest_last_summary_html(last: dict[str, Any] | None) -> str:
+    if not last:
+        return '<p class="muted">Nenhum backtest executado neste painel ainda.</p>'
+    status = esc(str(last.get('status') or '—'))
+    ran = esc(str(last.get('ran_at_utc') or '—'))
+    decisions = esc(str(last.get('decision_count', '—')))
+    symbols = esc(str(last.get('universe_symbols', '—')))
+    return (
+        f'<p class="muted">Última execução: <span class="mono">{ran}</span> · '
+        f'status <strong>{status}</strong> · decisões {decisions} · '
+        f'universo {symbols} símbolos · <code>orders_sent=0</code></p>'
+        f'<pre id="backtest-last-json" class="mono" style="font-size:12px;overflow:auto">'
+        f'{esc(json.dumps(last, ensure_ascii=False, indent=2))}</pre>'
+    )
+
+
 def render_backtest_page(bundle: dict[str, Any]) -> str:
-    copy = bundle.get('copy') if isinstance(bundle.get('copy'), dict) else {}
-    pre = copy.get('preapproval') if isinstance(copy.get('preapproval'), dict) else {}
-    queue = pre.get('queue') or []
-    provider_options = []
-    for item in queue[:10]:
-        plat = esc(str(item.get('platform') or '—'))
-        pid = esc(str(item.get('provider_id') or '—'))
-        provider_options.append(f'<option>{plat} · {pid}</option>')
-    if not provider_options:
-        provider_options.append('<option>Nenhum candidato na pérola — use Feed primeiro</option>')
-    providers_html = ''.join(provider_options)
+    last = bundle.get('backtest') if isinstance(bundle.get('backtest'), dict) else None
+    last_html = _backtest_last_summary_html(last)
     body = (
         f'{_workflow_steps_html("backtest")}'
         '<section class="card">'
         '<h2>Backtest (research)</h2>'
-        '<p class="muted">Mesmo fluxo conceitual que RoboQuant '
-        '<code>run(feed, strategy)</code> — adaptado ao Lab. '
-        'Sem métricas inventadas; live desligado.</p>'
-        '<form class="form-grid" action="#" method="get" onsubmit="return false;">'
+        '<p class="muted">RoboQuant <code>run(feed, strategy)</code> — adaptado. '
+        'Reusa <code>v4_run_once.build</code>; sem fill.</p>'
+        '<form class="form-grid" id="backtest-form" action="#" method="post">'
         '<label>Período (dias, pesquisa)'
-        '<input type="number" name="period_days" value="30" min="1" max="365" disabled '
-        'aria-describedby="bt-hint"></label>'
+        '<input type="number" id="period_days" name="period_days" value="30" '
+        'min="1" max="365" aria-describedby="bt-hint"></label>'
         '<label>Modo'
-        '<select name="mode" disabled>'
-        '<option>Feed + catálogo (estratégias internas)</option>'
-        '<option>Provedor assinado na pérola</option>'
+        '<select id="backtest-mode" name="mode">'
+        '<option value="feed_strategy">Feed + catálogo (estratégias internas)</option>'
+        '<option value="pearl_provider">Provedor pérola (metadado apenas)</option>'
         '</select></label>'
-        f'<label>Provedor (pérola)<select disabled>{providers_html}</select></label>'
-        '<button type="submit" class="btn btn-primary" disabled '
-        'title="N74 conecta o job research-only">Executar backtest</button>'
+        '<button type="submit" class="btn btn-primary">Executar backtest</button>'
         '</form>'
-        '<p id="bt-hint" class="muted">Job assíncrono e resultados honestos chegam na sprint '
-        '<strong>N74</strong>. Até lá, <code>orders_sent</code> permanece 0.</p>'
+        '<div id="backtest-feedback" class="inline-alert" hidden aria-live="polite"></div>'
+        '<p id="bt-hint" class="muted">Persiste em <code>backtest_runs/last.json</code>. '
+        'Feeds offline → status parcial é esperado.</p>'
+        '<h3>Último resultado</h3>'
+        f'{last_html}'
         '<p><a class="nav-link" style="display:inline;padding:0" href="/sinais">← Voltar ao Feed</a></p>'
         '</section>'
     )
@@ -646,6 +698,7 @@ def render_backtest_page(bundle: dict[str, Any]) -> str:
             'Resultado não autoriza ordem.</aside>'
         ),
         body=body,
+        scripts=_BACKTEST_RUN_SCRIPT,
     )
 
 

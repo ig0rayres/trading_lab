@@ -96,8 +96,8 @@
 | N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | concluida | 7 | observability | código frente 2026-11-30 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (técnica) | planejada | 7 | observability | pós-N70 | *(abaixo)* |
 | N72 | N | UX RoboQuant: mapa telas + wireframes paridade | em execução | 8 | observability | mockup README + ref | *(abaixo)* |
-| N73 | N | Shell navegação global (interação tipo app) | em execução | 8 | observability | PanelShell v3 código | *(abaixo)* |
-| N74 | N | Backtest (research-only, UI + job honesto) | planejada | 8 | research-cycle | pós-N73 · sem live | *(abaixo)* |
+| N73 | N | Shell navegação global (interação tipo app) | concluida | 8 | observability | main #93 | *(abaixo)* |
+| N74 | N | Backtest (research-only, UI + job honesto) | em execução | 8 | research-cycle | POST /api/backtest/run | *(abaixo)* |
 | N75 | N | Performance UX paridade (gráficos/tabelas) | planejada | 8 | observability | pós-N74 · Feature 10 | *(abaixo)* |
 | N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |
 
@@ -7937,10 +7937,10 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N74.0 Git First research-cycle + vendor | N73 |
-| [ ] | M | N74.1 Rota `/backtest` + formulário mínimo | N74.0 |
-| [ ] | M | N74.2 Job async + status honesto | N74.1 |
-| [ ] | M | N74.3 Testes + docs HOMOLOGATION | N74.2 |
+| [x] | P | N74.0 Git First research-cycle + vendor | N73 |
+| [x] | M | N74.1 Rota `/backtest` + formulário mínimo | N74.0 |
+| [x] | M | N74.2 Job async + status honesto | N74.1 |
+| [x] | M | N74.3 Testes + docs HOMOLOGATION | N74.2 |
 
 ---
 

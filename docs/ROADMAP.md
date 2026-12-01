@@ -7955,9 +7955,9 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | M | N75.1 Layout performance (mockup N72) | N74 |
-| [ ] | M | N75.2 Dados existentes `performance` no template | N75.1 |
-| [ ] | P | N75.3 ISS-022 nota parcial se aplicável | N75.2 |
+| [x] | M | N75.1 Layout performance (mockup N72) | N74 |
+| [x] | M | N75.2 Dados existentes `performance` no template | N75.1 |
+| [x] | P | N75.3 ISS-022 nota parcial se aplicável | N75.2 |
 
 ### Ordem sugerida RESTRUCT (pós-#91)
 

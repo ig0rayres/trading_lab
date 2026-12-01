@@ -158,6 +158,14 @@ Fill real na corretora com P&L verificado continua **passo operador** com chaves
 | Status | Pode ser `PARTIAL_OR_BLOCKED` sem feeds — honesto |
 | Arquivo | `backtest_runs/last.json` no volume do painel |
 
+## Performance UX (N75)
+
+| Passo | Esperado |
+|-------|----------|
+| Menu **Performance** | KPIs (equity, fills, fonte) + barras por estratégia + tabela |
+| Dados | Somente fills confirmados; rótulo `PERFORMANCE_LABEL_GROSS` visível |
+| Live | Sem botão de ordem; `LIVE_TRADING_ENABLED=false` |
+
 ## G-MKT Clear simulated + OANDA Practice homolog (N35)
 
 > **`LIVE_TRADING_ENABLED=false` obrigatório.** Valores **somente** no EasyPanel — nunca no Git nem no chat. EasyPanel **#46 no ar** ≠ chaves coladas ≠ fill. Pytest mock / `READY` no relatório de presença **não** fecha N29.5.

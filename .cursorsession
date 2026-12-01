@@ -16,7 +16,7 @@
   "beesy_version": "4.105.0",
   "decisions_applied_until": 427,
   "strategic_context_captured_at": null,
-  "fase_nome": "PLATAFORMA-RESTRUCT — N70 entregue; deploy+homolog; N72 UX próximo",
+  "fase_nome": "PLATAFORMA-RESTRUCT — N74 backtest; caminho 100% UX+demo",
   "sprint_pending_merge": null,
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
@@ -276,7 +276,41 @@
       ]
     }
   ],
-  "checkpoint": null,
+  "checkpoint": {
+    "validation_gate": {
+      "produced_by": "validation-stamp.py",
+      "result": "APROVADA",
+      "validation_mode": "full",
+      "gates": [
+        {
+          "name": "cmd_0",
+          "cmd": "bash -lc 'cd /home/igor/cursor/trading-lab.fronts/sinais-raw-path && LIVE_TRADING_ENABLED=false PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py tests/test_panel_ops.py -q'",
+          "exit_code": 0
+        }
+      ],
+      "dirty_production_paths": [
+        "src/panel_ops_html.py",
+        "src/v4_web_dashboard.py",
+        "tests/test_panel_ops.py",
+        ".beesy/stamp-gate-logs/",
+        ".cursorsession.bak",
+        ".cursorsession.lock",
+        "src/backtest_research.py",
+        "tests/test_backtest_research.py"
+      ],
+      "missing_backends": [],
+      "last_validated_sha": "4c51cca27d03544c59894857181cf9505566f26d",
+      "stamped_at": "2026-12-01T19:17:46Z",
+      "validation_gate_keys": [
+        "cmd_0"
+      ],
+      "content_hash": "2cab29e3bf5048cf754ab1149220723b2ae3c71528ab3c2b9da76c8530c43953",
+      "patch_id": "fe11951ce9707e3acdeba7fad1eea244e8eb097b",
+      "patch_id_version": 2
+    },
+    "sprint_delivery": "stamped",
+    "sprint_delivery_sprint": "N74"
+  },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
     ".cursor/rules/50-database.mdc",
@@ -360,7 +394,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N63",
+  "previous_sprint": "N73",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -681,12 +715,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": null,
-  "sprint_planned": "N72",
-  "plan_only": true,
-  "previous_sprint": "N70",
-  "sprint_nome": "Sprint N72 — UX RoboQuant wireframes",
-  "sprint_pending_merge": null,
-  "checkpoint": null,
+  "sprint_atual": "N74",
+  "sprint_planned": "N75",
+  "plan_only": false,
+  "sprint_nome": "Sprint N74 — Backtest research-only",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

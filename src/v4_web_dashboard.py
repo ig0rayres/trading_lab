@@ -846,6 +846,14 @@ def serve_operator_panel(handler, root: Path, path: str, connect_factory):
     elif path == '/historico':
         page = _panel_html.render_history_page(bundle)
     elif path == '/backtest':
+        try:
+            from .backtest_research import load_last_backtest_summary
+        except ImportError:
+            from backtest_research import load_last_backtest_summary
+        bundle = {
+            **bundle,
+            'backtest': load_last_backtest_summary(root) or {},
+        }
         page = _panel_html.render_backtest_page(bundle)
     else:
         handler.send_error(404)
@@ -1415,6 +1423,33 @@ def _persist_refresh_attempt_start(root: Path) -> None:
     _panel_ops.persist_candidates_refresh(root, record)
 
 
+def serve_backtest_run(handler, root: Path, body: dict | None) -> None:
+    body = body if isinstance(body, dict) else {}
+    try:
+        period = int(body.get('period_days', 30))
+    except (TypeError, ValueError):
+        send_json_response(handler, 422, {'reject_code': 'INVALID_PERIOD'})
+        return
+    mode = str(body.get('mode') or 'feed_strategy').strip()
+    try:
+        try:
+            from .backtest_research import run_panel_backtest
+        except ImportError:
+            from backtest_research import run_panel_backtest
+        summary = run_panel_backtest(root, period_days=period, mode=mode)
+    except FileNotFoundError:
+        send_json_response(handler, 503, {'reject_code': 'UNIVERSE_CONFIG_MISSING', 'orders_sent': 0})
+        return
+    except (ValueError, TypeError, OSError) as exc:
+        send_json_response(
+            handler,
+            422,
+            {'reject_code': 'BACKTEST_FAILED', 'detail': str(exc)[:120], 'orders_sent': 0},
+        )
+        return
+    send_json_response(handler, 200, summary)
+
+
 def serve_signals_candidates_refresh(handler, root: Path, conn_factory=None, body=None):
     global _LAST_LIVE_CRITERIA_REFRESH_MONO
     body = body if isinstance(body, dict) else {}
@@ -1699,6 +1734,20 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                     send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
                     return
                 serve_signals_candidates_refresh(self, root, db_connect, body)
+                return
+            if path == '/api/backtest/run':
+                if not operator_session or not operator_session_authorized(
+                    self.headers,
+                    operator_session,
+                ):
+                    send_empty_response(self, 401)
+                    return
+                try:
+                    body = read_json_body(self)
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
+                    return
+                serve_backtest_run(self, root, body)
                 return
             self.send_error(405, 'Read only')
     return Handler

@@ -92,6 +92,27 @@ When the operator and agent mark a **build/sprint concluída** for trading-lab:
 
 **Frase permitida pós-merge:** «Código em `main` @ `<sha>`. Pode apertar Deploy no EasyPanel.»
 
+### 2026-12-01 — Operador longe do PC: não mandar `git push`
+
+**Source:** operador (N73 closeout).
+
+- **Nunca** devolver checklist de terminal (`git push`, `git -C …`) como único caminho — contrario a § 2026-11-30b.
+- **Closeout agente:** `git -C …/sinais-raw-path` (commit local) → push quando o hook permitir → **`gh pr create` + CI + `gh pr merge`**.
+- Se a branch `front/*` **já estiver no GitHub**, o agente faz **só PR + merge** (sem PC do operador). Ex.: **PR #93** → `main` @ `b80d431`.
+- Hook **GFX.2b:** não contornar com bypass; corrigir com stamp/sprint na frente certa ou HARD_STOP. Operador não é plano B de push.
+
+### 2026-12-01b — Chat `n18-closeout` + entrega `sinais-raw-path` (GFX.2b)
+
+**Causa:** workspace do chat = `n18-closeout` com `sprint_atual: N18` → hook só aceita `git push -u origin front/n18-closeout`. Push da frente ativa falha com `refspec unresolvable`.
+
+**Correção no repo (agente):**
+1. `n18-closeout/.cursorsession`: `sprint_atual: null` (N18 entregue); campo `delivery_front` → `sinais-raw-path`.
+2. Todo git/gh de produto: `git -C /home/igor/cursor/trading-lab.fronts/sinais-raw-path …`
+3. Push **somente** `git -C …/sinais-raw-path push -u origin front/sinais-raw-path` (formato exato GFX.2b).
+4. Closeout: `gh pr create` + merge — operador só Deploy.
+
+**Ideal (Hello Paco):** abrir chat com pasta da frente ativa no workspace; até lá, seguir (1)–(3).
+
 ## 2026-11-17 N38 closeout — pendências operador
 
 - Rebuild EasyPanel serviço `trading-lab` para ver faixa do freio (N38) + semáforo (N37).

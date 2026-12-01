@@ -284,7 +284,7 @@
       "gates": [
         {
           "name": "cmd_0",
-          "cmd": "bash -lc 'PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py -q'",
+          "cmd": "/usr/bin/python3 -m pytest tests/test_panel_ops.py -q",
           "exit_code": 0
         }
       ],
@@ -294,17 +294,17 @@
         ".cursorsession.lock"
       ],
       "missing_backends": [],
-      "last_validated_sha": "bcabe2ccf125df53d327471fcb893dcdf2db0b35",
-      "stamped_at": "2026-12-01T19:19:25Z",
+      "last_validated_sha": "81150a2f99f113cdef25f51fefd30270234dffa8",
+      "stamped_at": "2026-12-01T19:55:22Z",
       "validation_gate_keys": [
         "cmd_0"
       ],
-      "content_hash": "aa0ea2db9643e438f080e777b1a08af711a1438e4a002fef82a3be2b89ce0e3a",
-      "patch_id": "fcae9d8b564b4f78e8af8d1545029f963f69c6ed",
+      "content_hash": "2484e1f9918956751c6695a7adc000ecf5475830e78f774b54c85b8bbe0fd77a",
+      "patch_id": "84f29921ebd10fa0d974c69049dbc5262a99e32a",
       "patch_id_version": 2
     },
     "sprint_delivery": "stamped",
-    "sprint_delivery_sprint": "N74"
+    "sprint_delivery_sprint": "N75"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",

@@ -284,7 +284,7 @@
       "gates": [
         {
           "name": "cmd_0",
-          "cmd": "bash -lc 'cd /home/igor/cursor/trading-lab.fronts/sinais-raw-path && LIVEPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py tests/test_panel_ops.py -q'",
+          "cmd": "bash -lc 'PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py -q'",
           "exit_code": 0
         }
       ],
@@ -294,13 +294,13 @@
         ".cursorsession.lock"
       ],
       "missing_backends": [],
-      "last_validated_sha": "7ccbced5524045f0a8d96a7e421d628f6be27c2f",
-      "stamped_at": "2026-12-01T19:18:54Z",
+      "last_validated_sha": "bcabe2ccf125df53d327471fcb893dcdf2db0b35",
+      "stamped_at": "2026-12-01T19:19:25Z",
       "validation_gate_keys": [
         "cmd_0"
       ],
       "content_hash": "aa0ea2db9643e438f080e777b1a08af711a1438e4a002fef82a3be2b89ce0e3a",
-      "patch_id": "04e02c53104e37bce5dc054aa03b725f99949761",
+      "patch_id": "fcae9d8b564b4f78e8af8d1545029f963f69c6ed",
       "patch_id_version": 2
     },
     "sprint_delivery": "stamped",

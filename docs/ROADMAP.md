@@ -7937,10 +7937,10 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N74.0 Git First research-cycle + vendor | N73 |
-| [ ] | M | N74.1 Rota `/backtest` + formulário mínimo | N74.0 |
-| [ ] | M | N74.2 Job async + status honesto | N74.1 |
-| [ ] | M | N74.3 Testes + docs HOMOLOGATION | N74.2 |
+| [x] | P | N74.0 Git First research-cycle + vendor | N73 |
+| [x] | M | N74.1 Rota `/backtest` + formulário mínimo | N74.0 |
+| [x] | M | N74.2 Job async + status honesto | N74.1 |
+| [x] | M | N74.3 Testes + docs HOMOLOGATION | N74.2 |
 
 ---
 

@@ -284,28 +284,23 @@
       "gates": [
         {
           "name": "cmd_0",
-          "cmd": "bash -lc 'cd /home/igor/cursor/trading-lab.fronts/sinais-raw-path && LIVE_TRADING_ENABLED=false PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py tests/test_panel_ops.py -q'",
+          "cmd": "bash -lc 'cd /home/igor/cursor/trading-lab.fronts/sinais-raw-path && LIVEPATH=src /usr/bin/python3 -m pytest tests/test_backtest_research.py tests/test_panel_ops.py -q'",
           "exit_code": 0
         }
       ],
       "dirty_production_paths": [
-        "src/panel_ops_html.py",
-        "src/v4_web_dashboard.py",
-        "tests/test_panel_ops.py",
         ".beesy/stamp-gate-logs/",
         ".cursorsession.bak",
-        ".cursorsession.lock",
-        "src/backtest_research.py",
-        "tests/test_backtest_research.py"
+        ".cursorsession.lock"
       ],
       "missing_backends": [],
-      "last_validated_sha": "4c51cca27d03544c59894857181cf9505566f26d",
-      "stamped_at": "2026-12-01T19:17:46Z",
+      "last_validated_sha": "7ccbced5524045f0a8d96a7e421d628f6be27c2f",
+      "stamped_at": "2026-12-01T19:18:54Z",
       "validation_gate_keys": [
         "cmd_0"
       ],
-      "content_hash": "2cab29e3bf5048cf754ab1149220723b2ae3c71528ab3c2b9da76c8530c43953",
-      "patch_id": "fe11951ce9707e3acdeba7fad1eea244e8eb097b",
+      "content_hash": "aa0ea2db9643e438f080e777b1a08af711a1438e4a002fef82a3be2b89ce0e3a",
+      "patch_id": "04e02c53104e37bce5dc054aa03b725f99949761",
       "patch_id_version": 2
     },
     "sprint_delivery": "stamped",

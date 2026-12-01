@@ -95,8 +95,8 @@
 | N69 | N | Código fila pérola: só elegíveis; sem raw glob na hero | concluida | 7 | observability | PR #91 · homolog N69.5 pendente | *(abaixo)* |
 | N70 | N | Shell Sinais + performance (sem 100+ TR na hero) | concluida | 7 | observability | código frente 2026-11-30 | *(abaixo)* |
 | N71 | N | Auditoria performance painel (técnica) | planejada | 7 | observability | pós-N70 | *(abaixo)* |
-| N72 | N | UX RoboQuant: mapa telas + wireframes paridade | planejada | 8 | observability | `UX-REFERENCE-ROBOQUANT.md` | *(abaixo)* |
-| N73 | N | Shell navegação global (interação tipo app) | planejada | 8 | observability | pós-N72 · ISS-022 | *(abaixo)* |
+| N72 | N | UX RoboQuant: mapa telas + wireframes paridade | em execução | 8 | observability | mockup README + ref | *(abaixo)* |
+| N73 | N | Shell navegação global (interação tipo app) | em execução | 8 | observability | PanelShell v3 código | *(abaixo)* |
 | N74 | N | Backtest (research-only, UI + job honesto) | planejada | 8 | research-cycle | pós-N73 · sem live | *(abaixo)* |
 | N75 | N | Performance UX paridade (gráficos/tabelas) | planejada | 8 | observability | pós-N74 · Feature 10 | *(abaixo)* |
 | N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |
@@ -7903,7 +7903,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
 | [ ] | P | N72.0 Screenshots/notas operador vs roboquant.org | — |
-| [ ] | P | N72.1 Wireframes `docs/design/mockups/roboquant-parity/` | N72.0 |
+| [x] | P | N72.1 Wireframes `docs/design/mockups/roboquant-parity/` | N72.0 |
 | [ ] | P | N72.2 Gap table × `OPERATOR-PANEL-MAP.md` | N72.1 |
 | [ ] | P | N72.3 Operador assina mapa antes de N73 | N72.2 |
 
@@ -7912,7 +7912,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 ## Sprint N73 — Shell navegação (interação tipo app)
 
 > Categoria: N  
-> Status: planejada  
+> Status: **em execução** (v3 merged frente)  
 > titulo_humano: Menu global Fixo Feed/Strategy/Broker/Performance como RoboQuant  
 > resumo_humano: PanelShell v3; rotas alinhadas; pérola permanece em Sinais. LIVE false.  
 > Gate: navegação homolog; pytest layout  
@@ -7920,9 +7920,9 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | M | N73.1 Menu + rotas canônicas (7 destinos) | N72 |
-| [ ] | M | N73.2 Copy/ARIA por tela | N73.1 |
-| [ ] | M | N73.3 Testes navegação + regressão pérola | N73.2 |
+| [x] | M | N73.1 Menu + rotas canônicas (7 destinos) | N72 |
+| [x] | M | N73.2 Copy/ARIA por tela | N73.1 |
+| [x] | M | N73.3 Testes navegação + regressão pérola | N73.2 |
 
 ---
 

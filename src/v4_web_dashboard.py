@@ -845,6 +845,8 @@ def serve_operator_panel(handler, root: Path, path: str, connect_factory):
         page = _panel_html.render_orders_page(bundle)
     elif path == '/historico':
         page = _panel_html.render_history_page(bundle)
+    elif path == '/backtest':
+        page = _panel_html.render_backtest_page(bundle)
     else:
         handler.send_error(404)
         return

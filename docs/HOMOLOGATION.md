@@ -260,6 +260,19 @@ Se a corretora paper (ou snapshots/jsonl/ledger no volume) mostra a linha **e** 
 
 ---
 
+## Inbox pérola curada (Sprint N69.5 — desbloqueia N65)
+
+> Merge **#91** · hero cap **10** · raw/descoberta fora da hero. Confirme no ar antes do laço demo **N65**.
+
+| Passo | Ação | Esperado |
+|-------|------|----------|
+| 1 | `GET /sinais` após **Atualizar critérios** | Seção **Inbox pérola** com **≤10** linhas na hero |
+| 2 | Ver nota de cap | Texto quando há mais elegíveis fora da hero (contagem honesta) |
+| 3 | Abrir **Mais detalhes** | Inventário / Collective2 / auditoria **fora** do primeiro paint |
+| 4 | Responder ao agente **«homolog pérola OK»** | ROADMAP N69.5 fechado → sprint **N65** liberada |
+
+---
+
 ## Homologar adotar pérola → Collective2 demo (Sprint N64, SINAIS-3F frente 2)
 
 > **`LIVE_TRADING_ENABLED=false` obrigatório.** Adotar **prepara** cópia paper C2; **não** substitui fill Alpaca. Ordens automáticas com laço demo = **N65**. Folha: [`docs/TEST-EVIDENCE.md` § Sprint N64](TEST-EVIDENCE.md). Mapa: `docs/OPERATOR-PANEL-MAP.md` § Inbox pérola.

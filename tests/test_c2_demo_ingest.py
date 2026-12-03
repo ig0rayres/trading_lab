@@ -178,6 +178,48 @@ class C2DemoIngestTests(unittest.TestCase):
             self.assertEqual(out['enqueued'], 1)
             self.assertEqual(len(list(queue.glob('*.json'))), 1)
 
+    def test_skips_duplicate_signal_id(self):
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            sig_dir = root / 'providers' / 'signals'
+            sig_dir.mkdir(parents=True)
+            report = {
+                'new_or_changed': [
+                    {
+                        'StrategyId': '114146885',
+                        'ExchangeSymbol': 'NASDAQ:AAPL',
+                        'LimitPrice': '100',
+                        'StopPrice': '99',
+                        'Quantity': 1,
+                        'SignalId': 'dup-1',
+                    },
+                ],
+            }
+            (sig_dir / 'active-orders-latest.json').write_text(
+                json.dumps(report), encoding='utf-8'
+            )
+            queue = root / 'pending'
+            with unittest.mock.patch.dict(
+                os.environ,
+                {
+                    'LIVE_TRADING_ENABLED': 'false',
+                    'SIGNAL_COPY_SECRET': SECRET,
+                    'TV_QUEUE_DIR': str(queue),
+                },
+                clear=False,
+            ):
+                with unittest.mock.patch(
+                    'c2_demo_ingest.fetch_control_flags',
+                    return_value={'demo_operation_on': True, 'kill_switch_on': False},
+                ):
+                    c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
+                    out2 = c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
+            self.assertEqual(out2['enqueued'], 0)
+            self.assertEqual(len(list(queue.glob('*.json'))), 1)
+
 
 if __name__ == '__main__':
     unittest.main()

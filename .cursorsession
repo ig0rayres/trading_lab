@@ -710,9 +710,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N80",
+  "sprint_atual": "N81",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N80 — Closeout épico PLATAFORMA-RESTRUCT",
+  "sprint_nome": "Sprint N81 — PACOTÃO operar + visibilidade",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

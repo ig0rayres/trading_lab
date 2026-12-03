@@ -125,7 +125,11 @@ def research_overview(root):
 
 
 def _app_git_sha() -> str:
-    raw = os.environ.get('APP_GIT_SHA', '').strip()
+    from panel_build_info import resolve_app_git_sha
+
+    raw = resolve_app_git_sha()
+    if raw == 'unknown':
+        raw = os.environ.get('APP_GIT_SHA', '').strip() or 'unknown'
     return raw if raw else 'unknown'
 
 
@@ -934,7 +938,7 @@ def _c2_closed_trades_collect_budget_sec() -> float:
             return max(5.0, float(raw))
         except ValueError:
             pass
-    return 45.0
+    return 60.0
 
 
 def _order_c2_closed_trades_collect_ids(

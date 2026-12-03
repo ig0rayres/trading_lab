@@ -495,6 +495,7 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | Toggle demo #101 | Faixa verde | ok |
 | MASTER #102–#103 | Deploy confirmado | ok |
 | 1ª ordem paper em Ordens | — | pendente |
+| Homolog épico (print 2026-12-03) | demo on + laço OK | ok |
 | ISS-025 TV discovery | backlog | n/a |
 
 Doc: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md`

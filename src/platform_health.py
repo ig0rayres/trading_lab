@@ -13,7 +13,7 @@ from typing import Any
 WORKER_STAMP_NAME = 'tv-worker-last.json'
 HEALTH_SNAPSHOT_NAME = 'platform-health-latest.json'
 REL_OPS = Path('ops')
-COMPONENT_IDS = ('ledger', 'worker', 'webhook', 'queue', 'dashboard')
+COMPONENT_IDS = ('ledger', 'worker', 'webhook', 'queue', 'c2_demo_ingest', 'dashboard')
 
 STATUS_OK = 'ok'
 STATUS_DEGRADED = 'degraded'
@@ -133,6 +133,28 @@ def probe_webhook(env: dict[str, str] | None = None) -> dict[str, Any]:
         return {'id': 'webhook', 'status': STATUS_DOWN, 'detail': type(exc).__name__}
 
 
+def probe_c2_demo_ingest(root: Path) -> dict[str, Any]:
+    try:
+        from c2_demo_ingest import load_run_status
+    except ImportError:
+        return {'id': 'c2_demo_ingest', 'status': STATUS_SKIPPED, 'detail': 'module_missing'}
+    raw = load_run_status(root)
+    if not raw:
+        return {'id': 'c2_demo_ingest', 'status': STATUS_DEGRADED, 'detail': 'no_status_yet'}
+    status = str(raw.get('status') or '')
+    enq = raw.get('enqueued')
+    reject = raw.get('reject_code') or raw.get('note') or ''
+    age = _age_seconds(raw.get('recorded_at_utc'))
+    detail = f'{status} enqueued={enq}'
+    if reject:
+        detail = f'{detail} {reject}'
+    if age is not None and age > 600:
+        return {'id': 'c2_demo_ingest', 'status': STATUS_DEGRADED, 'detail': f'stale {int(age)}s'}
+    if status == 'BLOCKED':
+        return {'id': 'c2_demo_ingest', 'status': STATUS_DEGRADED, 'detail': detail[:120]}
+    return {'id': 'c2_demo_ingest', 'status': STATUS_OK, 'detail': detail[:120]}
+
+
 def probe_queue(root: Path, env: dict[str, str] | None = None) -> dict[str, Any]:
     env = env or os.environ
     pending = Path(env.get('TV_QUEUE_DIR', str(root / 'webhooks' / 'pending')))
@@ -176,6 +198,7 @@ def run_probes(root: Path, env: dict[str, str] | None = None) -> dict[str, Any]:
         probe_worker(root, env),
         probe_webhook(env),
         probe_queue(root, env),
+        probe_c2_demo_ingest(root),
         {'id': 'dashboard', 'status': STATUS_OK, 'detail': 'probe_runner_active'},
     ]
     overall = aggregate_overall(components)

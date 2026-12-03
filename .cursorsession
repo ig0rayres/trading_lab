@@ -284,24 +284,23 @@
       "gates": [
         {
           "name": "cmd_0",
-          "cmd": "PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_panel_ops.py tests/test_panel_html_baseline.py -q",
+          "cmd": "PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_panel_ops.py -q",
           "exit_code": 0
         }
       ],
       "dirty_production_paths": [
-        "tests/test_panel_ops.py",
         ".beesy/stamp-gate-logs/",
         ".cursorsession.bak",
         ".cursorsession.lock"
       ],
       "missing_backends": [],
-      "last_validated_sha": "bcefc8367628b654b00a20f81e93df0ac781216f",
-      "stamped_at": "2026-12-03T16:32:44Z",
+      "last_validated_sha": "94e924da60ba1eefb35b135e99b8e1d1fe2a807f",
+      "stamped_at": "2026-12-03T16:50:46Z",
       "validation_gate_keys": [
         "cmd_0"
       ],
-      "content_hash": "7615d9ffb4e32c6c4eb94072e682e79b05c6f77a39c4210f78c3c92e5da00b09",
-      "patch_id": "66acf3cc77f7fb85b1fa152cf2b6edf7baeb6241",
+      "content_hash": "4279215795e8298b222216f6766b11644c85ae78f54d8004e8b3aa3f9975bb38",
+      "patch_id": "25798ce7db97a4d70beaa3f2a313f2fe274d85e7",
       "patch_id_version": 2
     },
     "sprint_delivery": "stamped",

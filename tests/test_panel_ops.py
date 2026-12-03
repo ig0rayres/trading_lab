@@ -4325,6 +4325,20 @@ class N67SinaisHeroTests(unittest.TestCase):
                 thread.join(3)
 
 
+class N76InboxResearchBreadthTests(unittest.TestCase):
+    """N76 — candidatos incluem PRODIGY_CANDIDATE_RESEARCH (não só filtro pérola)."""
+
+    def test_research_status_enqueued_without_pearl_pnl_gate(self):
+        row = _n62_pearl_rank_row('555', reported_pnl_sum=0.0)
+        row['status'] = 'PRODIGY_CANDIDATE_RESEARCH'
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(root, row)
+            pre = build_preapproval_queue(root, None, signals=[])
+            cand_ids = [r.get('provider_id') for r in pre.get('candidate_queue') or []]
+            self.assertIn('555', cand_ids)
+
+
 class N76InboxTwoTablesTests(unittest.TestCase):
     """N76 — candidatos e adotados em tabelas separadas."""
 
@@ -4607,8 +4621,8 @@ class N63SinaisPearlHeroTests(unittest.TestCase):
                 self.assertNotEqual(pearl, -1)
                 self.assertNotEqual(secondary, -1)
                 self.assertLess(pearl, secondary)
-                self.assertIn('Critérios (Feature 4 / Prodígio 15d)', body)
-                self.assertIn('Aprovar grava decisão; não envia ordem', body)
+                self.assertIn('Prodígio 15d', body)
+                self.assertIn('Pesquisa — não é fill', body)
             finally:
                 server.shutdown()
                 server.server_close()

@@ -18,6 +18,13 @@
 2. Opcional EasyPanel: `C2_CLOSED_TRADES_COLLECT_BUDGET_SEC=60` se `time_budget` persistir.
 3. **Um Deploy** após merge deste pacote — não precisa deploy por micro-PR.
 
+## Pacote MASTER-FINAL (N79)
+
+- Cache contagem raw C2 (`scandir` + mtime)
+- `/sinais` paint **lean** (sem TimesFM no primeiro paint)
+- Auditoria SSR cap 40 linhas
+- `docs/PLATFORM-FINALIZED.md`
+
 ## Fora do pacote
 
 - ISS-025 (busca TV)

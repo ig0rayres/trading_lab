@@ -809,22 +809,31 @@ def load_triggers_for_page(connect_factory):
     return outcome
 
 
-def _panel_bundle_for_request(root: Path, snapshot: dict, connect_factory) -> dict:
+def _panel_bundle_for_request(
+    root: Path,
+    snapshot: dict,
+    connect_factory,
+    *,
+    panel_path: str = '',
+) -> dict:
     bundle = snapshot.get('panel_ops') if isinstance(snapshot, dict) else None
     if not isinstance(bundle, dict):
         bundle = {}
+    lean = panel_path == '/sinais'
     if connect_factory is not None:
         try:
-            bundle = _panel_ops.build_panel_bundle(root, connect_factory)
+            bundle = _panel_ops.build_panel_bundle(root, connect_factory, lean=lean)
         except Exception:
             if not bundle:
                 bundle = {'status': 'PANEL_OPS_UNAVAILABLE'}
+    elif lean and isinstance(bundle, dict):
+        bundle = {**bundle, 'panel_lean': True}
     return bundle
 
 
 def serve_operator_panel(handler, root: Path, path: str, connect_factory):
     data = build_snapshot(root)
-    bundle = _panel_bundle_for_request(root, data, connect_factory)
+    bundle = _panel_bundle_for_request(root, data, connect_factory, panel_path=path)
     triggers = load_triggers_for_page(connect_factory)
     if path in ('/', '/central'):
         if data.get('platform_health') is not None:

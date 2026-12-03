@@ -1179,19 +1179,41 @@ def _providers_raw_dir(root: Path) -> Path:
     return Path(root) / 'providers' / 'raw'
 
 
+_RAW_C2_IDS_CACHE: dict[str, tuple[int, list[str]]] = {}
+
+
 def discover_c2_strategy_ids_from_raw(root: Path) -> list[str]:
     raw_dir = _providers_raw_dir(root)
     if not raw_dir.is_dir():
         return []
+    cache_key = str(raw_dir)
+    try:
+        dir_mtime = raw_dir.stat().st_mtime_ns
+    except OSError:
+        dir_mtime = 0
+    cached = _RAW_C2_IDS_CACHE.get(cache_key)
+    if cached and cached[0] == dir_mtime:
+        return list(cached[1])
     seen: set[str] = set()
     ids: list[str] = []
-    for path in raw_dir.glob('*_closed_trades.json'):
-        prefix = path.name.split('_', 1)[0]
-        if not prefix.isdigit() or prefix in seen:
-            continue
-        seen.add(prefix)
-        ids.append(prefix)
-    return sorted(ids, key=int)
+    try:
+        with os.scandir(raw_dir) as it:
+            for entry in it:
+                if not entry.is_file():
+                    continue
+                name = entry.name
+                if not name.endswith('_closed_trades.json'):
+                    continue
+                prefix = name.split('_', 1)[0]
+                if not prefix.isdigit() or prefix in seen:
+                    continue
+                seen.add(prefix)
+                ids.append(prefix)
+    except OSError:
+        ids = []
+    ids = sorted(ids, key=int)
+    _RAW_C2_IDS_CACHE[cache_key] = (dir_mtime, ids)
+    return ids
 
 
 def _prodigy_research_row_by_id(root: Path) -> dict[str, dict[str, Any]]:
@@ -1757,7 +1779,12 @@ def build_panel_copy(
     return copy_block
 
 
-def build_panel_bundle(root: Path, conn_factory: Callable[..., Any] | None = None) -> dict[str, Any]:
+def build_panel_bundle(
+    root: Path,
+    conn_factory: Callable[..., Any] | None = None,
+    *,
+    lean: bool = False,
+) -> dict[str, Any]:
     flags = None
     if conn_factory is not None:
         try:
@@ -1772,9 +1799,9 @@ def build_panel_bundle(root: Path, conn_factory: Callable[..., Any] | None = Non
     research_copies = prodigy_copied_signals(root)
     open_orders = load_panel_open_orders(root, conn_factory)
     order_history = load_panel_order_history(root, conn_factory)
-    strategy_catalog = load_panel_strategy_catalog(conn_factory)
+    strategy_catalog = load_panel_strategy_catalog(conn_factory) if not lean else {}
     signals = load_panel_signals(root, conn_factory, flags)
-    return {
+    bundle: dict[str, Any] = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
         'signals': signals,
         'open_orders': open_orders,
@@ -1791,11 +1818,19 @@ def build_panel_bundle(root: Path, conn_factory: Callable[..., Any] | None = Non
             order_history,
             perf,
             research_copies,
-            strategy_catalog=strategy_catalog,
+            strategy_catalog=strategy_catalog or None,
             conn_factory=conn_factory,
             signals=signals,
         ),
         'strategy_catalog': strategy_catalog,
-        'timesfm': load_panel_timesfm(root),
         'live_trading_ui': {'enabled': False, 'control_visible': False},
     }
+    if lean:
+        bundle['timesfm'] = {
+            'mode': 'LEAN_SINAIS_PAINT',
+            'note': 'TimesFM omitted on /sinais first paint.',
+        }
+        bundle['panel_lean'] = True
+    else:
+        bundle['timesfm'] = load_panel_timesfm(root)
+    return bundle

@@ -924,6 +924,15 @@ PREAPPROVAL_METRIC_KEYS = (
     'copy_approved',
 )
 PREAPPROVAL_METRICS_LABEL = 'research_only'
+PLATFORM_EPIC_CLOSEOUT: dict[str, str] = {
+    'campaign': 'PLATAFORMA-RESTRUCT',
+    'status': 'closed',
+    'closed_at': '2026-12-03',
+    'note_pt': (
+        'Épico PLATAFORMA-RESTRUCT entregue (#100–#103). '
+        'Próximo: evidência em Ordens; ISS-025; live em sprint à parte.'
+    ),
+}
 _PREAPPROVAL_PLATFORMS = frozenset({'collective2', 'prodigy', 'tradingview'})
 
 
@@ -1824,6 +1833,7 @@ def build_panel_bundle(
         ),
         'strategy_catalog': strategy_catalog,
         'live_trading_ui': {'enabled': False, 'control_visible': False},
+        'platform_epic': dict(PLATFORM_EPIC_CLOSEOUT),
     }
     if lean:
         bundle['timesfm'] = {

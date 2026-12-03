@@ -1,6 +1,6 @@
 # PLATAFORMA-RESTRUCT — trilha até 100%
 
-> Atualizado: 2026-12-03 · `LIVE_TRADING_ENABLED=false`
+> Atualizado: 2026-12-03 · **épico FECHADO** · `LIVE_TRADING_ENABLED=false`
 
 | Marco | Sprint | Estado |
 |-------|--------|--------|
@@ -11,9 +11,12 @@
 | Performance UX | N75 | ✅ main (#96) |
 | Demo copy automática | N65 | ✅ main (#100) |
 | Performance técnica painel | N71 | ✅ main (#97) |
-| Inbox 2 tabelas (candidatos / adotados) | N76 | ✅ main (#98–#99) |
-| Toggle operação demo UI | N77 | ✅ main (#101) |
-| Pacote MASTER-OPERAR | N78 | ✅ main (#102) |
-| MASTER-FINAL (performance + closeout) | N79 | em PR |
+| Inbox 2 tabelas | N76 | ✅ main (#98–#99) |
+| Toggle operação demo | N77 | ✅ main (#101) |
+| MASTER-OPERAR | N78 | ✅ main (#102) |
+| MASTER-FINAL | N79 | ✅ main (#103) |
+| **Closeout épico** | N80 | em PR |
 
-**Operador:** critérios em `docs/PLATFORM-FINALIZED.md`; demo ligada confirmada 2026-12-03.
+**Documento:** `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` · operador: `docs/PLATFORM-FINALIZED.md`
+
+**Backlog pós-épico:** ISS-025 · evidência 1ª ordem paper · live (sprint à parte)

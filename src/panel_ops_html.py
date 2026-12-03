@@ -646,8 +646,10 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
     ) or '<tr><td colspan="4">Sem sinais recentes</td></tr>'
     copy = data.get('copy') if isinstance(data.get('copy'), dict) else {}
     demo_loop = _demo_loop_status_html(copy)
+    paper_obs = _paper_observability_html(data.get('paper_observability'))
     body = (
         f'{strips_html}'
+        f'{paper_obs}'
         f'{demo_loop}'
         f'{_platform_health_block(data.get("platform_health"))}'
         f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">{cards}</div>'
@@ -663,6 +665,31 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         subtitle='Overview · conta paper, gates e freio. Broker demo; live desligado.',
         body=body,
         scripts=strip_scripts,
+    )
+
+
+def _paper_observability_html(obs: dict[str, Any] | None) -> str:
+    if not isinstance(obs, dict):
+        return ''
+    demo = 'ligada' if obs.get('demo_operation_on') else 'desligada'
+    kill = 'ativo' if obs.get('kill_switch_on') else 'liberado'
+    queue = obs.get('tv_queue') if isinstance(obs.get('tv_queue'), dict) else {}
+    pending = int(queue.get('pending_count') or 0)
+    dest = obs.get('signal_destinations') if isinstance(obs.get('signal_destinations'), dict) else {}
+    blocked = int(dest.get('blocked') or 0)
+    queued = int(dest.get('queue') or 0)
+    orders = int(dest.get('order') or 0)
+    open_n = int(obs.get('open_orders_count') or 0)
+    loop = obs.get('demo_loop_status') if isinstance(obs.get('demo_loop_status'), dict) else {}
+    enq = loop.get('enqueued')
+    loop_bit = f' · último ingest enfileirados={enq}' if enq is not None else ''
+    return (
+        '<p class="muted paper-observability" role="status">'
+        f'<strong>Caminho paper (leitura):</strong> demo <strong>{esc(demo)}</strong> · '
+        f'freio <strong>{esc(kill)}</strong> · fila TV pendente <strong>{pending}</strong> · '
+        f'abertas no paper <strong>{open_n}</strong> · '
+        f'sinais no painel: bloqueado {blocked} · fila {queued} · ordem {orders}'
+        f'{esc(loop_bit)}. Ingest ≠ fill; live desligado.</p>'
     )
 
 
@@ -694,6 +721,7 @@ def _orders_activity_banner(bundle: dict[str, Any]) -> str:
 
 def render_orders_page(bundle: dict[str, Any]) -> str:
     activity = _orders_activity_banner(bundle)
+    paper_obs = _paper_observability_html(bundle.get('paper_observability'))
     rows = ''.join(
         f'<tr><td class="mono">{esc(o.get("client_order_id") or "—")}</td>'
         f'<td>{esc(o.get("symbol"))}</td><td>{esc(o.get("side"))}</td>'
@@ -703,6 +731,7 @@ def render_orders_page(bundle: dict[str, Any]) -> str:
         for o in bundle.get('open_orders') or []
     ) or '<tr><td colspan="7">Nenhuma ordem aberta no paper.</td></tr>'
     body = (
+        f'{paper_obs}'
         f'{activity}'
         '<table><thead><tr><th>ID cliente</th><th>Ativo</th><th>Lado</th><th>Status</th>'
         '<th>Corretora</th><th>Qtd rest.</th><th>Estratégia</th></tr></thead>'

@@ -15,7 +15,10 @@
 | Toggle operação demo | N77 | ✅ main (#101) |
 | MASTER-OPERAR | N78 | ✅ main (#102) |
 | MASTER-FINAL | N79 | ✅ main (#103) |
-| **Closeout épico** | N80 | em PR |
+| **Closeout épico** | N80 | ✅ main (#104) |
+| PACOTÃO pós-épico operar | N81 | ✅ main (#105) |
+| ISS-025.0 + Ordens banner | N82 | ✅ main (#106) |
+| Caminho paper obs | N83 | em PR |
 
 **Documento:** `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` · operador: `docs/PLATFORM-FINALIZED.md`
 

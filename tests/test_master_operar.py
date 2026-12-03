@@ -52,6 +52,47 @@ class EpicCloseoutBannerTests(unittest.TestCase):
         self.assertIn('PLATAFORMA-RESTRUCT', html)
 
 
+class PaperObservabilityTests(unittest.TestCase):
+    def test_tv_queue_count(self):
+        from panel_ops_data import tv_pending_queue_summary
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            pending = root / 'reports' / 'webhooks' / 'pending'
+            pending.mkdir(parents=True)
+            (pending / 'a.json').write_text('{}', encoding='utf-8')
+            summary = tv_pending_queue_summary(root)
+            self.assertEqual(summary['pending_count'], 1)
+
+    def test_destination_counts_and_html(self):
+        from panel_ops_data import signal_destination_counts
+        from panel_ops_html import render_orders_page, render_central_page
+
+        signals = [
+            {'destination': 'blocked'},
+            {'destination': 'queue'},
+            {'destination': 'order'},
+        ]
+        counts = signal_destination_counts(signals)
+        self.assertEqual(counts['blocked'], 1)
+        bundle = {
+            'open_orders': [],
+            'order_history': [],
+            'paper_observability': {
+                'demo_operation_on': True,
+                'kill_switch_on': False,
+                'tv_queue': {'pending_count': 2},
+                'signal_destinations': counts,
+                'open_orders_count': 0,
+            },
+        }
+        orders_html = render_orders_page(bundle)
+        self.assertIn('paper-observability', orders_html)
+        self.assertIn('fila TV pendente', orders_html)
+        central_html = render_central_page(bundle, {})
+        self.assertIn('Caminho paper', central_html)
+
+
 class RawC2IdsCacheTests(unittest.TestCase):
     def test_discover_cache_reuses_list(self):
         from panel_ops_data import _RAW_C2_IDS_CACHE, discover_c2_strategy_ids_from_raw

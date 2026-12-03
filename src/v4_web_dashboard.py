@@ -831,7 +831,7 @@ def serve_operator_panel(handler, root: Path, path: str, connect_factory):
             bundle = {**bundle, 'platform_health': data['platform_health']}
         page = _panel_html.render_central_page(bundle, triggers)
     elif path == '/sinais':
-        page = _panel_html.render_signals_page(bundle)
+        page = _panel_html.render_signals_page(bundle, triggers)
     elif path == '/estrategias':
         page = _panel_html.render_strategies_page(bundle)
     elif path == '/analise-google':

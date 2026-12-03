@@ -1257,11 +1257,15 @@ def _signals_preapproval_section_html(
     pearl_cap_banner = ''
     total = discovery.get('pearl_eligible_total')
     raw_n = discovery.get('collective2_raw_ids_on_disk')
+    n_cand = len(block.get('candidate_queue') or [])
+    n_adopt = len(block.get('adopted_queue') or [])
     if total is not None:
         pearl_cap_banner = (
             f'<p class="muted pearl-cap-note" role="status">'
-            f'{total} provedores elegíveis após critérios. '
-            f'Coleta no servidor: {raw_n} IDs C2 em arquivos brutos (nem todos entram na lista).</p>'
+            f'Candidatos: {n_cand} · Adotados: {n_adopt} · '
+            f'{total} elegíveis (research 15d, todas as plataformas na tabela). '
+            f'Arquivos brutos C2 no disco: {raw_n} — entrar na lista exige rank/search, '
+            f'não só arquivo bruto. Se Collective2 falhar no refresh, a lista pode ficar curta.</p>'
         )
     partial_banner = _candidates_refresh_warning_html(copy or {})
     demo_off = str(block.get('demo_operation_off_notice') or '').strip()

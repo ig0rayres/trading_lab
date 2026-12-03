@@ -1324,6 +1324,13 @@ def _collapse_inbox_rows_by_provider(rows: list[dict[str, Any]]) -> list[dict[st
     return list(by_pid.values())
 
 
+def _inbox_research_candidate(row: dict[str, Any] | None) -> bool:
+    """Feature 4 / 15d screen passed (rank job); broader than pearl hero filter."""
+    if not isinstance(row, dict):
+        return False
+    return str(row.get('status') or '') == 'PRODIGY_CANDIDATE_RESEARCH'
+
+
 def build_preapproval_queue(
     root: Path,
     conn_factory: Callable[..., Any] | None,
@@ -1379,9 +1386,13 @@ def build_preapproval_queue(
     metrics_by_c2: dict[str, dict[str, Any]] = {}
     for row in _load_c2_research_rows(root):
         pid = row.get('provider_id') or row.get('provider')
-        if pid is not None:
-            metrics_by_c2[str(pid).strip()] = row
-            add('collective2', str(pid), row)
+        if pid is None:
+            continue
+        status = row.get('status')
+        if status is not None and not _inbox_research_candidate(row):
+            continue
+        metrics_by_c2[str(pid).strip()] = row
+        add('collective2', str(pid), row)
 
     for pid in load_c2_paper_copy_approved_ids(root):
         add('collective2', pid, metrics_by_c2.get(pid), seed=True)
@@ -1390,7 +1401,7 @@ def build_preapproval_queue(
         pid = row.get('provider') or row.get('provider_id')
         if pid is None:
             continue
-        if not is_pearl_candidate(row):
+        if not _inbox_research_candidate(row):
             continue
         add('prodigy', str(pid), row)
 

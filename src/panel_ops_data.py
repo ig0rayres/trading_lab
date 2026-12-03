@@ -1305,6 +1305,25 @@ def _pearl_inbox_sort_key(item: dict[str, Any]) -> tuple[float, float, float, fl
     return pearl_sort_key(metrics)
 
 
+def _collapse_inbox_rows_by_provider(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One inbox row per provider_id; prefer prodigy over collective2 mirror."""
+    by_pid: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        pid = str(row.get('provider_id') or '').strip()
+        if not pid:
+            continue
+        plat = str(row.get('platform') or '').lower()
+        prior = by_pid.get(pid)
+        if prior is None:
+            by_pid[pid] = row
+            continue
+        if plat == 'prodigy':
+            by_pid[pid] = row
+        elif prior.get('platform') != 'prodigy':
+            by_pid[pid] = row
+    return list(by_pid.values())
+
+
 def build_preapproval_queue(
     root: Path,
     conn_factory: Callable[..., Any] | None,
@@ -1382,16 +1401,56 @@ def build_preapproval_queue(
     raw_c2_ids = discover_c2_strategy_ids_from_raw(root)
     eligible = list(queue)
     eligible.sort(key=_pearl_inbox_sort_key)
-    pearl_queue = eligible[:PEARL_TOP_N]
+    inbox_rows = _collapse_inbox_rows_by_provider(eligible)
+    for row in inbox_rows:
+        pid = str(row.get('provider_id') or '').strip()
+        if _is_pearl_numeric_c2_id(pid):
+            row['adopted_for_execution_demo'] = pearl_demo_adoption_active(ledger, pid)
+    inbox_rows.sort(key=_pearl_inbox_sort_key)
+    pearl_queue = inbox_rows[:PEARL_TOP_N]
+    adopted_queue = [row for row in inbox_rows if row.get('adopted_for_execution_demo')]
+    adopted_ids = {str(r.get('provider_id')) for r in adopted_queue}
+    candidate_queue = [
+        row for row in inbox_rows if not row.get('adopted_for_execution_demo')
+    ]
+    young = _prodigy_young_subsection(root)
+    young_seen = {(r.get('platform'), r.get('provider_id')) for r in candidate_queue}
+    for item in young.get('queue') or []:
+        pid = str(item.get('provider_id') or '').strip()
+        if not pid:
+            continue
+        key = ('prodigy', pid)
+        if key in young_seen or pid in adopted_ids:
+            continue
+        young_seen.add(key)
+        candidate_queue.append(
+            {
+                'platform': 'prodigy',
+                'provider_id': pid,
+                'status': 'pending',
+                'source': 'prodigy_young',
+                'metrics': _overlay_research_metrics(
+                    item.get('metrics') if isinstance(item.get('metrics'), dict) else {}
+                ),
+                'metrics_label': PREAPPROVAL_METRICS_LABEL,
+                'adopted_for_execution_demo': False,
+                'young_history_note': (
+                    f'Histórico canônico curto ({item.get("history_span_days")} dias)'
+                ),
+            }
+        )
     return {
         'queue': pearl_queue,
         'pearl_queue': pearl_queue,
+        'eligible_queue': inbox_rows,
+        'candidate_queue': candidate_queue,
+        'adopted_queue': adopted_queue,
         'metrics_label': PREAPPROVAL_METRICS_LABEL,
-        'prodigy_young': _prodigy_young_subsection(root),
+        'prodigy_young': young,
         'discovery': {
             'pearl_cap': PEARL_TOP_N,
-            'pearl_eligible_total': len(eligible),
-            'pearl_capped': len(eligible) > PEARL_TOP_N,
+            'pearl_eligible_total': len(inbox_rows),
+            'pearl_capped': len(inbox_rows) > PEARL_TOP_N,
             'collective2_raw_ids_on_disk': len(raw_c2_ids),
         },
     }

@@ -269,7 +269,8 @@ Se a corretora paper (ou snapshots/jsonl/ledger no volume) mostra a linha **e** 
 | 1 | `GET /sinais` após **Atualizar critérios** | Seção **Inbox pérola** com **≤10** linhas na hero |
 | 2 | Ver nota de cap | Texto quando há mais elegíveis fora da hero (contagem honesta) |
 | 3 | Abrir **Mais detalhes** | Inventário / Collective2 / auditoria **fora** do primeiro paint |
-| 4 | Responder ao agente **«homolog pérola OK»** | ROADMAP N69.5 fechado → sprint **N65** liberada |
+| 4 | Confirmar **1. Candidatos** e **2. Sinais adotados** (N76) | Adotado só na tabela 2 |
+| 5 | Responder ao agente **«homolog pérola OK»** | ROADMAP N69.5 fechado → sprint **N65** liberada |
 
 ---
 

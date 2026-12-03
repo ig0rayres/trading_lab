@@ -94,11 +94,14 @@ _N50_POOL_SECTION = 'Candidatos Prodígio (pesquisa)'
 _N49_INVENTORY_EMPTY = 'Nenhum sinal neste inventário.'
 _N49_POOL_EMPTY = 'Nenhum candidato de pesquisa no pool.'
 _N49_POOL_SUBTITLE = 'Pesquisa — não autoriza ordem / não promove.'
-_N51_PREAPPROVAL_SECTION = 'Inbox pérola'
+_N51_PREAPPROVAL_SECTION = 'Feed pérola'
 _N51_PREAPPROVAL_SUBTITLE = (
-    'Até 10 candidatos elegíveis multiplataforma (Collective2, Prodígio, TradingView ingerido). '
-    'Métricas rotuladas pesquisa. Adotar prepara cópia Collective2 em demo; não é fill.'
+    'Duas listas: candidatos (todas as plataformas) e sinais já adotados. '
+    'Métricas = pesquisa. Adotar prepara cópia demo; não é fill.'
 )
+_INBOX_CANDIDATES_HEADING = '1. Candidatos'
+_INBOX_ADOPTED_HEADING = '2. Sinais adotados'
+_INBOX_ADOPTED_EMPTY = 'Nenhum sinal adotado. Use «Adotar para execução (demo)» na tabela de candidatos.'
 _N67_PRODIGY_YOUNG_HEADING = 'Prodígio — histórico menor que 6 meses'
 _N67_PRODIGY_YOUNG_NOTE = (
     'Sub-sessão de pesquisa: bom desempenho na janela 15d com histórico canônico curto. '
@@ -107,9 +110,8 @@ _N67_PRODIGY_YOUNG_NOTE = (
 _N64_ADOPT_DEMO_BUTTON = 'Adotar para execução (demo)'
 _N64_ADOPTED_DEMO_BADGE = 'Adotado · demo'
 _N63_PEARL_CRITERIA = (
-    'Critérios (Feature 4 / Prodígio 15d): janela de 15 dias; mínimo 5 operações em pelo menos 3 dias; '
-    'elegíveis multiplataforma na lista abaixo; métricas rotuladas pesquisa — não são fill. '
-    'Aprovar grava decisão; não envia ordem. Atualizar recalcula no servidor.'
+    'Prodígio 15d: janela 15 dias, mín. 5 ops em 3 dias. Collective2 / TradingView conforme coleta. '
+    'Pesquisa — não é fill.'
 )
 _N51_PREAPPROVAL_EMPTY = (
     'Nenhum candidato elegível no momento. '
@@ -248,6 +250,8 @@ font-size:var(--text-xs);font-weight:500}
 .badge-status--pending{background:var(--status-research-bg);color:var(--status-research-text)}
 .badge-status--approved{background:var(--status-active-bg);color:var(--status-active-text)}
 .badge-status--rejected{background:var(--status-warning-bg);color:var(--status-warning-text)}
+.inbox-section-title{margin:20px 0 8px;font-size:var(--text-lg);font-weight:600}
+.inbox-table{width:100%;margin-bottom:8px}
 .pearl-hero{background:var(--bg-card);border:2px solid var(--color-primary);border-radius:var(--radius-lg);
 padding:var(--space-4) var(--space-5);margin:0 0 var(--space-4)}
 .pearl-hero h2{margin-top:0;font-size:var(--text-xl)}
@@ -1172,6 +1176,63 @@ def _signals_more_details_group(sections: list[tuple[str, str]]) -> str:
     )
 
 
+def _preapproval_action_buttons(
+    plat_raw: str,
+    pid_raw: str,
+    *,
+    allow_adopt: bool,
+) -> str:
+    plat_attr = html.escape(plat_raw, quote=True)
+    pid_attr = html.escape(pid_raw, quote=True)
+    reject = (
+        f'<button type="button" class="btn btn-danger-outline" data-provider-action="reject" '
+        f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">Rejeitar</button>'
+    )
+    if not allow_adopt:
+        return reject
+    approve = (
+        f'<button type="button" class="btn btn-primary" data-provider-action="approve" '
+        f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">'
+        f'{esc(_N64_ADOPT_DEMO_BUTTON)}</button>'
+    )
+    return f'{approve} {reject}'
+
+
+def _preapproval_data_table(
+    items: list[dict[str, Any]],
+    *,
+    empty_label: str,
+    allow_adopt: bool,
+) -> str:
+    if not items:
+        return f'<div class="empty-state">{esc(empty_label)}</div>'
+    rows = []
+    for item in items:
+        metrics = item.get('metrics') if isinstance(item.get('metrics'), dict) else {}
+        metrics_block = _preapproval_metrics_block_html(metrics)
+        plat_raw = str(item.get('platform') or '—')
+        pid_raw = str(item.get('provider_id') or '—')
+        plat = esc(plat_raw)
+        pid = esc(pid_raw)
+        adopted_demo = bool(item.get('adopted_for_execution_demo'))
+        status_badge = _preapproval_status_badge(
+            item.get('status'), adopted_for_demo=adopted_demo
+        )
+        note = str(item.get('young_history_note') or '').strip()
+        note_cell = esc(note) if note else '—'
+        rows.append(
+            f'<tr><td>{plat}</td><td class="mono">{pid}</td>'
+            f'<td>{metrics_block}</td><td>{note_cell}</td><td>{status_badge}</td>'
+            f'<td>{_preapproval_action_buttons(plat_raw, pid_raw, allow_adopt=allow_adopt)}</td></tr>'
+        )
+    return (
+        '<table class="inbox-table"><thead><tr>'
+        '<th>Plataforma</th><th>Identificador</th>'
+        '<th>Métricas (pesquisa)</th><th>Observação</th><th>Status</th><th>Ações</th>'
+        f'</tr></thead><tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
 def _preapproval_status_badge(status: Any, *, adopted_for_demo: bool = False) -> str:
     if adopted_for_demo:
         css = 'badge-status badge-status--approved'
@@ -1194,14 +1255,13 @@ def _signals_preapproval_section_html(
     block = preapproval if isinstance(preapproval, dict) else {}
     discovery = block.get('discovery') if isinstance(block.get('discovery'), dict) else {}
     pearl_cap_banner = ''
-    if discovery.get('pearl_capped'):
-        total = discovery.get('pearl_eligible_total')
-        cap = discovery.get('pearl_cap')
-        raw_n = discovery.get('collective2_raw_ids_on_disk')
+    total = discovery.get('pearl_eligible_total')
+    raw_n = discovery.get('collective2_raw_ids_on_disk')
+    if total is not None:
         pearl_cap_banner = (
             f'<p class="muted pearl-cap-note" role="status">'
-            f'Mostrando {cap} de {total} elegíveis na pérola. '
-            f'Coleta no servidor: {raw_n} IDs C2 em arquivos brutos (não listados aqui).</p>'
+            f'{total} provedores elegíveis após critérios. '
+            f'Coleta no servidor: {raw_n} IDs C2 em arquivos brutos (nem todos entram na lista).</p>'
         )
     partial_banner = _candidates_refresh_warning_html(copy or {})
     demo_off = str(block.get('demo_operation_off_notice') or '').strip()
@@ -1210,67 +1270,22 @@ def _signals_preapproval_section_html(
         demo_off_html = (
             f'<p class="inline-alert inline-alert--warn" role="status">{esc(demo_off)}</p>'
         )
-    queue = block.get('queue') or []
-    if not queue:
-        body = f'<div class="empty-state">{esc(_N51_PREAPPROVAL_EMPTY)}</div>'
-    else:
-        rows = []
-        for item in queue:
-            metrics = item.get('metrics') if isinstance(item.get('metrics'), dict) else {}
-            metrics_block = _preapproval_metrics_block_html(metrics)
-            plat_raw = str(item.get('platform') or '—')
-            pid_raw = str(item.get('provider_id') or '—')
-            plat = esc(plat_raw)
-            pid = esc(pid_raw)
-            plat_attr = html.escape(plat_raw, quote=True)
-            pid_attr = html.escape(pid_raw, quote=True)
-            adopted_demo = bool(item.get('adopted_for_execution_demo'))
-            status_badge = _preapproval_status_badge(
-                item.get('status'), adopted_for_demo=adopted_demo
-            )
-            approve = (
-                f'<button type="button" class="btn btn-primary" data-provider-action="approve" '
-                f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">'
-                f'{esc(_N64_ADOPT_DEMO_BUTTON)}</button>'
-            )
-            reject = (
-                f'<button type="button" class="btn btn-danger-outline" data-provider-action="reject" '
-                f'data-platform="{plat_attr}" data-provider-id="{pid_attr}">Rejeitar</button>'
-            )
-            rows.append(
-                f'<tr><td>{plat}</td><td class="mono">{pid}</td>'
-                f'<td>{metrics_block}</td><td>{status_badge}</td>'
-                f'<td>{approve} {reject}</td></tr>'
-            )
-        body = (
-            '<table><thead><tr><th>Plataforma</th><th>Identificador</th>'
-            '<th>Métricas vitais (pesquisa)</th><th>Status</th><th>Ações</th>'
-            f'</tr></thead><tbody>{"".join(rows)}</tbody></table>'
-        )
-    young = block.get('prodigy_young') if isinstance(block.get('prodigy_young'), dict) else {}
-    young_queue = young.get('queue') or []
-    young_html = ''
-    if young_queue:
-        young_rows = []
-        for item in young_queue:
-            metrics = item.get('metrics') if isinstance(item.get('metrics'), dict) else {}
-            metrics_block = _preapproval_metrics_block_html(metrics)
-            pid = esc(str(item.get('provider_id') or '—'))
-            span = item.get('history_span_days')
-            span_cell = esc(f'{span} dias') if span is not None else '—'
-            young_rows.append(
-                f'<tr><td>prodigy</td><td class="mono">{pid}</td>'
-                f'<td>{metrics_block}</td><td>{span_cell}</td></tr>'
-            )
-        young_html = (
-            f'<div class="prodigy-young-subsection" role="region" '
-            f'aria-labelledby="prodigy-young-heading">'
-            f'<h3 id="prodigy-young-heading">{esc(_N67_PRODIGY_YOUNG_HEADING)}</h3>'
-            f'<p class="muted pearl-criteria">{esc(_N67_PRODIGY_YOUNG_NOTE)}</p>'
-            '<table><thead><tr><th>Plataforma</th><th>Identificador</th>'
-            '<th>Métricas (pesquisa)</th><th>Histórico</th></tr></thead><tbody>'
-            f'{"".join(young_rows)}</tbody></table></div>'
-        )
+    candidates = list(block.get('candidate_queue') or [])
+    adopted = list(block.get('adopted_queue') or [])
+    if not candidates and not adopted:
+        eligible = block.get('eligible_queue') or block.get('queue') or []
+        candidates = [r for r in eligible if not r.get('adopted_for_execution_demo')]
+        adopted = [r for r in eligible if r.get('adopted_for_execution_demo')]
+    candidates_table = _preapproval_data_table(
+        candidates,
+        empty_label=_N51_PREAPPROVAL_EMPTY,
+        allow_adopt=True,
+    )
+    adopted_table = _preapproval_data_table(
+        adopted,
+        empty_label=_INBOX_ADOPTED_EMPTY,
+        allow_adopt=False,
+    )
     refresh_controls = (
         '<div class="section-header">'
         f'<p class="muted" style="margin:0">{esc(_N51_PREAPPROVAL_SUBTITLE)}</p>'
@@ -1287,8 +1302,10 @@ def _signals_preapproval_section_html(
         f'{partial_banner}'
         f'{demo_off_html}'
         f'{refresh_controls}'
-        f'{body}'
-        f'{young_html}'
+        f'<h3 class="inbox-section-title">{esc(_INBOX_CANDIDATES_HEADING)}</h3>'
+        f'{candidates_table}'
+        f'<h3 class="inbox-section-title">{esc(_INBOX_ADOPTED_HEADING)}</h3>'
+        f'{adopted_table}'
     )
     return (
         f'<section class="pearl-hero sinais-hero" aria-labelledby="sinais-heading">'
@@ -1366,7 +1383,7 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
         title='Sinais',
         active='sinais',
         page_title='Sinais',
-        subtitle='Feed · inbox pérola e Atualizar candidatos. Pesquisa — não é fill.',
+        subtitle='Candidatos e adotados — uma coluna por plataforma. Pesquisa — não é fill.',
         research_banner=research,
         body=body,
         scripts=scripts,

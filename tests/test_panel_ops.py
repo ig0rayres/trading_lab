@@ -419,6 +419,32 @@ class RenderCentralPageFreioCopyTests(unittest.TestCase):
         self.assertNotIn("getElementById('kill-on').onclick", html)
 
 
+class RenderCentralPageDemoStripTests(unittest.TestCase):
+    def _render(self, *, demo: bool | None, kill: bool = False) -> str:
+        flags: dict = {'kill_switch_on': kill}
+        if demo is not None:
+            flags['demo_operation_on'] = demo
+        return render_central_page(
+            {'signals': []},
+            {'control_flags': flags, 'market_controls': []},
+        )
+
+    def test_demo_off_shows_ligar(self):
+        html = self._render(demo=False)
+        self.assertIn('demo-strip--off', html)
+        self.assertIn('Operação demo desligada', html)
+        self.assertIn('id="demo-on"', html)
+        self.assertIn('Ligar operação demo', html)
+        self.assertIn('demo_operation_on:true', html.replace(' ', ''))
+
+    def test_demo_on_shows_desligar(self):
+        html = self._render(demo=True)
+        self.assertIn('demo-strip--on', html)
+        self.assertIn('Operação demo ligada', html)
+        self.assertIn('id="demo-off"', html)
+        self.assertIn('Desligar operação demo', html)
+
+
 class PanelOpsDataTests(unittest.TestCase):
     def test_signal_destination_blocked_vs_queue(self):
         self.assertEqual(signal_destination(event_status='rejected', reject_code='KILL_SWITCH'), 'blocked')

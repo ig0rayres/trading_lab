@@ -77,6 +77,7 @@ Antes de achar que uma área “sumiu” do painel, leia o [**mapa de onde está
 | Ver âncoras, mercados, freio | `GET /` (Central) após login |
 | Ativar freio | Com o freio liberado, só aparece **Ativar freio** na faixa da Central → `PATCH /api/triggers` com `kill_switch_on: true` (cookie obrigatório). |
 | Liberar freio | Com o freio ativo, só aparece **Liberar freio** na faixa → `PATCH /api/triggers` com `kill_switch_on: false` (cookie obrigatório). Liberar o freio não liga a operação demo (`demo_operation_on` permanece separado). |
+| Ligar / desligar operação demo | Faixa **Operação demo** em **Central** e **Sinais** → `PATCH /api/triggers` com `demo_operation_on: true|false`. Necessário para `c2-demo-ingest` e runner paper (N65). Não é variável EasyPanel. |
 | Ver cópia de terceiros, inbox pérola, proveniência ordem↔sinal, inventário, critérios de adoção, pool Prodígio (pesquisa) + auditoria de ingresso | `GET /sinais` ou `GET /api/signals` (objeto `copy` com `preapproval`, `inventory`, `adoption`, `prodigy_pool` + lista `signals`). **Adotar para execução (demo)** (**N64**): `POST /api/signals/providers` — espelha id em `collective2`; **não** envia ordem até **N65** com `demo_operation_on`. |
 | Ver catálogo de fases (somente leitura) | `GET /estrategias` ou `GET /api/estrategias` |
 | Ver dicas Análise Google (só pesquisa) | `GET /analise-google` ou `GET /api/analise-google` |

@@ -283,6 +283,10 @@ align-items:center;gap:12px;justify-content:space-between;transition:background 
 .brake-strip--released .brake-strip__cta{background:transparent;color:#FFF7F5;border:2px solid #E6B6B6}
 .brake-strip__cta:focus-visible{outline:3px solid #F0C14B;outline-offset:3px}
 @media (prefers-reduced-motion:reduce){.brake-strip{transition:none}}
+.demo-strip--off{background:#5C3D0A;color:#FFF8EB}
+.demo-strip--on{background:#1B4D3A;color:#E8F8F0}
+.demo-strip--off .demo-strip__cta{background:#FFF8EB;color:#5C3D0A;border:none}
+.demo-strip--on .demo-strip__cta{background:transparent;color:#E8F8F0;border:2px solid #A8D5C2}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 '''
 
@@ -388,6 +392,36 @@ def _nav(active: str) -> str:
     return ''.join(parts)
 
 
+def _demo_strip_html(*, demo_on: bool, kill_active: bool) -> str:
+    if demo_on:
+        mod = 'brake-strip demo-strip--on'
+        title = 'Operação demo ligada'
+        help_txt = (
+            'Laço Collective2 adotado → fila → paper ativo (Gates A/B). Live desligado.'
+        )
+        if kill_active:
+            help_txt += ' Freio de emergência ainda bloqueia ordens novas.'
+        cta = (
+            '<button type="button" class="brake-strip__cta demo-strip__cta" '
+            'id="demo-off">Desligar operação demo</button>'
+        )
+    else:
+        mod = 'brake-strip demo-strip--off'
+        title = 'Operação demo desligada'
+        help_txt = (
+            'Adotar prepara cópia C2; ligue aqui para enfileirar mudanças C2 dos ids adotados.'
+        )
+        cta = (
+            '<button type="button" class="brake-strip__cta demo-strip__cta" '
+            'id="demo-on">Ligar operação demo</button>'
+        )
+    return (
+        f'<div class="{mod}" role="status">'
+        f'<div class="brake-strip__body"><p class="brake-strip__title">{esc(title)}</p>'
+        f'<p class="brake-strip__help">{esc(help_txt)}</p></div>{cta}</div>'
+    )
+
+
 def _brake_strip_html(kill_active: bool) -> str:
     if kill_active:
         mod = 'brake-strip--active'
@@ -406,14 +440,31 @@ def _brake_strip_html(kill_active: bool) -> str:
     )
 
 
-_KILL_PATCH_SCRIPT = '''
-async function patchKill(on){await fetch('/api/triggers',{method:'PATCH',headers:{'Content-Type':'application/json'},
-credentials:'same-origin',body:JSON.stringify({kill_switch_on:on})});location.reload();}
+_TRIGGER_PATCH_SCRIPT = '''
+async function patchTriggers(body){const res=await fetch('/api/triggers',{method:'PATCH',
+headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});
+if(res.status===401){location.href='/login';return;}
+if(!res.ok){alert('Não foi possível atualizar os interruptores.');return;}
+location.reload();}
+async function patchKill(on){await patchTriggers({kill_switch_on:on});}
 const killOn=document.getElementById('kill-on');
 if(killOn)killOn.onclick=()=>patchKill(true);
 const killOff=document.getElementById('kill-off');
 if(killOff)killOff.onclick=()=>patchKill(false);
+const demoOn=document.getElementById('demo-on');
+if(demoOn)demoOn.onclick=()=>patchTriggers({demo_operation_on:true});
+const demoOff=document.getElementById('demo-off');
+if(demoOff)demoOff.onclick=()=>patchTriggers({demo_operation_on:false});
 '''
+
+
+def _operator_strips_html(triggers: dict[str, Any] | None) -> tuple[str, str]:
+    flags = (triggers or {}).get('control_flags') or {}
+    kill_active = flags.get('kill_switch_on') is True
+    demo_on = flags.get('demo_operation_on') is True
+    brake = _brake_strip_html(kill_active)
+    demo = _demo_strip_html(demo_on=demo_on, kill_active=kill_active)
+    return f'{brake}{demo}', _TRIGGER_PATCH_SCRIPT
 
 _PROVIDER_APPROVAL_SCRIPT = '''
 async function setProviderApproval(platform,providerId,action){
@@ -569,8 +620,7 @@ def _platform_health_block(ph: dict[str, Any] | None) -> str:
 def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -> str:
     flags = (triggers or {}).get('control_flags') or {}
     markets = (triggers or {}).get('market_controls') or []
-    kill_active = flags.get('kill_switch_on') is True
-    brake = _brake_strip_html(kill_active)
+    strips_html, strip_scripts = _operator_strips_html(triggers)
     cards = ''.join(
         f'<div class="card"><small class="muted">{esc(label)}</small>'
         f'<div class="mono"><strong>{esc(flags.get(key, "—"))}</strong></div></div>'
@@ -594,7 +644,7 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         for s in recent
     ) or '<tr><td colspan="4">Sem sinais recentes</td></tr>'
     body = (
-        f'{brake}'
+        f'{strips_html}'
         f'{_platform_health_block(data.get("platform_health"))}'
         f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">{cards}</div>'
         f'<h2>Mercados</h2><table><tbody>{market_rows}</tbody></table>'
@@ -608,7 +658,7 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         page_title='Central',
         subtitle='Overview · conta paper, gates e freio. Broker demo; live desligado.',
         body=body,
-        scripts=_KILL_PATCH_SCRIPT,
+        scripts=strip_scripts,
     )
 
 
@@ -1342,7 +1392,10 @@ def _signals_audit_section_html(
     )
 
 
-def render_signals_page(bundle: dict[str, Any]) -> str:
+def render_signals_page(
+    bundle: dict[str, Any],
+    triggers: dict[str, Any] | None = None,
+) -> str:
     import os
 
     copy = bundle.get('copy') if isinstance(bundle.get('copy'), dict) else {}
@@ -1371,8 +1424,10 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
         ('Critérios de adoção (referência)', adoption_body),
         ('Auditoria de ingresso', audit_body),
     ])
+    strips_html, strip_scripts = _operator_strips_html(triggers)
     body = (
         f'{_workflow_steps_html("sinais")}'
+        f'{strips_html}'
         f'{version_line}'
         f'{preapproval_body}'
         f'{more}'
@@ -1382,7 +1437,7 @@ def render_signals_page(bundle: dict[str, Any]) -> str:
         '<aside class="research-banner">'
         'Feed — coleta e pérola. Aprovar não é fill. Live desligado.</aside>'
     )
-    scripts = _PROVIDER_APPROVAL_SCRIPT + _CANDIDATES_RELOAD_SCRIPT
+    scripts = strip_scripts + _PROVIDER_APPROVAL_SCRIPT + _CANDIDATES_RELOAD_SCRIPT
     return _wrap_panel_page(
         title='Sinais',
         active='sinais',

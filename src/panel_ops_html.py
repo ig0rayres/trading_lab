@@ -49,7 +49,7 @@ _PANEL_NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str | None], ...]
 )
 
 # N70 — cap SSR rows in collapsed sections (full data remains on GET /api/signals).
-SIGNALS_AUDIT_SSR_MAX_ROWS = 100
+SIGNALS_AUDIT_SSR_MAX_ROWS = 40
 SIGNALS_INVENTORY_SSR_MAX_ITEMS = 100
 SIGNALS_POOL_SSR_MAX_ITEMS = 100
 SIGNALS_C2_CANDIDATES_SSR_MAX = 100

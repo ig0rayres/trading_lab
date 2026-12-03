@@ -35,5 +35,21 @@ class DemoIngestStatusPersistTests(unittest.TestCase):
             self.assertIn('recorded_at_utc', loaded)
 
 
+class RawC2IdsCacheTests(unittest.TestCase):
+    def test_discover_cache_reuses_list(self):
+        from panel_ops_data import _RAW_C2_IDS_CACHE, discover_c2_strategy_ids_from_raw
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            raw = root / 'providers' / 'raw'
+            raw.mkdir(parents=True)
+            (raw / '99_closed_trades.json').write_text('[]', encoding='utf-8')
+            _RAW_C2_IDS_CACHE.clear()
+            first = discover_c2_strategy_ids_from_raw(root)
+            second = discover_c2_strategy_ids_from_raw(root)
+            self.assertEqual(first, ['99'])
+            self.assertEqual(second, ['99'])
+
+
 if __name__ == '__main__':
     unittest.main()

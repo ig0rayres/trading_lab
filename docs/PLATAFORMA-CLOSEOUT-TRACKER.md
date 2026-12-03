@@ -13,6 +13,7 @@
 | Performance técnica painel | N71 | ✅ main (#97) |
 | Inbox 2 tabelas (candidatos / adotados) | N76 | ✅ main (#98–#99) |
 | Toggle operação demo UI | N77 | ✅ main (#101) |
-| Pacote MASTER-OPERAR | N78 | em PR |
+| Pacote MASTER-OPERAR | N78 | ✅ main (#102) |
+| MASTER-FINAL (performance + closeout) | N79 | em PR |
 
-**Operador:** um Deploy EasyPanel por pacote MASTER; ver `docs/RELEASE-MASTER-OPERAR.md`. Opcional: `C2_CLOSED_TRADES_COLLECT_BUDGET_SEC=60`.
+**Operador:** critérios em `docs/PLATFORM-FINALIZED.md`; demo ligada confirmada 2026-12-03.

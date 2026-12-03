@@ -1437,8 +1437,10 @@ def build_preapproval_queue(
         add('prodigy', str(pid), row)
 
     sigs = signals if signals is not None else []
+    from tradingview_ingest_research import origin_metrics as tv_origin_metrics
+
     for origin in _unique_tradingview_origins(sigs):
-        add('tradingview', origin, None)
+        add('tradingview', origin, tv_origin_metrics(sigs, origin))
 
     raw_c2_ids = discover_c2_strategy_ids_from_raw(root)
     eligible = list(queue)

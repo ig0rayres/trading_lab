@@ -666,7 +666,34 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
     )
 
 
+def _orders_activity_banner(bundle: dict[str, Any]) -> str:
+    history = bundle.get('order_history') or []
+    open_orders = bundle.get('open_orders') or []
+    recent: list[dict[str, Any]] = []
+    for row in list(open_orders) + list(history):
+        if isinstance(row, dict):
+            recent.append(row)
+        if len(recent) >= 5:
+            break
+    if not recent:
+        return (
+            '<p class="muted" role="status">'
+            'Nenhuma ordem paper recente. Laço demo ativo não garante fill.</p>'
+        )
+    lines = []
+    for row in recent:
+        sym = row.get('symbol') or '—'
+        st = row.get('status') or row.get('paper_status') or '—'
+        strat = row.get('strategy_key') or '—'
+        lines.append(f'{sym} · {st} · {strat}')
+    return (
+        '<p class="muted" role="status"><strong>Atividade paper recente:</strong> '
+        f'{esc("; ".join(lines))}</p>'
+    )
+
+
 def render_orders_page(bundle: dict[str, Any]) -> str:
+    activity = _orders_activity_banner(bundle)
     rows = ''.join(
         f'<tr><td class="mono">{esc(o.get("client_order_id") or "—")}</td>'
         f'<td>{esc(o.get("symbol"))}</td><td>{esc(o.get("side"))}</td>'
@@ -676,6 +703,7 @@ def render_orders_page(bundle: dict[str, Any]) -> str:
         for o in bundle.get('open_orders') or []
     ) or '<tr><td colspan="7">Nenhuma ordem aberta no paper.</td></tr>'
     body = (
+        f'{activity}'
         '<table><thead><tr><th>ID cliente</th><th>Ativo</th><th>Lado</th><th>Status</th>'
         '<th>Corretora</th><th>Qtd rest.</th><th>Estratégia</th></tr></thead>'
         f'<tbody>{rows}</tbody></table>'

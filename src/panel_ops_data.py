@@ -78,6 +78,58 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def tv_pending_queue_summary(root: Path, env: dict[str, str] | None = None) -> dict[str, Any]:
+    """Count pending TV webhook JSON files (Gate A queue). No broker calls."""
+    env = env or os.environ
+    override = str(env.get('TV_QUEUE_DIR', '')).strip()
+    if override:
+        pending_dir = Path(override)
+    else:
+        candidates = [
+            Path(root) / 'reports' / 'webhooks' / 'pending',
+            Path(root) / 'webhooks' / 'pending',
+        ]
+        pending_dir = next((p for p in candidates if p.is_dir()), candidates[0])
+    if not pending_dir.is_dir():
+        return {'pending_count': 0, 'path': str(pending_dir), 'exists': False}
+    return {
+        'pending_count': len(list(pending_dir.glob('*.json'))),
+        'path': str(pending_dir),
+        'exists': True,
+    }
+
+
+def signal_destination_counts(signals: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {'blocked': 0, 'queue': 0, 'order': 0}
+    for row in signals:
+        if not isinstance(row, dict):
+            continue
+        dest = str(row.get('destination') or '').lower()
+        if dest in counts:
+            counts[dest] += 1
+    return counts
+
+
+def build_paper_observability(
+    root: Path,
+    signals: list[dict[str, Any]],
+    *,
+    flags: dict[str, Any] | None = None,
+    copy: dict[str, Any] | None = None,
+    open_orders_count: int = 0,
+) -> dict[str, Any]:
+    copy = copy or {}
+    loop = copy.get('demo_loop_status') if isinstance(copy.get('demo_loop_status'), dict) else None
+    return {
+        'demo_operation_on': flags.get('demo_operation_on') is True if flags else False,
+        'kill_switch_on': flags.get('kill_switch_on') is True if flags else False,
+        'tv_queue': tv_pending_queue_summary(root),
+        'signal_destinations': signal_destination_counts(signals),
+        'open_orders_count': open_orders_count,
+        'demo_loop_status': loop,
+    }
+
+
 def signal_destination(
     *,
     event_status: str | None,
@@ -1812,27 +1864,36 @@ def build_panel_bundle(
     order_history = load_panel_order_history(root, conn_factory)
     strategy_catalog = load_panel_strategy_catalog(conn_factory) if not lean else {}
     signals = load_panel_signals(root, conn_factory, flags)
+    copy_block = build_panel_copy(
+        root,
+        open_orders,
+        order_history,
+        perf,
+        research_copies,
+        strategy_catalog=strategy_catalog or None,
+        conn_factory=conn_factory,
+        signals=signals,
+    )
+    paper_observability = build_paper_observability(
+        root,
+        signals,
+        flags=flags,
+        copy=copy_block,
+        open_orders_count=len(open_orders),
+    )
     bundle: dict[str, Any] = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
         'signals': signals,
         'open_orders': open_orders,
         'order_history': order_history,
+        'paper_observability': paper_observability,
         'prodigy': {
             'ranking': None,
             'copied_signals': research_copies,
             'disclaimer': 'research_only_not_order_auth',
         },
         'performance': perf,
-        'copy': build_panel_copy(
-            root,
-            open_orders,
-            order_history,
-            perf,
-            research_copies,
-            strategy_catalog=strategy_catalog or None,
-            conn_factory=conn_factory,
-            signals=signals,
-        ),
+        'copy': copy_block,
         'strategy_catalog': strategy_catalog,
         'live_trading_ui': {'enabled': False, 'control_visible': False},
         'platform_epic': dict(PLATFORM_EPIC_CLOSEOUT),

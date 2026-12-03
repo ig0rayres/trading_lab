@@ -292,11 +292,24 @@ Se a corretora paper (ou snapshots/jsonl/ledger no volume) mostra a linha **e** 
 | 2 | Rolar até bloco **Collective2** | Mesmo **id numérico** em lista de cópia paper (`approved_ids`) |
 | 3 | `GET /api/signals` (logado) | `copy.preapproval.queue[].adopted_for_execution_demo: true`; id em `copy.collective2.approved_ids` |
 | 4 | **Rejeitar** a mesma linha | Id **some** da lista C2 |
-| 5 | Com `demo_operation_on=false` | Aviso em pérola; **nenhuma** ordem nova automática (**N64** não liga laço) |
+| 5 | Com `demo_operation_on=false` | Aviso em pérola; `c2-demo-ingest` recusa com `DEMO_OPERATION_OFF` |
+
+## Homologar laço demo C2 → paper (Sprint N65, SINAIS-3F frente 3)
+
+> **`LIVE_TRADING_ENABLED=false` obrigatório.** `c2-demo-ingest` só enfileira tickets **com stop+preço+qty** vindos de `active-orders-latest.json` para ids em `approved_ids`. `tv-worker` + Gate A/B enviam paper; **não** é fill garantido.
+
+| Passo | Ação | Esperado |
+|-------|------|----------|
+| 1 | Adotar id C2 na pérola (N64) | Id em `copy.collective2.approved_ids` |
+| 2 | `c2-signal-feed` no cron/v4-ops + relatório em `providers/signals/active-orders-latest.json` | `new_or_changed` com ordem do id adotado |
+| 3 | Ligar **`demo_operation_on=true`** no painel (flags) | Sem aviso `demo_operation_off` na pérola |
+| 4 | Aguardar ciclo v4-ops (ou `run.sh c2-demo-ingest --submit`) | JSON em `webhooks/pending/`; log `enqueued` ≥ 1 quando houver mudança |
+| 5 | Ciclo `tv-worker --once` | `queued_intent` / runner paper se Gate B OK; `orders_sent` só evidência pytest/homolog |
+| 6 | Desligar demo | Próximo ingest `BLOCKED` / `DEMO_OPERATION_OFF` |
 
 ### Demo vs conta real (live-ready, só documentação)
 
-- **Demo:** Alpaca paper + ids adotados + (futuro **N65**) `demo_operation_on=true` no mesmo caminho de código.
+- **Demo:** Alpaca paper + ids adotados + `demo_operation_on=true` (laço **N65** no v4-ops).
 - **Real:** mesma UI e ledger; troca **somente** destino/credencial no ambiente (G-MKT / política operador) — **sem** `LIVE_TRADING_ENABLED=true` neste merge.
 
 ### O que conta / não conta

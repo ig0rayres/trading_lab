@@ -1,0 +1,246 @@
+"""Collective2 active orders → TV pending queue for adopted strategy ids (N65).
+
+Maps only rows with stop + entry + quantity. Active orders are not tickets by themselves;
+missing fields fail closed. LIVE_TRADING_ENABLED must stay false.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from panel_ops_data import resolve_c2_paper_copy_approved_ids
+from risk_control_flags import fetch_control_flags
+from signal_copy import sign
+
+_QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
+_REPORT_NAME = 'active-orders-latest.json'
+
+
+def execution_authorized() -> bool:
+    return False
+
+
+def _symbol_from_c2(row: dict[str, Any]) -> str | None:
+    raw = str(row.get('ExchangeSymbol') or row.get('C2Symbol') or '').strip()
+    if not raw:
+        return None
+    if ':' in raw:
+        raw = raw.split(':', 1)[1]
+    raw = raw.upper().replace('.', '')
+    if re.fullmatch(r'[A-Z]{1,5}', raw):
+        return raw
+    return None
+
+
+def _decimal_str(value: Any) -> str | None:
+    if value is None or value == '':
+        return None
+    try:
+        text = str(value).strip().replace(',', '')
+        if not text:
+            return None
+        val = float(text)
+        if val <= 0:
+            return None
+        return str(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def map_c2_active_order_to_ticket(
+    row: dict[str, Any],
+    *,
+    strategy_id: str,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Build unsigned signal body fields; caller signs with secret."""
+    sym = _symbol_from_c2(row)
+    if not sym:
+        return None, 'C2_SYMBOL_MISSING'
+    entry = _decimal_str(row.get('LimitPrice') or row.get('AvgFillPrice'))
+    stop = _decimal_str(row.get('StopPrice'))
+    if not entry or not stop:
+        return None, 'C2_PRICES_INCOMPLETE'
+    try:
+        entry_f = float(entry)
+        stop_f = float(stop)
+        if not (entry_f > stop_f > 0):
+            return None, 'C2_INVALID_PRICES'
+    except ValueError:
+        return None, 'C2_INVALID_PRICES'
+    target = str(round(entry_f + (entry_f - stop_f), 4))
+    qty_raw = row.get('Quantity') or row.get('FilledQuantity') or row.get('RemainingQuantity')
+    try:
+        qty = int(qty_raw)
+    except (TypeError, ValueError):
+        return None, 'C2_INVALID_QTY'
+    if qty < 1:
+        return None, 'C2_INVALID_QTY'
+    signal_id = str(row.get('SignalId') or row.get('OrderId') or row.get('Id') or '')
+    if not signal_id:
+        return None, 'C2_ID_MISSING'
+    now = now or datetime.now(timezone.utc)
+    body: dict[str, Any] = {
+        'provider': f'collective2-{strategy_id}',
+        'signal_id': f'c2-{strategy_id}-{signal_id}',
+        'symbol': sym,
+        'side': 'buy',
+        'asset_class': 'us_equity',
+        'market': 'US_EQUITY',
+        'sent_at_utc': now.isoformat(),
+        'entry': entry,
+        'stop': stop,
+        'target': target,
+        'quantity': qty,
+        'ttl_seconds': 30,
+        'strategy_key': 'signal_copy',
+    }
+    return body, None
+
+
+def _report_paths(root: Path) -> list[Path]:
+    return [
+        root / 'reports' / 'providers' / 'signals' / _REPORT_NAME,
+        root / 'providers' / 'signals' / _REPORT_NAME,
+    ]
+
+
+def load_active_order_report(root: Path) -> dict[str, Any] | None:
+    for path in _report_paths(root):
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            continue
+        if isinstance(payload, dict):
+            return payload
+    return None
+
+
+def new_orders_for_adopted(
+    report: dict[str, Any],
+    approved_ids: set[str],
+) -> list[tuple[str, dict[str, Any]]]:
+    """Return (strategy_id, row) for new_or_changed rows on approved strategies only."""
+    out: list[tuple[str, dict[str, Any]]] = []
+    for row in report.get('new_or_changed') or []:
+        if not isinstance(row, dict):
+            continue
+        sid = str(row.get('StrategyId') or '').strip()
+        if sid not in approved_ids:
+            continue
+        out.append((sid, row))
+    return out
+
+
+def enqueue_pending(signal: dict[str, Any], queue_dir: Path | None = None) -> Path:
+    queue_dir = queue_dir or _QUEUE_DIR
+    queue_dir.mkdir(parents=True, exist_ok=True)
+    stem = str(signal['signal_id']).replace('/', '_')[:100]
+    path = queue_dir / f'{stem}.json'
+    path.write_text(json.dumps(signal, indent=2), encoding='utf-8')
+    return path
+
+
+def demo_ingest_blocked_reason() -> str | None:
+    if os.environ.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
+        return 'LIVE_TRADING_DISABLED_REQUIRED'
+    flags = fetch_control_flags()
+    if flags.get('kill_switch_on') is True:
+        return 'KILL_SWITCH'
+    if flags.get('demo_operation_on') is not True:
+        return 'DEMO_OPERATION_OFF'
+    secret = os.environ.get('SIGNAL_COPY_SECRET', '')
+    if len(secret) < 24:
+        return 'SIGNAL_COPY_SECRET_MISSING'
+    return None
+
+
+def run_once(
+    root: Path,
+    *,
+    conn_factory=None,
+    dry_run: bool = True,
+    queue_dir: Path | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    blocked = demo_ingest_blocked_reason()
+    if blocked:
+        return {
+            'status': 'BLOCKED',
+            'reject_code': blocked,
+            'orders_sent': 0,
+            'execution_authorized': execution_authorized(),
+            'enqueued': 0,
+        }
+    approved = set(resolve_c2_paper_copy_approved_ids(root, conn_factory))
+    if not approved:
+        return {
+            'status': 'OK',
+            'mode': 'C2_DEMO_INGEST',
+            'orders_sent': 0,
+            'execution_authorized': execution_authorized(),
+            'enqueued': 0,
+            'note': 'no_adopted_c2_ids',
+        }
+    report = load_active_order_report(root)
+    if not report:
+        return {
+            'status': 'OK',
+            'mode': 'C2_DEMO_INGEST',
+            'orders_sent': 0,
+            'execution_authorized': execution_authorized(),
+            'enqueued': 0,
+            'note': 'no_active_orders_report',
+        }
+    secret = os.environ['SIGNAL_COPY_SECRET']
+    enqueued = 0
+    skipped: list[dict[str, str]] = []
+    for sid, row in new_orders_for_adopted(report, approved):
+        body, err = map_c2_active_order_to_ticket(row, strategy_id=sid, now=now)
+        if err or body is None:
+            skipped.append({'strategy_id': sid, 'reason': err or 'MAP_FAILED'})
+            continue
+        body['provider_signature'] = sign(body, secret)
+        if dry_run:
+            skipped.append({'strategy_id': sid, 'reason': 'DRY_RUN'})
+            continue
+        enqueue_pending(body, queue_dir)
+        enqueued += 1
+    return {
+        'status': 'OK',
+        'mode': 'C2_DEMO_INGEST',
+        'orders_sent': 0,
+        'execution_authorized': execution_authorized(),
+        'enqueued': enqueued,
+        'skipped': skipped,
+        'approved_ids': sorted(approved, key=lambda x: int(x) if x.isdigit() else x),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description='Enqueue adopted Collective2 active-order changes to TV pending (N65)',
+    )
+    parser.add_argument('--root', default=os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+    parser.add_argument(
+        '--submit',
+        action='store_true',
+        help='Write pending JSON files (tv-worker processes next)',
+    )
+    args = parser.parse_args()
+    result = run_once(Path(args.root), dry_run=not args.submit)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    if result.get('status') == 'BLOCKED':
+        return 2
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

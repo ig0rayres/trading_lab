@@ -115,6 +115,10 @@ case "${1:-idle}" in
    shift
    exec python3 /app/src/tradingview_worker.py "$@"
    ;;
+ c2-demo-ingest)
+   shift
+   exec python3 /app/src/c2_demo_ingest.py "$@"
+   ;;
  c2-signal-feed)
    shift
    exec python3 /app/src/c2_signal_feed.py "$@"

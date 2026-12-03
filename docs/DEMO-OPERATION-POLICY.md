@@ -10,7 +10,7 @@ A plataforma deve **poder operar** em demo/paper quando o operador assina sinais
 
 1. **Login** — sem sessão, sem PATCH nem adoção.
 2. **Kill switch** — bloqueia ordem nova no próximo ciclo; não desliga demo sozinho.
-3. **`demo_operation_on`** — necessário para o laço automático C2→paper (**N65**); enquanto false, adopt/approve prepara ledger sem ordem.
+3. **`demo_operation_on`** — necessário para `c2-demo-ingest` enfileirar mudanças C2 dos ids adotados; enquanto false, adopt/approve só prepara ledger.
 4. **Gate A / Gate B** — por sinal; falha = barrado com motivo legível.
 5. **`market_controls` / conta demo** — mercado sem path (`NO_DEMO_ACCOUNT_PATH`) visível e barrado.
 

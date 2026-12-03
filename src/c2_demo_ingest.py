@@ -19,6 +19,7 @@ from signal_copy import sign
 
 _QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
 _REPORT_NAME = 'active-orders-latest.json'
+_STATUS_NAME = 'c2_demo_ingest_latest.json'
 
 
 def execution_authorized() -> bool:
@@ -148,6 +149,31 @@ def enqueue_pending(signal: dict[str, Any], queue_dir: Path | None = None) -> Pa
     return path
 
 
+def _status_path(root: Path) -> Path:
+    return root / 'intelligence' / _STATUS_NAME
+
+
+def persist_run_status(root: Path, result: dict[str, Any]) -> None:
+    path = _status_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        **result,
+        'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+    }
+    path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+
+
+def load_run_status(root: Path) -> dict[str, Any] | None:
+    path = _status_path(root)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def demo_ingest_blocked_reason() -> str | None:
     if os.environ.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
         return 'LIVE_TRADING_DISABLED_REQUIRED'
@@ -235,7 +261,12 @@ def main() -> int:
         help='Write pending JSON files (tv-worker processes next)',
     )
     args = parser.parse_args()
-    result = run_once(Path(args.root), dry_run=not args.submit)
+    root = Path(args.root)
+    result = run_once(root, dry_run=not args.submit)
+    try:
+        persist_run_status(root, result)
+    except OSError:
+        pass
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if result.get('status') == 'BLOCKED':
         return 2

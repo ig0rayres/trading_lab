@@ -32,6 +32,15 @@ _health_supervisor() {
   done
 }
 
+_c2_active_feed_supervisor() {
+  interval="${C2_ACTIVE_FEED_INTERVAL_SEC:-120}"
+  while true; do
+    echo "v4-ops: c2-active-feed (interval ${interval}s)" >&2
+    /app/scripts/run.sh c2-active-feed || true
+    sleep "${interval}"
+  done
+}
+
 _tv_worker_supervisor() {
   interval="${TV_WORKER_INTERVAL_SEC:-30}"
   while true; do
@@ -58,6 +67,10 @@ fi
 
 if [ "$(printf '%s' "${PLATFORM_HEALTH_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
   _health_supervisor &
+fi
+
+if [ "$(printf '%s' "${C2_ACTIVE_FEED_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
+  _c2_active_feed_supervisor &
 fi
 
 if [ "$(printf '%s' "${TV_WORKER_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then

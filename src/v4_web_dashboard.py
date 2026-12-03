@@ -918,7 +918,37 @@ _LAST_LIVE_CRITERIA_REFRESH_MONO: float | None = None
 _LIVE_CRITERIA_REFRESH_LOCK = threading.Lock()
 _C2_API4_HTTP_FETCH = c2_history_collect.fetch
 # Wall-clock cap for closed-trades collect within one POST (seconds; not Feature 4 thresholds).
-_C2_CLOSED_TRADES_COLLECT_BUDGET_SEC = 35.0
+def _c2_closed_trades_collect_budget_sec() -> float:
+    raw = os.environ.get('C2_CLOSED_TRADES_COLLECT_BUDGET_SEC', '').strip()
+    if raw:
+        try:
+            return max(5.0, float(raw))
+        except ValueError:
+            pass
+    return 45.0
+
+
+def _order_c2_closed_trades_collect_ids(
+    collect_ids: list[str],
+    *,
+    approved_ids: list[str],
+    pending_ids: list[str],
+) -> list[str]:
+    """Adopted / named copy ids first, then resume queue, then search scan tail."""
+    ordered_buckets = (
+        sorted({str(x) for x in approved_ids if str(x).strip()}, key=int),
+        sorted({str(x) for x in pending_ids if str(x).strip()}, key=int),
+        sorted({str(x) for x in collect_ids if str(x).strip()}, key=int),
+    )
+    seen: set[str] = set()
+    out: list[str] = []
+    for bucket in ordered_buckets:
+        for sid in bucket:
+            if sid in seen:
+                continue
+            seen.add(sid)
+            out.append(sid)
+    return out
 
 
 def _live_criteria_cooldown_wait(now_mono: float) -> int:
@@ -1028,8 +1058,9 @@ def _panel_c2_closed_trades_collect(
     written: list[str] = []
     pending: list[str] = []
     partial_labels: set[str] = set()
-    if deadline is None and _C2_CLOSED_TRADES_COLLECT_BUDGET_SEC > 0:
-        deadline = time.monotonic() + _C2_CLOSED_TRADES_COLLECT_BUDGET_SEC
+    budget_sec = _c2_closed_trades_collect_budget_sec()
+    if deadline is None and budget_sec > 0:
+        deadline = time.monotonic() + budget_sec
     bound_fetch = c2_history_collect.fetch
     sorted_ids = sorted({str(x) for x in strategy_ids})
     budget_stopped = False
@@ -1323,10 +1354,16 @@ def _live_refresh_collective2(
         return '', []
     sources_ok.append('collective2')
     pending_prior = _c2_closed_trades_pending_from_refresh(root)
-    collect_ids = sorted(set(pending_prior) | set(scan_ids or []), key=int)
+    merged_collect = sorted(set(pending_prior) | set(scan_ids or []), key=int)
+    approved = _panel_ops.load_c2_paper_copy_approved_ids(root)
+    collect_ids = _order_c2_closed_trades_collect_ids(
+        merged_collect,
+        approved_ids=approved,
+        pending_ids=pending_prior,
+    )
     closed_pending: list[str] = []
     if collect_ids:
-        collect_deadline = time.monotonic() + _C2_CLOSED_TRADES_COLLECT_BUDGET_SEC
+        collect_deadline = time.monotonic() + _c2_closed_trades_collect_budget_sec()
         result = _invoke_c2_closed_trades_collect(
             collect_ids,
             key,

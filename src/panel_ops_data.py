@@ -1746,6 +1746,14 @@ def build_panel_copy(
     }
     if refresh_meta:
         copy_block['candidates_refresh'] = refresh_meta
+    try:
+        from c2_demo_ingest import load_run_status
+
+        loop_status = load_run_status(root)
+        if loop_status:
+            copy_block['demo_loop_status'] = loop_status
+    except Exception:
+        pass
     return copy_block
 
 

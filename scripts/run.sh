@@ -123,6 +123,10 @@ case "${1:-idle}" in
    shift
    exec python3 /app/src/c2_signal_feed.py "$@"
    ;;
+ c2-active-feed)
+   shift
+   exec python3 /app/src/c2_signal_feed.py --from-paper-copy-ids "$@"
+   ;;
  signal-paper)
    shift
    exec python3 /app/src/signal_paper_runner.py "$@"

@@ -76,14 +76,51 @@ def snapshot(ids, key, output_dir, opener=request.urlopen, now=None):
         'missing_count':len(report['missing_since_last']), 'report_file':str(path)}
 
 
+def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
+    from pathlib import Path as _Path
+    from panel_ops_data import load_c2_paper_copy_approved_ids
+
+    root = _Path(root)
+    key = os.environ.get('C2_API4_KEY', '').strip()
+    if not key:
+        return {'status': 'BLOCKED', 'reject_code': 'C2_API4_KEY_missing', 'orders_sent': 0}
+    ids = []
+    for raw in load_c2_paper_copy_approved_ids(root, conn_factory):
+        try:
+            val = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if val > 0:
+            ids.append(val)
+    ids = sorted(set(ids))
+    if not ids:
+        return {
+            'status': 'OK',
+            'mode': 'C2_ACTIVE_ORDERS_READ_ONLY',
+            'orders_sent': 0,
+            'note': 'no_paper_copy_ids',
+        }
+    out = output_dir or '/app/reports/providers/signals'
+    return snapshot(ids, key, out)
+
+
 def main():
     p=argparse.ArgumentParser(description='Poll Collective2 active strategy orders (read only; not tradable signals)')
-    p.add_argument('--strategy-id',type=int,action='append',required=True)
+    p.add_argument('--strategy-id',type=int,action='append')
+    p.add_argument('--from-paper-copy-ids',action='store_true',
+                   help='Poll ids from load_c2_paper_copy_approved_ids (adopted + seed)')
+    p.add_argument('--root',default=os.environ.get('DASHBOARD_ROOT','/app/reports'))
     p.add_argument('--output-dir',default='/app/reports/providers/signals')
     args=p.parse_args()
-    if any(i<=0 for i in args.strategy_id):p.error('strategy IDs must be positive')
+    if not args.from_paper_copy_ids and not args.strategy_id:
+        p.error('pass --strategy-id and/or --from-paper-copy-ids')
     try:
-        result=snapshot(sorted(set(args.strategy_id)),os.environ.get('C2_API4_KEY',''),args.output_dir)
+        if args.from_paper_copy_ids:
+            result=snapshot_paper_copy_ids(args.root,args.output_dir)
+        else:
+            if any(i<=0 for i in args.strategy_id):
+                p.error('strategy IDs must be positive')
+            result=snapshot(sorted(set(args.strategy_id)),os.environ.get('C2_API4_KEY',''),args.output_dir)
         print(json.dumps(result,indent=2));return 0
     except (ValueError,OSError,error.HTTPError,error.URLError) as exc:
         print(json.dumps({'status':'BLOCKED','error_type':type(exc).__name__,'orders_sent':0}));return 2

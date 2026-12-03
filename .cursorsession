@@ -16,7 +16,7 @@
   "beesy_version": "4.105.0",
   "decisions_applied_until": 427,
   "strategic_context_captured_at": null,
-  "fase_nome": "PLATAFORMA-RESTRUCT — N75 performance UX; caminho 100% UX+demo",
+  "fase_nome": "PLATAFORMA-RESTRUCT — N71 baseline; N65 após homolog pérola",
   "sprint_pending_merge": null,
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
@@ -284,7 +284,7 @@
       "gates": [
         {
           "name": "cmd_0",
-          "cmd": "/usr/bin/python3 -m pytest tests/test_panel_ops.py -q",
+          "cmd": "PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_panel_html_baseline.py tests/test_panel_ops.py -q",
           "exit_code": 0
         }
       ],
@@ -294,17 +294,17 @@
         ".cursorsession.lock"
       ],
       "missing_backends": [],
-      "last_validated_sha": "81150a2f99f113cdef25f51fefd30270234dffa8",
-      "stamped_at": "2026-12-01T19:55:22Z",
+      "last_validated_sha": "95e79bdf4b78bac17d4f670ec8a0faed1d734e72",
+      "stamped_at": "2026-12-03T14:47:46Z",
       "validation_gate_keys": [
         "cmd_0"
       ],
-      "content_hash": "2484e1f9918956751c6695a7adc000ecf5475830e78f774b54c85b8bbe0fd77a",
-      "patch_id": "84f29921ebd10fa0d974c69049dbc5262a99e32a",
+      "content_hash": "427fa3979002234d36c9f5a46e22b43f0a0c2e5a699a50c6ce47e3bdcc979206",
+      "patch_id": "2c6a7e951c1a6c80c0493854ee8cb7a5a8fb17ab",
       "patch_id_version": 2
     },
     "sprint_delivery": "stamped",
-    "sprint_delivery_sprint": "N75"
+    "sprint_delivery_sprint": "N71"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
@@ -710,9 +710,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N75",
+  "sprint_atual": "N71",
   "sprint_planned": "N65",
   "plan_only": false,
-  "sprint_nome": "Sprint N75 — Performance UX paridade",
+  "sprint_nome": "Sprint N71 — Performance painel (técnica)",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

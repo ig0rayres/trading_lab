@@ -7885,7 +7885,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N71.0 Baseline homolog (bundle size, linhas HTML) | N70 |
+| [x] | P | N71.0 Baseline homolog (bundle size, linhas HTML) | N70 |
 | [ ] | M | N71.1 Hipóteses + patch mínimo aprovado | N71.0 |
 
 ---

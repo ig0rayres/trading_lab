@@ -1396,7 +1396,8 @@ def _live_refresh_tradingview(
     sources_ok: list[str],
 ) -> None:
     issues.append(
-        'tradingview_scan_out:ISS-025 no platform search API; ingested origins only',
+        'tradingview_scan_out:ISS-025.0 ingest metrics refreshed; '
+        'marketplace search API not implemented',
     )
     factory = _ledger_conn_factory(conn_factory)
     try:

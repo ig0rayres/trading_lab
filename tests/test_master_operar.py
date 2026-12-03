@@ -35,6 +35,23 @@ class DemoIngestStatusPersistTests(unittest.TestCase):
             self.assertIn('recorded_at_utc', loaded)
 
 
+class EpicCloseoutBannerTests(unittest.TestCase):
+    def test_sinais_shows_epic_closeout_line(self):
+        from panel_ops_html import render_signals_page
+
+        bundle = {
+            'copy': {'preapproval': {}},
+            'signals': [],
+            'platform_epic': {
+                'status': 'closed',
+                'note_pt': 'Épico PLATAFORMA-RESTRUCT entregue',
+            },
+        }
+        html = render_signals_page(bundle, None)
+        self.assertIn('epic-closeout', html)
+        self.assertIn('PLATAFORMA-RESTRUCT', html)
+
+
 class RawC2IdsCacheTests(unittest.TestCase):
     def test_discover_cache_reuses_list(self):
         from panel_ops_data import _RAW_C2_IDS_CACHE, discover_c2_strategy_ids_from_raw

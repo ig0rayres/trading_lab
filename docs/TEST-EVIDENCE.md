@@ -485,6 +485,20 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | `demo_operation_on=true` + id adotado + `new_or_changed` C2 | pending JSON + runner paper | pendente |
 | `demo_operation_on=false` | ingest bloqueado; aviso pérola | pendente |
 
+## Épico PLATAFORMA-RESTRUCT — closeout (N80)
+
+> Operador 2026-12-03 · deploy **#100–#103** no ar · demo ligada
+
+| Critério | Evidência | Status |
+|----------|-----------|--------|
+| Pérola 2 tabelas + adoção | Prints operador | ok |
+| Toggle demo #101 | Faixa verde | ok |
+| MASTER #102–#103 | Deploy confirmado | ok |
+| 1ª ordem paper em Ordens | — | pendente |
+| ISS-025 TV discovery | backlog | n/a |
+
+Doc: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md`
+
 ## Sprint N68 — Canon Inbox pérola (PLATAFORMA-RESTRUCT)
 
 > Docs-only · `LIVE_TRADING_ENABLED=false` · sem pytest de produto nesta sprint

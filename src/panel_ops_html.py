@@ -1427,6 +1427,13 @@ def render_signals_page(
         f'<p class="muted panel-version">Versão do painel: '
         f'<code>{esc(app_version)}</code></p>'
     )
+    epic = bundle.get('platform_epic') if isinstance(bundle.get('platform_epic'), dict) else {}
+    epic_line = ''
+    if epic.get('status') == 'closed':
+        epic_line = (
+            f'<p class="muted epic-closeout" role="status">'
+            f'{esc(str(epic.get("note_pt") or ""))}</p>'
+        )
     operating_body = _signals_operating_section_html(copy)
     preapproval_body = _signals_preapproval_section_html(
         copy.get('preapproval') or {},
@@ -1451,6 +1458,7 @@ def render_signals_page(
         f'{_workflow_steps_html("sinais")}'
         f'{strips_html}'
         f'{version_line}'
+        f'{epic_line}'
         f'{preapproval_body}'
         f'{more}'
         f'{footer}'

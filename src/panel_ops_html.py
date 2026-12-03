@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 from typing import Any
 
 try:
@@ -643,8 +644,11 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         f'<td>{esc(s.get("destination"))}</td><td>{esc(s.get("reject_reason") or "—")}</td></tr>'
         for s in recent
     ) or '<tr><td colspan="4">Sem sinais recentes</td></tr>'
+    copy = data.get('copy') if isinstance(data.get('copy'), dict) else {}
+    demo_loop = _demo_loop_status_html(copy)
     body = (
         f'{strips_html}'
+        f'{demo_loop}'
         f'{_platform_health_block(data.get("platform_health"))}'
         f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">{cards}</div>'
         f'<h2>Mercados</h2><table><tbody>{market_rows}</tbody></table>'
@@ -1150,6 +1154,9 @@ def _candidates_refresh_meta_html(refresh: dict[str, Any] | None) -> str:
     if refreshed_at:
         chunks.append(f'Última tentativa: <code>{esc(refreshed_at)}</code>')
     chunks.append(f'Fontes OK: <code>{esc(sources_label)}</code>')
+    budget = os.environ.get('C2_CLOSED_TRADES_COLLECT_BUDGET_SEC', '').strip()
+    if budget:
+        chunks.append(f'Orçamento collect C2: <code>{esc(budget)}s</code> (env)')
     if not chunks:
         return ''
     return (
@@ -1422,7 +1429,9 @@ def render_signals_page(
 
     copy = bundle.get('copy') if isinstance(bundle.get('copy'), dict) else {}
     signals = bundle.get('signals') or []
-    app_version = os.environ.get('APP_GIT_SHA', '').strip() or 'unknown'
+    from panel_build_info import resolve_app_git_sha
+
+    app_version = resolve_app_git_sha()
     version_line = (
         f'<p class="muted panel-version">Versão do painel: '
         f'<code>{esc(app_version)}</code></p>'

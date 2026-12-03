@@ -20,6 +20,8 @@ from signal_copy import sign
 _QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
 _REPORT_NAME = 'active-orders-latest.json'
 _STATUS_NAME = 'c2_demo_ingest_latest.json'
+_DEDUPE_NAME = 'c2_demo_ingest_dedupe.json'
+_DEDUPE_MAX = 500
 
 
 def execution_authorized() -> bool:
@@ -140,11 +142,43 @@ def new_orders_for_adopted(
     return out
 
 
+def _dedupe_path(root: Path) -> Path:
+    return root / 'intelligence' / _DEDUPE_NAME
+
+
+def load_dedupe_ids(root: Path) -> set[str]:
+    path = _dedupe_path(root)
+    if not path.is_file():
+        return set()
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return set()
+    raw = payload.get('signal_ids') if isinstance(payload, dict) else []
+    if not isinstance(raw, list):
+        return set()
+    return {str(x) for x in raw if x}
+
+
+def persist_dedupe_ids(root: Path, ids: set[str]) -> None:
+    path = _dedupe_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ordered = sorted(ids)[-_DEDUPE_MAX:]
+    path.write_text(
+        json.dumps({'signal_ids': ordered}, indent=2),
+        encoding='utf-8',
+    )
+
+
+def pending_path_for_signal(signal: dict[str, Any], queue_dir: Path) -> Path:
+    stem = str(signal['signal_id']).replace('/', '_')[:100]
+    return queue_dir / f'{stem}.json'
+
+
 def enqueue_pending(signal: dict[str, Any], queue_dir: Path | None = None) -> Path:
     queue_dir = queue_dir or _QUEUE_DIR
     queue_dir.mkdir(parents=True, exist_ok=True)
-    stem = str(signal['signal_id']).replace('/', '_')[:100]
-    path = queue_dir / f'{stem}.json'
+    path = pending_path_for_signal(signal, queue_dir)
     path.write_text(json.dumps(signal, indent=2), encoding='utf-8')
     return path
 
@@ -196,6 +230,7 @@ def run_once(
     queue_dir: Path | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
+    queue_dir = queue_dir or _QUEUE_DIR
     blocked = demo_ingest_blocked_reason()
     if blocked:
         return {
@@ -228,17 +263,26 @@ def run_once(
     secret = os.environ['SIGNAL_COPY_SECRET']
     enqueued = 0
     skipped: list[dict[str, str]] = []
+    dedupe = load_dedupe_ids(root)
     for sid, row in new_orders_for_adopted(report, approved):
         body, err = map_c2_active_order_to_ticket(row, strategy_id=sid, now=now)
         if err or body is None:
             skipped.append({'strategy_id': sid, 'reason': err or 'MAP_FAILED'})
+            continue
+        signal_id = str(body['signal_id'])
+        pending_path = pending_path_for_signal(body, queue_dir)
+        if signal_id in dedupe or pending_path.is_file():
+            skipped.append({'strategy_id': sid, 'reason': 'ALREADY_QUEUED'})
             continue
         body['provider_signature'] = sign(body, secret)
         if dry_run:
             skipped.append({'strategy_id': sid, 'reason': 'DRY_RUN'})
             continue
         enqueue_pending(body, queue_dir)
+        dedupe.add(signal_id)
         enqueued += 1
+    if enqueued and not dry_run:
+        persist_dedupe_ids(root, dedupe)
     return {
         'status': 'OK',
         'mode': 'C2_DEMO_INGEST',

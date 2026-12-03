@@ -1726,7 +1726,8 @@ def build_panel_copy(
             **preapproval,
             'demo_operation_off_notice': (
                 'Laço demo desligado (demo_operation_on=false). Adotar prepara cópia C2; '
-                'ordens automáticas só após N65 com o laço ligado.'
+                'com demo ligado, v4-ops enfileira mudanças C2 em adopted ids → fila paper '
+                '(sem fill garantido).'
             ),
         }
     refresh_meta = load_candidates_refresh(root)

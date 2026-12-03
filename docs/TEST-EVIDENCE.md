@@ -470,6 +470,21 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | `demo_operation_on=false` → aviso visível; **sem** ordem automática | *(pendente)* | pendente |
 | Ordens automáticas demo | **Fora N64** — sprint **N65** | n/a |
 
+## Sprint N65 — Laço demo C2 adotado → paper (SINAIS-3F frente 3)
+
+> `LIVE_TRADING_ENABLED=false` · `c2-demo-ingest` + `tv-worker` no v4-ops · ingest só `resolve_c2_paper_copy_approved_ids`
+
+| Closeout | Prova |
+|----------|-------|
+| Pytest ingest | `PYTHONPATH=src python3 -m pytest tests/test_c2_demo_ingest.py -q` → **4 passed** (2026-12-03, frente) |
+| Wiring | `scripts/run.sh c2-demo-ingest`; `v4_ops_main.sh` chama `--submit` antes de `tv-worker --once` |
+| Gates | `DEMO_OPERATION_OFF`, `KILL_SWITCH`, `SIGNAL_COPY_SECRET_MISSING`, `LIVE_TRADING_DISABLED_REQUIRED` |
+
+| Critério homologação EasyPanel | Evidência (operador) | Status |
+|--------------------------------|----------------------|--------|
+| `demo_operation_on=true` + id adotado + `new_or_changed` C2 | pending JSON + runner paper | pendente |
+| `demo_operation_on=false` | ingest bloqueado; aviso pérola | pendente |
+
 ## Sprint N68 — Canon Inbox pérola (PLATAFORMA-RESTRUCT)
 
 > Docs-only · `LIVE_TRADING_ENABLED=false` · sem pytest de produto nesta sprint

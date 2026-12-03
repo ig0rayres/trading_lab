@@ -35,6 +35,8 @@ _health_supervisor() {
 _tv_worker_supervisor() {
   interval="${TV_WORKER_INTERVAL_SEC:-30}"
   while true; do
+    echo "v4-ops: c2-demo-ingest --submit (interval ${interval}s)" >&2
+    /app/scripts/run.sh c2-demo-ingest --submit || true
     echo "v4-ops: tv-worker --once (interval ${interval}s)" >&2
     /app/scripts/run.sh tv-worker --once || true
     sleep "${interval}"

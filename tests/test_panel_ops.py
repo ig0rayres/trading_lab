@@ -4316,12 +4316,75 @@ class N67SinaisHeroTests(unittest.TestCase):
                 req = _get(base + '/sinais', session='panel-secret')
                 with urlopen(req, timeout=3) as resp:
                     body = resp.read().decode('utf-8')
-                self.assertIn('Inbox pérola', body)
-                self.assertIn('6 meses', body)
+                self.assertIn('Feed pérola', body)
+                self.assertIn('1. Candidatos', body)
+                self.assertIn('2. Sinais adotados', body)
             finally:
                 server.shutdown()
                 server.server_close()
                 thread.join(3)
+
+
+class N76InboxTwoTablesTests(unittest.TestCase):
+    """N76 — candidatos e adotados em tabelas separadas."""
+
+    def _server(self, root, *, connect_factory=None, session='panel-secret'):
+        handler = make_handler(
+            root,
+            operator_session=session,
+            connect_factory=connect_factory,
+        )
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        base = 'http://127.0.0.1:' + str(server.server_port)
+        return server, thread, base
+
+    @staticmethod
+    def _shutdown(server, thread):
+        server.shutdown()
+        thread.join(timeout=2)
+
+    def test_preapproval_splits_candidate_and_adopted_queues(self):
+        store: dict = {'signal_provider_approvals': {}}
+        conn_factory = _approvals_memory_connect(store)
+        upsert_signal_provider_approval(conn_factory, 'prodigy', '114146885', 'approve')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(
+                root,
+                _n62_pearl_rank_row('114146885', win_rate_pct=93.0),
+                _n62_pearl_rank_row('999', win_rate_pct=50.0),
+            )
+            pre = build_preapproval_queue(root, conn_factory=conn_factory, signals=[])
+            adopted = pre.get('adopted_queue') or []
+            candidates = pre.get('candidate_queue') or []
+            self.assertEqual(len(adopted), 1)
+            self.assertEqual(adopted[0].get('provider_id'), '114146885')
+            self.assertTrue(any(r.get('provider_id') == '999' for r in candidates))
+            self.assertFalse(any(r.get('provider_id') == '114146885' for r in candidates))
+
+    def test_sinais_html_two_inbox_tables(self):
+        store: dict = {'signal_provider_approvals': {}}
+        conn_factory = _approvals_memory_connect(store)
+        upsert_signal_provider_approval(conn_factory, 'prodigy', '114146885', 'approve')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _write_prodigy_pearl_fixture(
+                root,
+                _n62_pearl_rank_row('114146885'),
+                _n62_pearl_rank_row('888'),
+            )
+            server, thread, base = self._server(root, connect_factory=conn_factory)
+            try:
+                req = _get(base + '/sinais', session='panel-secret')
+                with urlopen(req, timeout=3) as resp:
+                    body = resp.read().decode('utf-8')
+                self.assertIn('1. Candidatos', body)
+                self.assertIn('2. Sinais adotados', body)
+                self.assertIn('Adotado · demo', body)
+            finally:
+                self._shutdown(server, thread)
 
 
 class N69PearlInboxCapTests(unittest.TestCase):

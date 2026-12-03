@@ -10,6 +10,7 @@
 | Backtest research | N74 | ✅ main (#95) |
 | Performance UX | N75 | ✅ main (#96) |
 | Demo copy automática | N65 | aguarda homolog pérola (N69.5) |
-| Performance técnica painel | N71 | 🔄 em entrega (#97) |
+| Performance técnica painel | N71 | ✅ main (#97) |
+| Inbox 2 tabelas (candidatos / adotados) | N76 | 🔄 em entrega |
 
 **Operador:** homolog pérola (N69.5) destrava N65. Deploy só EasyPanel após merge.

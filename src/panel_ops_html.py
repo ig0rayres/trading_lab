@@ -1158,6 +1158,26 @@ def _candidates_refresh_meta_html(refresh: dict[str, Any] | None) -> str:
     )
 
 
+def _demo_loop_status_html(copy: dict[str, Any]) -> str:
+    raw = copy.get('demo_loop_status') if isinstance(copy, dict) else None
+    if not isinstance(raw, dict):
+        return ''
+    recorded = str(raw.get('recorded_at_utc') or '—')
+    status = str(raw.get('status') or '—')
+    enqueued = raw.get('enqueued')
+    reject = str(raw.get('reject_code') or raw.get('note') or '').strip()
+    detail = f'enfileirados: {enqueued}' if enqueued is not None else ''
+    if reject:
+        detail = f'{detail} · {reject}'.strip(' ·')
+    return (
+        f'<p class="muted demo-loop-status" role="status">'
+        f'Último ciclo laço demo C2 (N65): <strong>{esc(status)}</strong> · '
+        f'{esc(recorded)}'
+        f'{(" · " + esc(detail)) if detail else ""}'
+        f'. Live desligado; ingest ≠ fill.</p>'
+    )
+
+
 def _candidates_refresh_warning_html(copy: dict[str, Any]) -> str:
     block = copy if isinstance(copy, dict) else {}
     refresh = block.get('candidates_refresh')
@@ -1318,6 +1338,7 @@ def _signals_preapproval_section_html(
             f'não só arquivo bruto. Se Collective2 falhar no refresh, a lista pode ficar curta.</p>'
         )
     partial_banner = _candidates_refresh_warning_html(copy or {})
+    demo_loop_banner = _demo_loop_status_html(copy or {})
     demo_off = str(block.get('demo_operation_off_notice') or '').strip()
     demo_off_html = ''
     if demo_off:
@@ -1354,6 +1375,7 @@ def _signals_preapproval_section_html(
         f'<p class="pearl-criteria" role="note">{esc(_N63_PEARL_CRITERIA)}</p>'
         f'{pearl_cap_banner}'
         f'{partial_banner}'
+        f'{demo_loop_banner}'
         f'{demo_off_html}'
         f'{refresh_controls}'
         f'<h3 class="inbox-section-title">{esc(_INBOX_CANDIDATES_HEADING)}</h3>'

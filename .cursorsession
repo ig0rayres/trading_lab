@@ -16,7 +16,7 @@
   "beesy_version": "4.105.0",
   "decisions_applied_until": 427,
   "strategic_context_captured_at": null,
-  "fase_nome": "PLATAFORMA-RESTRUCT — N75 performance UX; caminho 100% UX+demo",
+  "fase_nome": "PLATAFORMA-RESTRUCT — N71 baseline; N65 após homolog pérola",
   "sprint_pending_merge": null,
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
@@ -710,9 +710,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N75",
+  "sprint_atual": "N71",
   "sprint_planned": "N65",
   "plan_only": false,
-  "sprint_nome": "Sprint N75 — Performance UX paridade",
+  "sprint_nome": "Sprint N71 — Performance painel (técnica)",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

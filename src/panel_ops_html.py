@@ -1263,6 +1263,28 @@ def _candidates_refresh_meta_html(refresh: dict[str, Any] | None) -> str:
     )
 
 
+def _c2_active_feed_status_html(copy: dict[str, Any]) -> str:
+    snap = copy.get('c2_active_orders_snapshot') if isinstance(copy, dict) else None
+    if not isinstance(snap, dict):
+        return ''
+    as_of = str(snap.get('as_of') or '—')
+    active = snap.get('active_count')
+    new_ch = snap.get('new_or_changed_count')
+    note = str(snap.get('note') or '').strip()
+    ids = snap.get('strategy_ids')
+    id_bit = ''
+    if isinstance(ids, list) and ids:
+        id_bit = f' · ids: {", ".join(str(x) for x in ids[:5])}'
+    note_bit = f' · {note}' if note else ''
+    return (
+        f'<p class="muted c2-active-feed-status" role="status">'
+        f'Instantâneo ordens ativas C2 (c2-active-feed): '
+        f'<strong>{esc(as_of)}</strong> · ativas <strong>{esc(active)}</strong> · '
+        f'novas desde último poll <strong>{esc(new_ch)}</strong>'
+        f'{esc(id_bit)}{esc(note_bit)}. Somente leitura; ≠ fill.</p>'
+    )
+
+
 def _demo_loop_status_html(copy: dict[str, Any]) -> str:
     raw = copy.get('demo_loop_status') if isinstance(copy, dict) else None
     if not isinstance(raw, dict):
@@ -1447,6 +1469,7 @@ def _signals_preapproval_section_html(
         )
     partial_banner = _candidates_refresh_warning_html(copy or {})
     demo_loop_banner = _demo_loop_status_html(copy or {})
+    c2_active_banner = _c2_active_feed_status_html(copy or {})
     demo_off = str(block.get('demo_operation_off_notice') or '').strip()
     demo_off_html = ''
     if demo_off:
@@ -1483,6 +1506,7 @@ def _signals_preapproval_section_html(
         f'<p class="pearl-criteria" role="note">{esc(_N63_PEARL_CRITERIA)}</p>'
         f'{pearl_cap_banner}'
         f'{partial_banner}'
+        f'{c2_active_banner}'
         f'{demo_loop_banner}'
         f'{demo_off_html}'
         f'{refresh_controls}'

@@ -125,7 +125,10 @@ case "${1:-idle}" in
    ;;
  c2-active-feed)
    shift
-   exec python3 /app/src/c2_signal_feed.py --from-paper-copy-ids "$@"
+   _root="${DASHBOARD_ROOT:-/app/reports}"
+   exec python3 /app/src/c2_signal_feed.py --from-paper-copy-ids \
+     --root "$_root" \
+     --output-dir "$_root/providers/signals" "$@"
    ;;
  signal-paper)
    shift

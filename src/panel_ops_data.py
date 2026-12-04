@@ -1874,11 +1874,20 @@ def build_panel_copy(
     if refresh_meta:
         copy_block['candidates_refresh'] = refresh_meta
     try:
-        from c2_demo_ingest import load_run_status
+        from c2_demo_ingest import load_active_order_report, load_run_status
 
         loop_status = load_run_status(root)
         if loop_status:
             copy_block['demo_loop_status'] = loop_status
+        active_report = load_active_order_report(root)
+        if active_report:
+            copy_block['c2_active_orders_snapshot'] = {
+                'as_of': active_report.get('as_of'),
+                'active_count': len(active_report.get('records') or []),
+                'new_or_changed_count': len(active_report.get('new_or_changed') or []),
+                'strategy_ids': active_report.get('strategy_ids'),
+                'note': active_report.get('note'),
+            }
     except Exception:
         pass
     return copy_block

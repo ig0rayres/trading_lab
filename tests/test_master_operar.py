@@ -76,21 +76,44 @@ class PaperObservabilityTests(unittest.TestCase):
         counts = signal_destination_counts(signals)
         self.assertEqual(counts['blocked'], 1)
         bundle = {
-            'open_orders': [],
+            'open_orders': [
+                {
+                    'client_order_id': 'c1',
+                    'symbol': 'AAPL',
+                    'side': 'buy',
+                    'status': 'queued_intent',
+                    'strategy_key': 'signal_copy',
+                },
+            ],
             'order_history': [],
             'paper_observability': {
                 'demo_operation_on': True,
                 'kill_switch_on': False,
                 'tv_queue': {'pending_count': 2},
                 'signal_destinations': counts,
-                'open_orders_count': 0,
+                'open_orders_count': 1,
+                'open_order_status_counts': {'queued_intent': 1},
+                'ledger': {
+                    'ledger_connected': True,
+                    'paper_queued_intent': 2,
+                    'paper_fills': 0,
+                },
             },
         }
         orders_html = render_orders_page(bundle)
         self.assertIn('paper-observability', orders_html)
         self.assertIn('fila TV pendente', orders_html)
+        self.assertIn('queued_intent (Gate B)', orders_html)
+        self.assertIn('queued_intent ≠ fill', orders_html)
         central_html = render_central_page(bundle, {})
         self.assertIn('Caminho paper', central_html)
+        self.assertIn('ledger queued_intent', central_html)
+
+    def test_order_status_counts(self):
+        from panel_ops_data import order_status_counts
+
+        rows = [{'status': 'queued_intent'}, {'status': 'new'}]
+        self.assertEqual(order_status_counts(rows)['queued_intent'], 1)
 
 
 class RawC2IdsCacheTests(unittest.TestCase):

@@ -680,16 +680,34 @@ def _paper_observability_html(obs: dict[str, Any] | None) -> str:
     queued = int(dest.get('queue') or 0)
     orders = int(dest.get('order') or 0)
     open_n = int(obs.get('open_orders_count') or 0)
+    status_counts = obs.get('open_order_status_counts')
+    if not isinstance(status_counts, dict):
+        status_counts = {}
+    panel_qi = int(status_counts.get('queued_intent') or 0)
+    ledger = obs.get('ledger') if isinstance(obs.get('ledger'), dict) else {}
+    ledger_on = ledger.get('ledger_connected') is True
+    ledger_qi = int(ledger.get('paper_queued_intent') or 0) if ledger_on else None
+    ledger_fills = int(ledger.get('paper_fills') or 0) if ledger_on else None
     loop = obs.get('demo_loop_status') if isinstance(obs.get('demo_loop_status'), dict) else {}
     enq = loop.get('enqueued')
     loop_bit = f' · último ingest enfileirados={enq}' if enq is not None else ''
+    ledger_bit = ''
+    if ledger_on and ledger_qi is not None and ledger_fills is not None:
+        ledger_bit = (
+            f' · ledger queued_intent <strong>{ledger_qi}</strong>'
+            f' · fills <strong>{ledger_fills}</strong>'
+        )
+    elif not ledger_on:
+        ledger_bit = ' · ledger indisponível'
     return (
         '<p class="muted paper-observability" role="status">'
         f'<strong>Caminho paper (leitura):</strong> demo <strong>{esc(demo)}</strong> · '
         f'freio <strong>{esc(kill)}</strong> · fila TV pendente <strong>{pending}</strong> · '
-        f'abertas no paper <strong>{open_n}</strong> · '
-        f'sinais no painel: bloqueado {blocked} · fila {queued} · ordem {orders}'
-        f'{esc(loop_bit)}. Ingest ≠ fill; live desligado.</p>'
+        f'abertas no painel <strong>{open_n}</strong>'
+        f' (queued_intent {panel_qi})'
+        f'{ledger_bit}'
+        f' · sinais: bloqueado {blocked} · fila {queued} · ordem {orders}'
+        f'{esc(loop_bit)}. <strong>queued_intent ≠ fill</strong>; live desligado.</p>'
     )
 
 
@@ -719,9 +737,31 @@ def _orders_activity_banner(bundle: dict[str, Any]) -> str:
     )
 
 
+def _queued_intent_notice_html(open_orders: list[dict[str, Any]]) -> str:
+    queued_rows = [
+        o for o in open_orders
+        if isinstance(o, dict) and str(o.get('status') or o.get('paper_status') or '') == 'queued_intent'
+    ]
+    if not queued_rows:
+        return ''
+    preview = '; '.join(
+        f'{o.get("symbol") or "—"} ({o.get("strategy_key") or "—"})'
+        for o in queued_rows[:5]
+    )
+    extra = f' (+{len(queued_rows) - 5})' if len(queued_rows) > 5 else ''
+    return (
+        '<p class="warn" role="status">'
+        '<strong>queued_intent (Gate B):</strong> intenção na fila paper — '
+        'não é fill nem confirmação na corretora. '
+        f'{esc(preview)}{esc(extra)}</p>'
+    )
+
+
 def render_orders_page(bundle: dict[str, Any]) -> str:
     activity = _orders_activity_banner(bundle)
     paper_obs = _paper_observability_html(bundle.get('paper_observability'))
+    open_orders = bundle.get('open_orders') or []
+    qi_notice = _queued_intent_notice_html(open_orders)
     rows = ''.join(
         f'<tr><td class="mono">{esc(o.get("client_order_id") or "—")}</td>'
         f'<td>{esc(o.get("symbol"))}</td><td>{esc(o.get("side"))}</td>'
@@ -732,6 +772,7 @@ def render_orders_page(bundle: dict[str, Any]) -> str:
     ) or '<tr><td colspan="7">Nenhuma ordem aberta no paper.</td></tr>'
     body = (
         f'{paper_obs}'
+        f'{qi_notice}'
         f'{activity}'
         '<table><thead><tr><th>ID cliente</th><th>Ativo</th><th>Lado</th><th>Status</th>'
         '<th>Corretora</th><th>Qtd rest.</th><th>Estratégia</th></tr></thead>'

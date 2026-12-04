@@ -76,16 +76,65 @@ def snapshot(ids, key, output_dir, opener=request.urlopen, now=None):
         'missing_count':len(report['missing_since_last']), 'report_file':str(path)}
 
 
-def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
-    from pathlib import Path as _Path
-    from panel_ops_data import load_c2_paper_copy_approved_ids
+def _signals_output_dir(root, output_dir=None):
+    root = Path(root)
+    if output_dir:
+        return Path(output_dir)
+    return root / 'providers' / 'signals'
 
-    root = _Path(root)
+
+def _write_active_orders_report(base: Path, report: dict) -> Path:
+    base.mkdir(parents=True, exist_ok=True)
+    path = base / 'active-orders-latest.json'
+    import tempfile
+    with tempfile.NamedTemporaryFile(mode='w', dir=base, delete=False, prefix='.c2-', suffix='.json') as f:
+        json.dump(report, f, indent=2)
+        temp = f.name
+    os.replace(temp, path)
+    return path
+
+
+def _empty_active_orders_report(
+    *,
+    strategy_ids: list[int],
+    note: str,
+    now: datetime | None = None,
+) -> dict:
+    now = now or datetime.now(timezone.utc)
+    return {
+        'mode': 'C2_ACTIVE_ORDERS_READ_ONLY',
+        'as_of': now.isoformat(),
+        'strategy_ids': strategy_ids,
+        'records': [],
+        'first_snapshot': True,
+        'new_or_changed': [],
+        'missing_since_last': [],
+        'orders_sent': 0,
+        'execution_authorized': False,
+        'note': note,
+        'warning': (
+            'Active orders are NOT executable trade signals. '
+            'Requires subscription access, price verification, explicit stop, and risk controls.'
+        ),
+    }
+
+
+def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
+    from c2_demo_ingest import default_ledger_conn_factory
+    from panel_ops_data import resolve_c2_paper_copy_approved_ids
+
+    root = Path(root)
+    base = _signals_output_dir(root, output_dir)
+    if conn_factory is None:
+        conn_factory = default_ledger_conn_factory()
     key = os.environ.get('C2_API4_KEY', '').strip()
     if not key:
+        stub = _empty_active_orders_report(strategy_ids=[], note='C2_API4_KEY_missing')
+        stub['status'] = 'BLOCKED'
+        _write_active_orders_report(base, stub)
         return {'status': 'BLOCKED', 'reject_code': 'C2_API4_KEY_missing', 'orders_sent': 0}
     ids = []
-    for raw in load_c2_paper_copy_approved_ids(root, conn_factory):
+    for raw in resolve_c2_paper_copy_approved_ids(root, conn_factory):
         try:
             val = int(raw)
         except (TypeError, ValueError):
@@ -94,14 +143,18 @@ def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
             ids.append(val)
     ids = sorted(set(ids))
     if not ids:
+        _write_active_orders_report(
+            base,
+            _empty_active_orders_report(strategy_ids=[], note='no_pearl_adopted_c2_ids'),
+        )
         return {
             'status': 'OK',
             'mode': 'C2_ACTIVE_ORDERS_READ_ONLY',
             'orders_sent': 0,
-            'note': 'no_paper_copy_ids',
+            'note': 'no_pearl_adopted_c2_ids',
+            'report_file': str(base / 'active-orders-latest.json'),
         }
-    out = output_dir or '/app/reports/providers/signals'
-    return snapshot(ids, key, out)
+    return snapshot(ids, key, str(base))
 
 
 def main():
@@ -110,17 +163,23 @@ def main():
     p.add_argument('--from-paper-copy-ids',action='store_true',
                    help='Poll ids from load_c2_paper_copy_approved_ids (adopted + seed)')
     p.add_argument('--root',default=os.environ.get('DASHBOARD_ROOT','/app/reports'))
-    p.add_argument('--output-dir',default='/app/reports/providers/signals')
+    p.add_argument(
+        '--output-dir',
+        default='',
+        help='Defaults to {root}/providers/signals',
+    )
     args=p.parse_args()
     if not args.from_paper_copy_ids and not args.strategy_id:
         p.error('pass --strategy-id and/or --from-paper-copy-ids')
+    out_dir = args.output_dir.strip() or None
     try:
         if args.from_paper_copy_ids:
-            result=snapshot_paper_copy_ids(args.root,args.output_dir)
+            result=snapshot_paper_copy_ids(args.root, out_dir)
         else:
             if any(i<=0 for i in args.strategy_id):
                 p.error('strategy IDs must be positive')
-            result=snapshot(sorted(set(args.strategy_id)),os.environ.get('C2_API4_KEY',''),args.output_dir)
+            base = _signals_output_dir(args.root, out_dir)
+            result=snapshot(sorted(set(args.strategy_id)), os.environ.get('C2_API4_KEY', ''), str(base))
         print(json.dumps(result,indent=2));return 0
     except (ValueError,OSError,error.HTTPError,error.URLError) as exc:
         print(json.dumps({'status':'BLOCKED','error_type':type(exc).__name__,'orders_sent':0}));return 2

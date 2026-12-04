@@ -107,9 +107,10 @@ def map_c2_active_order_to_ticket(
 
 
 def _report_paths(root: Path) -> list[Path]:
+    root = Path(root)
     return [
-        root / 'reports' / 'providers' / 'signals' / _REPORT_NAME,
         root / 'providers' / 'signals' / _REPORT_NAME,
+        root / 'reports' / 'providers' / 'signals' / _REPORT_NAME,
     ]
 
 
@@ -293,6 +294,11 @@ def run_once(
         enqueued += 1
     if enqueued and not dry_run:
         persist_dedupe_ids(root, dedupe)
+    active_n = len(report.get('records') or []) if isinstance(report.get('records'), list) else 0
+    new_n = len(report.get('new_or_changed') or []) if isinstance(report.get('new_or_changed'), list) else 0
+    note = None
+    if enqueued == 0:
+        note = 'no_new_or_changed_c2_orders' if new_n == 0 else 'c2_map_or_queue_skipped'
     return {
         'status': 'OK',
         'mode': 'C2_DEMO_INGEST',
@@ -301,6 +307,10 @@ def run_once(
         'enqueued': enqueued,
         'skipped': skipped,
         'approved_ids': sorted(approved, key=lambda x: int(x) if x.isdigit() else x),
+        'active_orders_count': active_n,
+        'new_or_changed_count': new_n,
+        'report_as_of': report.get('as_of'),
+        'note': note,
     }
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 import c2_demo_ingest as c2ingest
-from panel_ops_data import upsert_signal_provider_approval
+from panel_ops_data import resolve_c2_paper_copy_approved_ids, upsert_signal_provider_approval
 
 SECRET = 'x' * 32
 
@@ -107,6 +107,34 @@ class C2DemoIngestTests(unittest.TestCase):
         assert body is not None
         self.assertEqual(body['symbol'], 'AAPL')
         self.assertEqual(body['strategy_key'], 'signal_copy')
+
+    def test_resolve_ids_include_pearl_adoption(self):
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        with tempfile.TemporaryDirectory() as d:
+            ids = resolve_c2_paper_copy_approved_ids(Path(d), cf)
+        self.assertIn('114146885', ids)
+
+    def test_run_without_conn_factory_misses_ledger_adoption(self):
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with unittest.mock.patch(
+                'c2_demo_ingest.fetch_control_flags',
+                return_value={'demo_operation_on': True, 'kill_switch_on': False},
+            ):
+                with unittest.mock.patch.dict(
+                    os.environ,
+                    {'LIVE_TRADING_ENABLED': 'false', 'SIGNAL_COPY_SECRET': SECRET},
+                    clear=False,
+                ):
+                    out_none = c2ingest.run_once(root, conn_factory=None)
+                    out_db = c2ingest.run_once(root, conn_factory=cf)
+            self.assertEqual(out_none.get('note'), 'no_pearl_adopted_c2_ids')
+            self.assertIn('114146885', out_db.get('approved_ids') or [])
 
     def test_run_blocks_when_demo_off(self):
         store = _approvals_store()

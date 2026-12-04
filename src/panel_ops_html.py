@@ -1271,7 +1271,10 @@ def _demo_loop_status_html(copy: dict[str, Any]) -> str:
     status = str(raw.get('status') or '—')
     enqueued = raw.get('enqueued')
     reject = str(raw.get('reject_code') or raw.get('note') or '').strip()
+    approved = raw.get('approved_ids')
     detail = f'enfileirados: {enqueued}' if enqueued is not None else ''
+    if isinstance(approved, list) and approved:
+        detail = f'{detail} · ids adotados: {", ".join(str(x) for x in approved[:5])}'.strip(' ·')
     if reject:
         detail = f'{detail} · {reject}'.strip(' ·')
     return (

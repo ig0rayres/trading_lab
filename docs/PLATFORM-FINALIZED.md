@@ -1,6 +1,6 @@
 # Trading Lab — plataforma demo finalizada (operador)
 
-> `LIVE_TRADING_ENABLED=false` · 2026-12-03 · pacotes #100–#102 + closeout N79
+> `LIVE_TRADING_ENABLED=false` · **FINALIZADA demo/paper 2026-12-04** · deploy **#100–#108** (`051895a` homolog)
 
 ## Definição de “finalizada” neste corte
 

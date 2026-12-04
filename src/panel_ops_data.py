@@ -1016,7 +1016,8 @@ PLATFORM_EPIC_CLOSEOUT: dict[str, str] = {
     'closed_at': '2026-12-03',
     'note_pt': (
         'Épico PLATAFORMA-RESTRUCT entregue (#100–#103). '
-        'Próximo: evidência em Ordens; ISS-025; live em sprint à parte.'
+        'Plataforma demo finalizada (#100–#108). '
+        'Pérola (Feed) = sessão principal. ISS-025 marketplace e live em sprint à parte.'
     ),
 }
 _PREAPPROVAL_PLATFORMS = frozenset({'collective2', 'prodigy', 'tradingview'})

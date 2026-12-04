@@ -27,7 +27,7 @@ _PANEL_NAV_GROUPS: tuple[tuple[str, tuple[tuple[str, str, str, str | None], ...]
     (
         'Pipeline',
         (
-            ('sinais', '/sinais', 'Feed', 'Dados & pérola'),
+            ('sinais', '/sinais', 'Feed', 'Pérola · inbox principal'),
             ('estrategias', '/estrategias', 'Estratégias', 'Strategy'),
             ('backtest', '/backtest', 'Backtest', 'Research run'),
         ),
@@ -95,10 +95,10 @@ _N50_POOL_SECTION = 'Candidatos Prodígio (pesquisa)'
 _N49_INVENTORY_EMPTY = 'Nenhum sinal neste inventário.'
 _N49_POOL_EMPTY = 'Nenhum candidato de pesquisa no pool.'
 _N49_POOL_SUBTITLE = 'Pesquisa — não autoriza ordem / não promove.'
-_N51_PREAPPROVAL_SECTION = 'Feed pérola'
+_N51_PREAPPROVAL_SECTION = 'Pérola — centro da plataforma'
 _N51_PREAPPROVAL_SUBTITLE = (
-    'Duas listas: candidatos (todas as plataformas) e sinais já adotados. '
-    'Métricas = pesquisa. Adotar prepara cópia demo; não é fill.'
+    'Inbox principal: candidatos (todas as plataformas) e sinais adotados para demo. '
+    'Métricas = pesquisa. Adotar prepara cópia; não é fill. Live desligado.'
 )
 _INBOX_CANDIDATES_HEADING = '1. Candidatos'
 _INBOX_ADOPTED_HEADING = '2. Sinais adotados'

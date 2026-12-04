@@ -4342,7 +4342,7 @@ class N67SinaisHeroTests(unittest.TestCase):
                 req = _get(base + '/sinais', session='panel-secret')
                 with urlopen(req, timeout=3) as resp:
                     body = resp.read().decode('utf-8')
-                self.assertIn('Feed pérola', body)
+                self.assertIn('Pérola — centro da plataforma', body)
                 self.assertIn('1. Candidatos', body)
                 self.assertIn('2. Sinais adotados', body)
             finally:

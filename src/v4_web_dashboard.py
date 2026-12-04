@@ -799,7 +799,7 @@ def handle_login_post(handler, operator_session: str | None):
         send_html_page(handler, _panel_html.render_login_page(error='empty'), status=HTTPStatus.BAD_REQUEST)
         return
     handler.send_response(HTTPStatus.SEE_OTHER)
-    handler.send_header('Location', '/')
+    handler.send_header('Location', '/sinais')
     set_operator_session_cookie(handler, operator_session)
     handler.send_header('Cache-Control', 'no-store')
     write_public_security_headers(handler)

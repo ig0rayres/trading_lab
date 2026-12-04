@@ -37,19 +37,19 @@ class DemoIngestStatusPersistTests(unittest.TestCase):
 
 class EpicCloseoutBannerTests(unittest.TestCase):
     def test_sinais_shows_epic_closeout_line(self):
+        from panel_ops_data import PLATFORM_EPIC_CLOSEOUT
         from panel_ops_html import render_signals_page
 
         bundle = {
             'copy': {'preapproval': {}},
             'signals': [],
-            'platform_epic': {
-                'status': 'closed',
-                'note_pt': 'Épico PLATAFORMA-RESTRUCT entregue',
-            },
+            'platform_epic': dict(PLATFORM_EPIC_CLOSEOUT),
         }
         html = render_signals_page(bundle, None)
         self.assertIn('epic-closeout', html)
         self.assertIn('PLATAFORMA-RESTRUCT', html)
+        self.assertIn('finalizada', html.lower())
+        self.assertIn('Pérola — centro da plataforma', html)
 
 
 class PaperObservabilityTests(unittest.TestCase):

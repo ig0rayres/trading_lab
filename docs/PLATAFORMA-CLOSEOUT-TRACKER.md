@@ -19,8 +19,9 @@
 | PACOTÃO pós-épico operar | N81 | ✅ main (#105) |
 | ISS-025.0 + Ordens banner | N82 | ✅ main (#106) |
 | Caminho paper obs | N83 | ✅ main (#107) |
-| queued_intent ledger + Ordens | N84 | em PR |
+| queued_intent ledger + Ordens | N84 | ✅ main (#108) |
+| **Selo plataforma demo FINALIZADA** | N85 | em PR |
 
 **Documento:** `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` · operador: `docs/PLATFORM-FINALIZED.md`
 
-**Backlog pós-épico:** ISS-025 · evidência 1ª ordem paper · live (sprint à parte)
+**Backlog pós-selo (outro épico):** ISS-025 marketplace · live (sprint à parte)

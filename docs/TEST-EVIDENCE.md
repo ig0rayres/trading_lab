@@ -494,11 +494,24 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_platfor
 | Pérola 2 tabelas + adoção | Prints operador | ok |
 | Toggle demo #101 | Faixa verde | ok |
 | MASTER #102–#103 | Deploy confirmado | ok |
-| 1ª ordem paper em Ordens | — | pendente |
+| 1ª evidência paper (ledger) | Central 2026-12-04: `queued_intent 1` · `fills 1` | ok |
 | Homolog épico (print 2026-12-03) | demo on + laço OK | ok |
+| PACOTÕES #106–#108 (`051895a`) | Sinais + Central operador | ok |
 | ISS-025 TV discovery | backlog | n/a |
 
-Doc: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md`
+## Plataforma demo FINALIZADA (N85 selo)
+
+> Operador **2026-12-04** · `APP_GIT_SHA=051895a` (#108 no ar) · `LIVE_TRADING_ENABLED=false`
+
+| Critério `PLATFORM-FINALIZED.md` | Status |
+|----------------------------------|--------|
+| 1–5 demo + pérola + refresh | ok (prints) |
+| 6 paper (`queued_intent` / ledger) | ok Central |
+| Pérola = sessão principal | N85: login → `/sinais` |
+
+Doc: `docs/PACOTAO-N85-PLATFORM-FINALIZED.md` · tracker: `docs/PLATAFORMA-CLOSEOUT-TRACKER.md`
+
+Doc épico: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md`
 
 ## Sprint N68 — Canon Inbox pérola (PLATAFORMA-RESTRUCT)
 

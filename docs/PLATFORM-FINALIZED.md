@@ -1,6 +1,6 @@
 # Trading Lab — plataforma demo finalizada (operador)
 
-> `LIVE_TRADING_ENABLED=false` · **FINALIZADA demo/paper 2026-12-04** · deploy **#100–#108** (`051895a` homolog)
+> `LIVE_TRADING_ENABLED=false` · Painel selado **N85** (#109) · **Demo E2E laço C2** = **N86** (pérola→ingest)
 
 ## Definição de “finalizada” neste corte
 

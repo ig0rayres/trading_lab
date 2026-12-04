@@ -208,6 +208,14 @@ def load_run_status(root: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
+def default_ledger_conn_factory():
+    if not os.environ.get('LEDGER_DATABASE_URL', '').strip():
+        return None
+    from ledger_store import connect
+
+    return connect
+
+
 def demo_ingest_blocked_reason() -> str | None:
     if os.environ.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
         return 'LIVE_TRADING_DISABLED_REQUIRED'
@@ -248,7 +256,8 @@ def run_once(
             'orders_sent': 0,
             'execution_authorized': execution_authorized(),
             'enqueued': 0,
-            'note': 'no_adopted_c2_ids',
+            'approved_ids': [],
+            'note': 'no_pearl_adopted_c2_ids',
         }
     report = load_active_order_report(root)
     if not report:
@@ -258,6 +267,7 @@ def run_once(
             'orders_sent': 0,
             'execution_authorized': execution_authorized(),
             'enqueued': 0,
+            'approved_ids': sorted(approved, key=lambda x: int(x) if str(x).isdigit() else x),
             'note': 'no_active_orders_report',
         }
     secret = os.environ['SIGNAL_COPY_SECRET']
@@ -306,7 +316,11 @@ def main() -> int:
     )
     args = parser.parse_args()
     root = Path(args.root)
-    result = run_once(root, dry_run=not args.submit)
+    result = run_once(
+        root,
+        dry_run=not args.submit,
+        conn_factory=default_ledger_conn_factory(),
+    )
     try:
         persist_run_status(root, result)
     except OSError:

@@ -1169,6 +1169,13 @@ def resolve_c2_paper_copy_approved_ids(
     for (plat, pid), row in ledger.items():
         if plat == 'collective2' and row.get('status') == 'approved':
             approved.add(pid)
+    pearl_ids: set[str] = set()
+    for (plat, pid), _row in ledger.items():
+        if pid in pearl_ids:
+            continue
+        pearl_ids.add(pid)
+        if pearl_demo_adoption_active(ledger, pid):
+            approved.add(pid)
     for pid in seed:
         key = ('collective2', pid)
         row = ledger.get(key)

@@ -18,7 +18,8 @@
 | **Closeout épico** | N80 | ✅ main (#104) |
 | PACOTÃO pós-épico operar | N81 | ✅ main (#105) |
 | ISS-025.0 + Ordens banner | N82 | ✅ main (#106) |
-| Caminho paper obs | N83 | em PR |
+| Caminho paper obs | N83 | ✅ main (#107) |
+| queued_intent ledger + Ordens | N84 | em PR |
 
 **Documento:** `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` · operador: `docs/PLATFORM-FINALIZED.md`
 

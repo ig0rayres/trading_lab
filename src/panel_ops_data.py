@@ -110,22 +110,56 @@ def signal_destination_counts(signals: list[dict[str, Any]]) -> dict[str, int]:
     return counts
 
 
+def order_status_counts(open_orders: list[dict[str, Any]]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in open_orders:
+        if not isinstance(row, dict):
+            continue
+        status = str(row.get('status') or row.get('paper_status') or 'unknown')
+        counts[status] = counts.get(status, 0) + 1
+    return counts
+
+
+def ledger_paper_queue_summary(conn_factory: Callable[..., Any] | None) -> dict[str, Any]:
+    if conn_factory is None or not os.environ.get('LEDGER_DATABASE_URL', '').strip():
+        return {'ledger_connected': False}
+    try:
+        from ledger_reconcile import ledger_snapshot
+
+        snap = ledger_snapshot(conn_factory)
+    except Exception:
+        return {'ledger_connected': False}
+    if not isinstance(snap, dict) or snap.get('status') == 'LEDGER_UNAVAILABLE':
+        return {'ledger_connected': False}
+    return {
+        'ledger_connected': True,
+        'paper_queued_intent': int(snap.get('paper_queued_intent') or 0),
+        'paper_fills': int(snap.get('paper_fills') or 0),
+        'paper_orders_total': int(snap.get('paper_orders') or 0),
+    }
+
+
 def build_paper_observability(
     root: Path,
     signals: list[dict[str, Any]],
     *,
     flags: dict[str, Any] | None = None,
     copy: dict[str, Any] | None = None,
-    open_orders_count: int = 0,
+    open_orders: list[dict[str, Any]] | None = None,
+    conn_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     copy = copy or {}
+    orders = open_orders or []
     loop = copy.get('demo_loop_status') if isinstance(copy.get('demo_loop_status'), dict) else None
+    status_counts = order_status_counts(orders)
     return {
         'demo_operation_on': flags.get('demo_operation_on') is True if flags else False,
         'kill_switch_on': flags.get('kill_switch_on') is True if flags else False,
         'tv_queue': tv_pending_queue_summary(root),
         'signal_destinations': signal_destination_counts(signals),
-        'open_orders_count': open_orders_count,
+        'open_orders_count': len(orders),
+        'open_order_status_counts': status_counts,
+        'ledger': ledger_paper_queue_summary(conn_factory),
         'demo_loop_status': loop,
     }
 
@@ -1879,7 +1913,8 @@ def build_panel_bundle(
         signals,
         flags=flags,
         copy=copy_block,
-        open_orders_count=len(open_orders),
+        open_orders=open_orders,
+        conn_factory=conn_factory,
     )
     bundle: dict[str, Any] = {
         'generated_at': datetime.now(timezone.utc).isoformat(),

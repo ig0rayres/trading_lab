@@ -569,3 +569,15 @@ Doc épico: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md`
 | N44 passeio **cripto** — mesmos cinco passos com ativo cripto paper | *(pendente)* | pendente | — |
 
 **Não usar como evidência N44:** fill AAPL 2026-10-29 (§ Sprint N20) sozinho; Feature 7 pytest; HTTP 200; fila sem fill; rebuild sem observação no painel publicado.
+
+## Sprint N90 — TimesFM conselheiro + fonte de sinal (2026-12-07)
+
+Frente `front/sinais-raw-path`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill` (pin `3d0f4ef`).
+
+| Command | Result |
+|---------|--------|
+| `PYTHONPATH=src python3 -m unittest tests.test_timesfm_context tests.test_timesfm_series tests.test_timesfm_scan tests.test_timesfm_worker_annotation tests.test_v4_ops_layout` | **30 run, OK** (1 skip: numpy absent locally) |
+| `PYTHONPATH=src python3 -m unittest tests.test_timesfm_context … tests.test_n31_g_ajuste_guardrails` | **199 run, OK** (1 skip) |
+| `PYTHONPATH=src python3 -m unittest discover -s tests -q` | **753 run, 17 errors, 22 skipped** — errors are pre-existing `load_original` / missing `vendor/day-trader-skill` in worktree, not N90 files |
+
+`test_image_pin.py` is pytest-style; not collected by `unittest discover` (0 tests).

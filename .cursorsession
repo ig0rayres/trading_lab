@@ -130,7 +130,7 @@
       "id": "N90.0",
       "title": "Git First reuse + vendor pin + PyPI version pins",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [],
       "files": [
         "docs/.briefs/N90-GIT-FIRST-REUSE.md"
@@ -141,7 +141,7 @@
       "id": "N90.1",
       "title": "TimesFM 2.5 torch CPU in image; return point+quantile forecast",
       "size": "G",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.0"
       ],
@@ -157,7 +157,7 @@
       "id": "N90.2",
       "title": "Series from existing candles feeds",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.0"
       ],
@@ -171,7 +171,7 @@
       "id": "N90.3",
       "title": "Annotate every new order in worker, never reject",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.1",
         "N90.2"
@@ -187,7 +187,7 @@
       "id": "N90.4",
       "title": "Panel badge, TimesFM provider in Sinais, daily agreement report",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.3"
       ],
@@ -202,7 +202,7 @@
       "id": "N90.5",
       "title": "Influence + signal-source toggles default OFF; empty entry criteria",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.3"
       ],
@@ -216,7 +216,7 @@
       "id": "N90.6",
       "title": "timesfm-scan job in v4-ops (no queue writes)",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.1",
         "N90.2"
@@ -232,7 +232,7 @@
       "id": "N90.7",
       "title": "Enqueue candidates via existing TV queue only when toggle+criteria+upstream sizing",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.5",
         "N90.6"
@@ -247,7 +247,7 @@
       "id": "N90.8",
       "title": "Regression battery + single-rebuild checklist",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N90.7"
       ],

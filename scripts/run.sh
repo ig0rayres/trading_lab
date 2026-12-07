@@ -121,11 +121,11 @@ case "${1:-idle}" in
    ;;
  timesfm-scan)
    shift
-   exec python3 /app/src/timesfm_scan.py scan --root "${DASHBOARD_ROOT:-/app/reports}" "$@"
+   exec python3 /app/src/timesfm_scan.py --root "${DASHBOARD_ROOT:-/app/reports}" scan "$@"
    ;;
  timesfm-enqueue)
    shift
-   exec python3 /app/src/timesfm_scan.py enqueue --root "${DASHBOARD_ROOT:-/app/reports}" "$@"
+   exec python3 /app/src/timesfm_scan.py --root "${DASHBOARD_ROOT:-/app/reports}" enqueue "$@"
    ;;
  c2-signal-feed)
    shift

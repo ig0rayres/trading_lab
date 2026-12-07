@@ -835,9 +835,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='TimesFM scan and optional enqueue')
     parser.add_argument('--root', default=os.environ.get('DASHBOARD_ROOT', '/app/reports'))
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('scan')
+    scan_p = sub.add_parser('scan')
     enq = sub.add_parser('enqueue')
     enq.add_argument('--submit', action='store_true')
+    for p in (scan_p, enq):
+        p.add_argument('--root', default=argparse.SUPPRESS)
     args = parser.parse_args()
     root = Path(args.root)
     if args.command == 'scan':

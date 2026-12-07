@@ -414,5 +414,50 @@ class TimesFmSourceGuardTests(unittest.TestCase):
             self.assertNotIn('process_after_gate_b', text)
 
 
+class TimesFmRunShCliTests(unittest.TestCase):
+    repo = Path(__file__).resolve().parents[1]
+
+    def _run_sh_argv(self, subcommand):
+        text = (self.repo / 'scripts' / 'run.sh').read_text(encoding='utf-8')
+        line = next(
+            l for l in text.splitlines()
+            if 'timesfm_scan.py' in l and f' {subcommand} ' in f'{l} '
+        )
+        return line.split('timesfm_scan.py', 1)[1].split()
+
+    def test_run_sh_places_root_before_subcommand(self):
+        for sub in ('scan', 'enqueue'):
+            argv = self._run_sh_argv(sub)
+            self.assertLess(argv.index('--root'), argv.index(sub), sub)
+
+    def test_enqueue_cli_accepts_run_sh_argument_order(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as d:
+            env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
+            env['PYTHONPATH'] = str(self.repo / 'src')
+            proc = subprocess.run(
+                [sys.executable, str(self.repo / 'src' / 'timesfm_scan.py'),
+                 '--root', d, 'enqueue', '--submit'],
+                capture_output=True, text=True, env=env, timeout=60,
+            )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout)['note'], 'SIGNAL_SOURCE_OFF')
+
+    def test_enqueue_cli_accepts_root_after_subcommand(self):
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as d:
+            env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
+            env['PYTHONPATH'] = str(self.repo / 'src')
+            proc = subprocess.run(
+                [sys.executable, str(self.repo / 'src' / 'timesfm_scan.py'),
+                 '--root', '/nonexistent', 'enqueue', '--root', d],
+                capture_output=True, text=True, env=env, timeout=60,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertTrue((Path(d) / 'intelligence' / 'timesfm_enqueue_latest.json').is_file())
+
+
 if __name__ == '__main__':
     unittest.main()

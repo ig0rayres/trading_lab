@@ -154,7 +154,35 @@ def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
             'note': 'no_pearl_adopted_c2_ids',
             'report_file': str(base / 'active-orders-latest.json'),
         }
-    return snapshot(ids, key, str(base))
+    try:
+        return snapshot(ids, key, str(base))
+    except error.HTTPError as exc:
+        code = getattr(exc, 'code', None)
+        note = f'C2_API_HTTP_{code}' if code else 'C2_API_HTTPError'
+        stub = _empty_active_orders_report(strategy_ids=ids, note=note)
+        stub['error_type'] = 'HTTPError'
+        if code is not None:
+            stub['http_code'] = int(code)
+        _write_active_orders_report(base, stub)
+        return {
+            'status': 'BLOCKED',
+            'reject_code': note,
+            'error_type': 'HTTPError',
+            'orders_sent': 0,
+            'report_file': str(base / 'active-orders-latest.json'),
+        }
+    except (error.URLError, ValueError, OSError) as exc:
+        note = f'C2_FEED_{type(exc).__name__}'
+        stub = _empty_active_orders_report(strategy_ids=ids, note=note)
+        stub['error_type'] = type(exc).__name__
+        _write_active_orders_report(base, stub)
+        return {
+            'status': 'BLOCKED',
+            'reject_code': note,
+            'error_type': type(exc).__name__,
+            'orders_sent': 0,
+            'report_file': str(base / 'active-orders-latest.json'),
+        }
 
 
 def main():

@@ -298,7 +298,13 @@ def run_once(
     new_n = len(report.get('new_or_changed') or []) if isinstance(report.get('new_or_changed'), list) else 0
     note = None
     if enqueued == 0:
-        note = 'no_new_or_changed_c2_orders' if new_n == 0 else 'c2_map_or_queue_skipped'
+        feed_note = str(report.get('note') or '')
+        if feed_note.startswith('C2_API_') or feed_note.startswith('C2_FEED_'):
+            note = feed_note
+        elif new_n == 0:
+            note = 'no_new_or_changed_c2_orders'
+        else:
+            note = 'c2_map_or_queue_skipped'
     return {
         'status': 'OK',
         'mode': 'C2_DEMO_INGEST',

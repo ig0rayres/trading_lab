@@ -647,8 +647,10 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
     copy = data.get('copy') if isinstance(data.get('copy'), dict) else {}
     demo_loop = _demo_loop_status_html(copy)
     paper_obs = _paper_observability_html(data.get('paper_observability'))
+    op_banner = _demo_operational_banner_html(data.get('demo_operational_status'))
     body = (
         f'{strips_html}'
+        f'{op_banner}'
         f'{paper_obs}'
         f'{demo_loop}'
         f'{_platform_health_block(data.get("platform_health"))}'
@@ -1263,6 +1265,25 @@ def _candidates_refresh_meta_html(refresh: dict[str, Any] | None) -> str:
     )
 
 
+def _demo_operational_banner_html(status: dict[str, Any] | None) -> str:
+    if not isinstance(status, dict):
+        return ''
+    level = str(status.get('level') or 'blocked')
+    text = str(status.get('headline_pt') or '').strip()
+    if not text:
+        return ''
+    if level == 'ok':
+        cls = 'inline-alert--ok'
+    elif level == 'ok_with_external':
+        cls = 'inline-alert--warn'
+    else:
+        cls = 'inline-alert--err'
+    return (
+        f'<p class="inline-alert {cls} demo-operational-banner" role="status">'
+        f'<strong>Operação demo (meta paper):</strong> {esc(text)}</p>'
+    )
+
+
 def _c2_active_feed_status_html(copy: dict[str, Any]) -> str:
     snap = copy.get('c2_active_orders_snapshot') if isinstance(copy, dict) else None
     if not isinstance(snap, dict):
@@ -1588,11 +1609,13 @@ def render_signals_page(
         ('Auditoria de ingresso', audit_body),
     ])
     strips_html, strip_scripts = _operator_strips_html(triggers)
+    op_banner = _demo_operational_banner_html(bundle.get('demo_operational_status'))
     body = (
         f'{_workflow_steps_html("sinais")}'
         f'{strips_html}'
         f'{version_line}'
         f'{epic_line}'
+        f'{op_banner}'
         f'{preapproval_body}'
         f'{more}'
         f'{footer}'

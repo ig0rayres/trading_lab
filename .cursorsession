@@ -127,135 +127,105 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N90.0",
-      "title": "Git First reuse + vendor pin + PyPI version pins",
+      "id": "N91.0",
+      "title": "Git First + pin + ancestry c27904b",
       "size": "P",
-      "status": "done",
+      "status": "pending",
       "depends_on": [],
-      "files": [
-        "docs/.briefs/N90-GIT-FIRST-REUSE.md"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.1",
-      "title": "TimesFM 2.5 torch CPU in image; return point+quantile forecast",
-      "size": "G",
-      "status": "done",
-      "depends_on": [
-        "N90.0"
-      ],
-      "files": [
-        "src/timesfm_context.py",
-        "requirements.txt",
-        "Dockerfile",
-        "tests/test_timesfm_context.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
-    },
-    {
-      "id": "N90.2",
-      "title": "Series from existing candles feeds",
+      "id": "N91.1",
+      "title": "Versioned S&P 500 list + universe + symbol normalization",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.0"
+        "N91.0"
       ],
-      "files": [
-        "src/timesfm_series.py",
-        "tests/test_timesfm_series.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.3",
-      "title": "Annotate every new order in worker, never reject",
+      "id": "N91.2",
+      "title": "Yahoo cache/batch + CPU cap for ~500 symbols",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.1",
-        "N90.2"
+        "N91.1"
       ],
-      "files": [
-        "src/timesfm_annotate.py",
-        "src/tradingview_worker.py",
-        "tests/test_timesfm_annotate.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.4",
-      "title": "Panel badge, TimesFM provider in Sinais, daily agreement report",
+      "id": "N91.3",
+      "title": "Short validation + C2 side map + webhook sell",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.3"
+        "N91.0"
       ],
-      "files": [
-        "src/panel_ops_data.py",
-        "src/panel_ops_html.py",
-        "src/evolution_engine.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.5",
-      "title": "Influence + signal-source toggles default OFF; empty entry criteria",
+      "id": "N91.4",
+      "title": "Short sizer (documented gap) + shortable check + gateway/Gate B",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.3"
+        "N91.3"
       ],
-      "files": [
-        "src/risk_control_flags.py",
-        "src/v4_web_dashboard.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.6",
-      "title": "timesfm-scan job in v4-ops (no queue writes)",
+      "id": "N91.5",
+      "title": "Short exits, ledger, PnL, reconcile",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.1",
-        "N90.2"
+        "N91.3"
       ],
-      "files": [
-        "src/timesfm_scan.py",
-        "scripts/run.sh",
-        "scripts/v4_ops_main.sh"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.7",
-      "title": "Enqueue candidates via existing TV queue only when toggle+criteria+upstream sizing",
+      "id": "N91.6",
+      "title": "TimesFM down -> short candidate",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.5",
-        "N90.6"
+        "N91.2",
+        "N91.4"
       ],
-      "files": [
-        "src/timesfm_enqueue.py",
-        "tests/test_timesfm_enqueue.py"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     },
     {
-      "id": "N90.8",
-      "title": "Regression battery + single-rebuild checklist",
+      "id": "N91.7",
+      "title": "Defer until open, re-evaluate, re-sign",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N91.4"
+      ],
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
+    },
+    {
+      "id": "N91.8",
+      "title": "Panel LONG/SHORT + awaiting open",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N91.6",
+        "N91.7"
+      ],
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
+    },
+    {
+      "id": "N91.9",
+      "title": "Regression battery + single rebuild checklist",
       "size": "P",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N90.7"
+        "N91.5",
+        "N91.8"
       ],
-      "files": [
-        "docs/HOMOLOGATION.md",
-        "docs/TEST-EVIDENCE.md"
-      ],
-      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+      "plan": "docs/.briefs/N91-SP500-LONGSHORT-24H.plan.md"
     }
   ],
   "checkpoint": {
@@ -371,7 +341,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N89",
+  "previous_sprint": "N90",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -692,9 +662,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N90",
+  "sprint_atual": "N91",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N90 — TimesFM conselheiro + fonte de sinal (demo/paper, fail-open)",
+  "sprint_nome": "Sprint N91 — S&P 500 + long/short + adiamento até abertura (paper)",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

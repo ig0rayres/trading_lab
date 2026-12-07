@@ -23,9 +23,28 @@ class SignalCopyTests(unittest.TestCase):
     def test_risk(self):
         self.s['quantity']=11;self.s['provider_signature']=sign(self.s,self.secret)
         self.assertIn('RISK_OR_NOTIONAL_LIMIT',self.check()['reasons'])
-    def test_short_blocked(self):
-        self.s['side']='sell';self.s['provider_signature']=sign(self.s,self.secret)
-        self.assertIn('LONG_US_EQUITY_ONLY',self.check()['reasons'])
+    def test_us_short_accepted(self):
+        self.s.update(side='sell', entry='100', stop='102', target='96')
+        self.s['provider_signature'] = sign(self.s, self.secret)
+        out = self.check()
+        self.assertEqual(out['status'], 'SIGNAL_ACCEPTED_RISK_PREVIEW')
+        self.assertEqual(out['side'], 'sell')
+
+    def test_short_wrong_geometry(self):
+        self.s.update(side='sell', entry='100', stop='99', target='96')
+        self.s['provider_signature'] = sign(self.s, self.secret)
+        self.assertIn('INVALID_PRICES', self.check()['reasons'])
+
+    def test_brk_dot_symbol(self):
+        self.s['symbol'] = 'BRK.B'
+        self.s['provider_signature'] = sign(self.s, self.secret)
+        self.assertEqual(self.check()['status'], 'SIGNAL_ACCEPTED_RISK_PREVIEW')
+
+    def test_b3_short_still_blocked(self):
+        self.s.update(market='B3_EQUITY', asset_class='b3_equity', symbol='ITUB4',
+                      entry='2000', stop='2010', target='1980', side='sell')
+        self.s['provider_signature'] = sign(self.s, self.secret)
+        self.assertIn('LONG_B3_EQUITY_ONLY', self.check()['reasons'])
     def test_unrecognized_field(self):
         self.s['news_first']=True
         self.assertIn('INVALID_SCHEMA',self.check()['reasons'])

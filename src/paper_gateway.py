@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from paper_audit import PAPER_URL, get_json, validate_env, amount
+from us_equity_symbol import normalize_us_symbol
 
 ALLOWED_KEYS = {'symbol','side','asset_class','event_id','primary_source_url',
                 'event_verified_at_utc','price_observed_at_utc','entry','stop','target',
@@ -38,9 +39,10 @@ def ticket_gate(t, fx, now=None):
         return ['INVALID_TICKET_SCHEMA']
     if t.get('news_first') is not True or t.get('event_verified') is not True or t.get('reaction_confirmed') is not True:
         reasons.append('NEWS_OR_REACTION_NOT_VERIFIED')
-    if t.get('side')!='buy' or t.get('asset_class')!='us_equity':
+    side = str(t.get('side') or 'buy').lower()
+    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
         reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
-    if not re.fullmatch(r'[A-Z]{1,5}',str(t.get('symbol',''))):
+    if normalize_us_symbol(str(t.get('symbol', ''))) is None:
         reasons.append('INVALID_SYMBOL')
     if not str(t.get('event_id','')).strip() or not str(t.get('primary_source_url','')).startswith('https://'):
         reasons.append('MISSING_PRIMARY_EVIDENCE')
@@ -55,9 +57,17 @@ def ticket_gate(t, fx, now=None):
         qty=t['quantity']
         if type(qty)!=int or qty<1 or qty>10000:
             reasons.append('INVALID_INTEGER_QUANTITY')
+        elif side == 'sell':
+            if not (stop > entry > 0 and entry > target and entry - target >= 2 * (stop - entry)):
+                reasons.append('INVALID_BRACKET_OR_REWARD')
+            else:
+                notional = qty * entry
+                risk = qty * (stop - entry)
+                if risk > Decimal('50') / fx or notional > Decimal('5000') / fx:
+                    reasons.append('CAPITAL_OR_ONE_PERCENT_RISK_EXCEEDED')
         elif not (entry>stop>0 and target>entry and target-entry>=2*(entry-stop)):
             reasons.append('INVALID_BRACKET_OR_REWARD')
-        else:
+        elif side == 'buy':
             notional=qty*entry
             risk=qty*(entry-stop)
             if risk>Decimal('50')/fx or notional>Decimal('5000')/fx:
@@ -76,18 +86,20 @@ def account_gate(account,positions,orders,t,fx):
         reasons.append('MAX_POSITIONS')
     if any(x.get('symbol')==t['symbol'] for x in positions):
         reasons.append('DUPLICATE_SYMBOL_POSITION')
-    if any(x.get('side')!='long' or amount(x.get('market_value',0))<0 for x in positions):
-        reasons.append('EXISTING_SHORT_EXPOSURE')
     exposure=sum((abs(amount(x.get('market_value',0))) for x in positions),Decimal(0))
     requested=amount(t['entry'])*t['quantity']
     if exposure+requested>Decimal('5000')/fx:
         reasons.append('PORTFOLIO_CAPITAL_LIMIT')
-    if amount(account.get('cash',0))<requested or amount(account.get('equity',0))<requested:
+    side = str(t.get('side') or 'buy').lower()
+    if side == 'sell':
+        if account.get('shorting_enabled') is not True:
+            reasons.append('SHORTING_DISABLED')
+    elif amount(account.get('cash',0))<requested or amount(account.get('equity',0))<requested:
         reasons.append('CASH_ONLY_NO_MARGIN')
     return reasons
 
 def order_body(t, fp):
-    return {'symbol':t['symbol'],'qty':str(t['quantity']), 'side':'buy',
+    return {'symbol':t['symbol'],'qty':str(t['quantity']), 'side':str(t.get('side') or 'buy'),
             'type':'limit','limit_price':str(t['entry']),'time_in_force':'day',
             'order_class':'bracket','take_profit':{'limit_price':str(t['target'])},
             'stop_loss':{'stop_price':str(t['stop'])}, 'client_order_id':'nf-'+fp}

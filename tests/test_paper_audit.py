@@ -33,7 +33,34 @@ class PaperTests(unittest.TestCase):
     def test_short_and_orders_detected(self):
         r=audit({'status':'ACTIVE','currency':'USD','equity':'5000','cash':'5000'},
                 [{'side':'short','symbol':'TSLA','market_value':'-20'}],[{'id':'x'}],Decimal('5'))
-        self.assertIn('SHORT_POSITION_FOUND',r['flags'])
+        self.assertNotIn('SHORT_POSITION_FOUND', r['flags'])
+        self.assertTrue(any('SHORT_POSITION_FOUND' in n for n in r['notes']))
         self.assertIn('OPEN_ORDERS_REQUIRE_REVIEW',r['flags'])
+
+    def test_assets_endpoint_allowlisted(self):
+        import io
+
+        def opener(_req, timeout=15):
+            return io.BytesIO(b'{"shortable": true, "easy_to_borrow": true}')
+
+        payload = get_json('/v2/assets/AAPL', BASE, opener=opener)
+        self.assertTrue(payload['shortable'])
+
+    def test_short_sell_asset_block_fail_closed(self):
+        from paper_audit import short_sell_asset_block
+
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'ALPACA_PAPER_TRADE': 'true',
+            'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+            'ALPACA_API_KEY': 'k',
+            'ALPACA_SECRET_KEY': 's',
+            'USD_BRL_REFERENCE': '5',
+        }
+
+        def boom(*_a, **_k):
+            raise TimeoutError()
+
+        self.assertEqual(short_sell_asset_block('AAPL', env, broker_get=boom), 'ASSET_FETCH_FAILED')
 
 if __name__=='__main__':unittest.main()

@@ -108,6 +108,41 @@ class C2DemoIngestTests(unittest.TestCase):
         self.assertEqual(body['symbol'], 'AAPL')
         self.assertEqual(body['strategy_key'], 'signal_copy')
 
+    def test_map_sto_short_geometry(self):
+        row = {
+            'Action': 'STO',
+            'ExchangeSymbol': 'NYSE:MSFT',
+            'LimitPrice': '100',
+            'StopPrice': '105',
+            'Quantity': 1,
+            'SignalId': 'sig-s',
+        }
+        body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')
+        self.assertIsNone(err)
+        assert body is not None
+        self.assertEqual(body['side'], 'sell')
+
+    def test_map_brk_keeps_dot(self):
+        row = {
+            'Action': 'BUY',
+            'ExchangeSymbol': 'NYSE:BRK.B',
+            'LimitPrice': '100',
+            'StopPrice': '99',
+            'Quantity': 1,
+            'SignalId': 'brk',
+        }
+        body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')
+        self.assertIsNone(err)
+        assert body is not None
+        self.assertEqual(body['symbol'], 'BRK.B')
+
+    def test_stc_is_exit_not_entry(self):
+        row = {'Action': 'STC', 'ExchangeSymbol': 'AAPL', 'LimitPrice': '100', 'StopPrice': '99',
+               'Quantity': 1, 'SignalId': 'x'}
+        body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')
+        self.assertIsNone(body)
+        self.assertEqual(err, 'C2_EXIT_NOT_ENTRY')
+
     def test_resolve_ids_include_pearl_adoption(self):
         store = _approvals_store()
         cf = _conn_factory(store)

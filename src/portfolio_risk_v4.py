@@ -68,7 +68,11 @@ def evaluate(
                 reasons.append(demo_block)
         if not isinstance(candidate.get('symbol'), str) or not candidate['symbol'].strip():
             reasons.append('INVALID_SYMBOL')
-        if candidate.get('side') != 'buy':
+        cand_side = str(candidate.get('side') or 'buy').lower()
+        cand_market = candidate.get('market')
+        if cand_side not in ('buy', 'sell'):
+            reasons.append('LONG_ONLY')
+        elif cand_side == 'sell' and cand_market != 'US_EQUITY':
             reasons.append('LONG_ONLY')
         if candidate.get('verified') is not True:
             reasons.append('UNVERIFIED_SIGNAL')
@@ -82,7 +86,12 @@ def evaluate(
             reasons.append('BROKER_NOT_RECONCILED')
         qty = number(candidate['quantity'])
         entry, stop = number(candidate['entry_brl']), number(candidate['stop_brl'])
-        if qty <= 0 or (candidate['market'] != 'CRYPTO' and qty != qty.to_integral_value()) or stop <= 0 or entry <= stop:
+        if qty <= 0 or (candidate['market'] != 'CRYPTO' and qty != qty.to_integral_value()) or stop <= 0:
+            reasons.append('INVALID_ENTRY_STOP_OR_QUANTITY')
+        elif cand_side == 'sell' and candidate['market'] == 'US_EQUITY':
+            if entry <= 0 or not (stop > entry > 0):
+                reasons.append('INVALID_ENTRY_STOP_OR_QUANTITY')
+        elif entry <= stop:
             reasons.append('INVALID_ENTRY_STOP_OR_QUANTITY')
         positions = snapshot['positions']
         if not isinstance(positions, list):
@@ -103,7 +112,10 @@ def evaluate(
         at_risk = sum((number(p['planned_risk_brl']) for p in positions), Decimal(0))
         if any(number(p['notional_brl']) <= 0 or number(p['planned_risk_brl']) <= 0 for p in positions):
             reasons.append('INVALID_EXISTING_POSITION')
-        planned_risk = qty * (entry - stop)
+        if cand_side == 'sell' and candidate['market'] == 'US_EQUITY':
+            planned_risk = qty * (stop - entry)
+        else:
+            planned_risk = qty * (entry - stop)
         notional = qty * entry
         if planned_risk <= 0 or planned_risk > max_trade:
             reasons.append('MAX_TRADE_RISK')

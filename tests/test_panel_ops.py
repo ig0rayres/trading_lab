@@ -4655,6 +4655,36 @@ class N63SinaisPearlHeroTests(unittest.TestCase):
                 thread.join(3)
 
 
+class N91PanelLongShortDeferTests(unittest.TestCase):
+    def test_orders_page_shows_long_short_labels(self):
+        from panel_ops_html import render_orders_page
+
+        html = render_orders_page({'open_orders': [{'symbol': 'AAPL', 'side': 'sell', 'status': 'open'}]})
+        self.assertIn('SHORT', html)
+        self.assertNotIn('>sell<', html)
+
+    def test_deferred_section_renders(self):
+        from panel_ops_html import _deferred_signals_section_html
+
+        block = {
+            'pending': [
+                {
+                    'symbol': 'MSFT',
+                    'side': 'buy',
+                    'deferred_at': '2026-01-01T12:00:00+00:00',
+                    'provider': 'tv',
+                    'defer_reason': 'MARKET_CLOSED',
+                    'outcome': 'pending',
+                }
+            ],
+            'last_discarded': {'symbol': 'X', 'side': 'sell', 'reason': 'STOP_BREACHED', 'discarded_at': 'x'},
+        }
+        html = _deferred_signals_section_html(block)
+        self.assertIn('Aguardando abertura', html)
+        self.assertIn('LONG', html)
+        self.assertIn('STOP_BREACHED', html)
+
+
 class PanelOpsRunbookTest(unittest.TestCase):
     def test_daily_runbook_points_to_panel_not_exec(self):
         doc = Path(__file__).resolve().parents[1] / 'docs' / 'DASHBOARD-OPERATIONS.md'

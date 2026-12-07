@@ -44,9 +44,11 @@ def compare(activities, positions):
         if not isinstance(symbol, str) or not symbol or symbol.upper() != symbol or symbol in observed:
             raise ValueError('INVALID_OR_DUPLICATE_POSITION')
         observed.add(symbol)
-        if position.get('side') != 'long':
+        pos_side = str(position.get('side', 'long')).lower()
+        if pos_side not in ('long', 'short'):
             raise ValueError('SHORT_POSITION_NOT_SUPPORTED')
-        broker[symbol] = decimal(position.get('qty'), 'POSITION_QTY', zero=False)
+        qty_val = decimal(position.get('qty'), 'POSITION_QTY', zero=False)
+        broker[symbol] = qty_val if pos_side == 'long' else -qty_val
     differences = []
     for symbol in sorted(set(totals) | set(broker)):
         activity_qty = totals.get(symbol, Decimal(0))

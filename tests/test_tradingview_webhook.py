@@ -40,14 +40,18 @@ class TVTests(unittest.TestCase):
             self.assertEqual(a[1].get('orders_sent'), 0)
             self.assertEqual(b[1]['status'], 'DUPLICATE_IGNORED')
 
-    def test_invalid_direction(self):
+    def test_sell_queues(self):
         s = self.signal()
         s['side'] = 'sell'
+        s['entry'] = '150'
+        s['stop'] = '155'
+        s['target'] = '140'
         with tempfile.TemporaryDirectory() as d:
-            status, body = ingest(s, 'a' * 48, pathlib.Path(d), now=_weekday_open_utc())
-            self.assertEqual(status, 422)
-            self.assertEqual(body['reason'], 'UNSUPPORTED_ASSET_OR_SIDE')
-            self.assertNotIn('orders_sent', body)
+            os.environ['SIGNAL_COPY_SECRET'] = 'x' * 48
+            status, body = ingest(s, 'a' * 48, pathlib.Path(d) / 'pending', now=_weekday_open_utc())
+            self.assertEqual(status, 202)
+            self.assertEqual(body['status'], 'QUEUED')
+            self.assertEqual(body.get('orders_sent'), 0)
 
     def test_invalid_timestamp(self):
         s = self.signal()
@@ -63,14 +67,15 @@ class TVTests(unittest.TestCase):
             self.assertEqual(status, 422)
             self.assertEqual(body['reason'], 'INVALID_FIELDS')
 
-    def test_outside_session_weekend(self):
+    def test_outside_session_weekend_still_queues(self):
         saturday = datetime(2026, 11, 1, 15, 0, tzinfo=timezone.utc)
         s = self.signal()
         s['sent_at_utc'] = saturday.isoformat()
         with tempfile.TemporaryDirectory() as d:
-            status, body = ingest(s, 'a' * 48, pathlib.Path(d), now=saturday)
-            self.assertEqual(status, 422)
-            self.assertEqual(body['reason'], 'OUTSIDE_SESSION')
+            os.environ['SIGNAL_COPY_SECRET'] = 'x' * 48
+            status, body = ingest(s, 'a' * 48, pathlib.Path(d) / 'pending', now=saturday)
+            self.assertEqual(status, 202)
+            self.assertEqual(body['status'], 'QUEUED')
 
 
 if __name__ == '__main__':

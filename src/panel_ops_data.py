@@ -905,6 +905,51 @@ def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[d
     return rows, {'totals': counts, 'by_result_status': by_status}
 
 
+def load_deferred_signals(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    defer = root / 'webhooks' / 'deferred'
+    discarded = root / 'webhooks' / 'deferred_discarded'
+    pending: list[dict[str, Any]] = []
+    if defer.is_dir():
+        for path in sorted(defer.glob('*.json')):
+            try:
+                payload = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError, TypeError):
+                continue
+            if not isinstance(payload, dict):
+                continue
+            sig = payload.get('signal') if isinstance(payload.get('signal'), dict) else {}
+            pending.append(
+                {
+                    'file_id': _panel_json_value(payload.get('file_id')),
+                    'symbol': _panel_json_value(sig.get('symbol')),
+                    'side': _panel_json_value(sig.get('side')),
+                    'provider': _panel_json_value(sig.get('provider')),
+                    'deferred_at': _panel_json_value(payload.get('deferred_at')),
+                    'defer_reason': _panel_json_value(payload.get('defer_reason')),
+                    'kind': _panel_json_value(payload.get('kind')),
+                    'outcome': _panel_json_value(payload.get('outcome') or 'pending'),
+                }
+            )
+    last_discarded: dict[str, Any] | None = None
+    if discarded.is_dir():
+        files = sorted(discarded.glob('*.json'), key=lambda p: p.stat().st_mtime, reverse=True)
+        if files:
+            try:
+                payload = json.loads(files[0].read_text(encoding='utf-8'))
+            except (OSError, ValueError, TypeError):
+                payload = None
+            if isinstance(payload, dict):
+                sig = payload.get('signal') if isinstance(payload.get('signal'), dict) else {}
+                last_discarded = {
+                    'symbol': _panel_json_value(sig.get('symbol')),
+                    'side': _panel_json_value(sig.get('side')),
+                    'reason': _panel_json_value(payload.get('discard_reason')),
+                    'discarded_at': _panel_json_value(payload.get('discarded_at')),
+                }
+    return {'pending': pending, 'last_discarded': last_discarded}
+
+
 def _timesfm_scan_extras(root: Path) -> dict[str, Any]:
     try:
         from timesfm_scan import (
@@ -2081,6 +2126,7 @@ def build_panel_bundle(
     )
     bundle: dict[str, Any] = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
+        'deferred_signals': load_deferred_signals(root),
         'signals': signals,
         'open_orders': open_orders,
         'order_history': order_history,

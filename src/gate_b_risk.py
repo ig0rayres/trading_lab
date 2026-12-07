@@ -47,7 +47,12 @@ def kill_switch_active(env: dict[str, str] | None = None, conn_factory=None) -> 
         return False
 
 
-def config_for_fx(fx: Decimal, flags: dict[str, Any] | None = None) -> dict[str, Any]:
+def config_for_fx(
+    fx: Decimal,
+    flags: dict[str, Any] | None = None,
+    *,
+    allow_short: bool = False,
+) -> dict[str, Any]:
     flags = flags or TIGHT_DEFAULTS
     cap_brl = brl_from_cents(int(flags['capital_cents']))
     risk_brl = brl_from_cents(int(flags['max_risk_per_trade_cents']))
@@ -64,7 +69,7 @@ def config_for_fx(fx: Decimal, flags: dict[str, Any] | None = None) -> dict[str,
         'paper': True,
         'require_stop': True,
         'min_reward_risk': 2.0,
-        'allow_short': False,
+        'allow_short': bool(allow_short),
         'allow_margin': False,
     }
 
@@ -75,9 +80,12 @@ def signal_to_bracket_order(signal: dict[str, Any]) -> dict[str, Any]:
     target = float(amount(signal['target']))
     qty = int(signal['quantity'])
     sym = str(signal['symbol']).upper()
+    side = str(signal.get('side') or 'buy').lower()
+    if side not in ('buy', 'sell'):
+        side = 'buy'
     return {
         'symbol': sym,
-        'side': 'buy',
+        'side': side,
         'qty': str(qty),
         'type': 'limit',
         'time_in_force': 'day',
@@ -139,11 +147,12 @@ def evaluate_signed_signal(
 
     risk = load_original().risk
     order = signal_to_bracket_order(signal)
+    short_entry = str(signal.get('side') or 'buy').lower() == 'sell'
     prices = {order['symbol']: order['plan']['entry']}
     price_times = {order['symbol']: now} if now is not None else None
     res = risk.check(
         [order],
-        config_for_fx(fx, flags),
+        config_for_fx(fx, flags, allow_short=short_entry),
         portfolio,
         prices,
         state,

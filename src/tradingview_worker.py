@@ -7,6 +7,12 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from gate_b_risk import broker_open_positions, evaluate_signed_signal
+from market_defer import (
+    defer_signal_record,
+    is_deferrable_us_signal,
+    is_us_market_open,
+    release_deferred_when_open,
+)
 from paper_audit import get_json
 from paper_gateway_queue import process_after_gate_b
 from signal_copy import validate
@@ -40,6 +46,10 @@ def process_one(path):
         errs=validate(obj,os.environ.get('SIGNAL_COPY_SECRET',''),fx)
         if errs:
             result={'status':'BLOCKED','reasons':errs,'orders_sent':0}
+        elif is_deferrable_us_signal(obj) and not is_us_market_open(
+            clock_get=get_json, env=os.environ,
+        ):
+            result = defer_signal_record(BASE, path.stem, obj)
         else:
             if not obj.get('strategy_key'):
                 provider = str(obj.get('provider', '')).lower()
@@ -72,6 +82,18 @@ def main():
     with lock.open('a+') as f:
         fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
         results=[]
+        deferred_release_error = None
+        try:
+            release_deferred_when_open(BASE, env=os.environ, clock_get=get_json)
+        except Exception as exc:
+            deferred_release_error = type(exc).__name__
+            err_row = {
+                'at': datetime.now(timezone.utc).isoformat(),
+                'event': 'DEFERRED_RELEASE_ERROR',
+                'error': deferred_release_error,
+            }
+            with (BASE.parent / 'journal.jsonl').open('a') as jf:
+                jf.write(json.dumps(err_row, ensure_ascii=False) + '\n')
         for path in sorted(BASE.glob('*.json')):
             results.append(process_one(path))
         try:
@@ -81,5 +103,8 @@ def main():
             write_worker_stamp(reports_root, processed=len([r for r in results if r is not None]))
         except Exception:
             pass
-        print(json.dumps({'processed':len(results),'outcomes':results,'live_trading':False},ensure_ascii=False))
+        payload = {'processed': len(results), 'outcomes': results, 'live_trading': False}
+        if deferred_release_error:
+            payload['deferred_release_error'] = deferred_release_error
+        print(json.dumps(payload, ensure_ascii=False))
 if __name__=='__main__':main()

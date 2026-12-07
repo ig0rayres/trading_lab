@@ -29,9 +29,10 @@ class RealizedLedgerTests(unittest.TestCase):
     def test_duplicate_rejected(self):
         with self.assertRaisesRegex(ValueError, 'DUPLICATE'):
             calculate(data(fill('1','buy','1','10'), fill('1','sell','1','11')))
-    def test_missing_history_rejected(self):
-        with self.assertRaisesRegex(ValueError, 'SHORT_OR_MISSING'):
-            calculate(data(fill('1','sell','1','11')))
+    def test_short_open_then_cover(self):
+        r = calculate(data(fill('1', 'sell', '2', '100', '0'), fill('2', 'buy', '2', '95', '0')))
+        self.assertEqual(r['open_positions'].get('AAPL', '0'), '0')
+        self.assertGreater(float(r['realized_pnl_calculated']), 0)
     def test_missing_fee_rejected(self):
         x = fill('1','buy','1','10'); del x['fee']
         with self.assertRaisesRegex(ValueError, 'UNKNOWN_FEES'):

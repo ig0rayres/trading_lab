@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from paper_audit import amount
+from us_equity_symbol import normalize_us_symbol
 
 ALLOWED = {'provider','signal_id','symbol','side','asset_class','market','sent_at_utc','entry',
            'stop','target','quantity','ttl_seconds','provider_signature','strategy_key'}
@@ -40,9 +41,11 @@ def validate(signal,secret,fx,now=None):
     side = signal.get('side')
     asset = signal.get('asset_class')
     if market == 'US_EQUITY':
-        if not re.fullmatch(r'[A-Z]{1,5}', symbol):
+        if normalize_us_symbol(symbol) is None:
             errors.append('INVALID_SYMBOL')
-        if side != 'buy' or asset != 'us_equity':
+        elif asset != 'us_equity':
+            errors.append('INVALID_SCHEMA')
+        elif side not in ('buy', 'sell'):
             errors.append('LONG_US_EQUITY_ONLY')
     elif market == 'B3_EQUITY':
         if not re.fullmatch(r'[A-Z]{4}\d{1,2}', symbol):
@@ -67,7 +70,19 @@ def validate(signal,secret,fx,now=None):
         entry,stop,target=(amount(signal[x]) for x in ('entry','stop','target'))
         qty=signal['quantity']
         if type(qty)!=int or qty<1: errors.append('INVALID_QUANTITY')
-        elif not (entry>stop>0 and target>entry): errors.append('INVALID_PRICES')
+        elif str(signal.get('signal_id','')).startswith('c2-close-'):
+            if not (entry > 0 and entry == stop == target):
+                errors.append('INVALID_PRICES')
+        elif side == 'sell' and market == 'US_EQUITY':
+            if not (stop > entry > 0 and entry > target > 0):
+                errors.append('INVALID_PRICES')
+            else:
+                risk_cap = Decimal('50') / fx
+                notional_cap = Decimal('5000') / fx
+                if qty * (stop - entry) > risk_cap or qty * entry > notional_cap:
+                    errors.append('RISK_OR_NOTIONAL_LIMIT')
+        elif not (entry>stop>0 and target>entry):
+            errors.append('INVALID_PRICES')
         else:
             risk_cap = Decimal('50')
             notional_cap = Decimal('5000')
@@ -89,7 +104,7 @@ def preflight(signal,secret,fx,now=None):
         return result
     result={'status':'SIGNAL_ACCEPTED_RISK_PREVIEW','fingerprint':ref,
             'provider':signal['provider'],'signal_id':signal['signal_id'],
-            'symbol':signal['symbol'],'side':'buy','entry':signal['entry'],
+            'symbol':signal['symbol'],'side':signal['side'],'entry':signal['entry'],
             'stop':signal['stop'],'target':signal['target'], 'quantity':signal['quantity'],
             'orders_sent':0,'next_step':'Independent broker account and current-price checks required before execution'}
     from gate_a_signal import persist_signal_copy_preflight

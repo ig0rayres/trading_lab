@@ -30,10 +30,17 @@ class BrokerSnapshotTests(unittest.TestCase):
         self.assertTrue(s['has_pending_orders'])
         self.assertFalse(s['execution_authorized'])
 
+    def test_short_position_accepted(self):
+        p = [{'symbol': 'AAPL', 'side': 'short', 'market_value': '-500', 'asset_class': 'us_equity'}]
+        s = build_snapshot(self.account(), p, [], 5)
+        self.assertEqual(s['positions'][0]['side'], 'short')
+        self.assertEqual(s['positions'][0]['notional_brl'], '2500')
+
     def test_rejects_invalid_broker_data(self):
-        invalid = ([{'symbol': 'AAPL', 'side': 'short', 'market_value': '-20', 'asset_class': 'us_equity'}],
-                   [{'symbol': 'AAPL', 'side': 'long', 'market_value': '10', 'asset_class': 'unknown'}],
-                   [{'symbol': 'AAPL', 'side': 'long', 'market_value': '10', 'asset_class': 'us_equity'}] * 2)
+        invalid = (
+            [{'symbol': 'AAPL', 'side': 'long', 'market_value': '10', 'asset_class': 'unknown'}],
+            [{'symbol': 'AAPL', 'side': 'long', 'market_value': '10', 'asset_class': 'us_equity'}] * 2,
+        )
         for items in invalid:
             with self.subTest(items=items), self.assertRaises(ValueError):
                 build_snapshot(self.account(), items, [], 5)

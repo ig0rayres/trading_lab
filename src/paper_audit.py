@@ -38,7 +38,13 @@ def validate_env(env):
 
 
 def get_json(endpoint, env, opener=urlopen):
-    if endpoint not in ('/v2/account', '/v2/positions', '/v2/orders?status=open&limit=500'):
+    allow_exact = (
+        '/v2/account',
+        '/v2/positions',
+        '/v2/orders?status=open&limit=500',
+        '/v2/clock',
+    )
+    if endpoint not in allow_exact and not str(endpoint).startswith('/v2/assets/'):
         raise ValueError('GET endpoint not allowlisted')
     req = Request(PAPER_URL + endpoint, headers={
         'APCA-API-KEY-ID': env['ALPACA_API_KEY'],
@@ -48,7 +54,37 @@ def get_json(endpoint, env, opener=urlopen):
         return json.load(response)
 
 
-def audit(account, positions, orders, fx):
+def short_sell_asset_block(
+    symbol: str,
+    env: dict,
+    broker_get=None,
+) -> str | None:
+    from us_equity_symbol import normalize_us_symbol  # noqa: PLC0415
+
+    canonical = normalize_us_symbol(str(symbol or ''))
+    if canonical is None:
+        return 'INVALID_SYMBOL'
+    getter = broker_get or get_json
+    try:
+        asset = getter(f'/v2/assets/{canonical}', env)
+    except Exception:
+        return 'ASSET_FETCH_FAILED'
+    reasons = shortable_asset_reasons(asset)
+    return reasons[0] if reasons else None
+
+
+def shortable_asset_reasons(asset: dict) -> list[str]:
+    if not isinstance(asset, dict):
+        return ['NOT_SHORTABLE']
+    reasons: list[str] = []
+    if not asset.get('shortable'):
+        reasons.append('NOT_SHORTABLE')
+    if not asset.get('easy_to_borrow'):
+        reasons.append('NOT_EASY_TO_BORROW')
+    return reasons
+
+
+def audit(account, positions, orders, fx, *, short_paper_enabled: bool | None = None):
     cap_brl = Decimal('5000')
     cap_usd = cap_brl / fx
     risk_usd = Decimal('50') / fx
@@ -70,7 +106,11 @@ def audit(account, positions, orders, fx):
     if account.get('currency') != 'USD': flags.append('CURRENCY_NOT_USD')
     if account.get('trading_blocked'): flags.append('BROKER_TRADING_BLOCKED')
     if len(positions) > 3: flags.append('OVER_THREE_POSITIONS')
-    if short_symbols: flags.append('SHORT_POSITION_FOUND')
+    short_on = short_paper_enabled
+    if short_on is None:
+        short_on = os.environ.get('PAPER_SHORT_ENABLED', 'true').lower() == 'true'
+    if short_symbols and not short_on:
+        flags.append('SHORT_POSITION_FOUND')
     if long_exposure > cap_usd: flags.append('CAPITAL_LIMIT_EXCEEDED')
     if orders: flags.append('OPEN_ORDERS_REQUIRE_REVIEW')
     if equity <= 0 or cash < 0: flags.append('ACCOUNT_EQUITY_OR_CASH_INVALID')
@@ -95,6 +135,8 @@ def audit(account, positions, orders, fx):
         'notes': ['Read-only snapshot; cannot enforce limits on future orders.',
                   'Swing-trade gaps may exceed planned stop loss.',
                   'FX is a user-supplied reference rate, not a live quote.']
+                  + ([f'SHORT_POSITION_FOUND informational: {short_symbols}']
+                     if short_symbols and short_on else []),
     }
 
 

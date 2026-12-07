@@ -164,6 +164,68 @@ def build_paper_observability(
     }
 
 
+def build_demo_operational_status(
+    *,
+    flags: dict[str, Any] | None,
+    copy: dict[str, Any] | None,
+    paper_obs: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Honest demo/paper readiness: internal path vs external C2 API blockers."""
+    copy = copy or {}
+    flags = flags or {}
+    paper_obs = paper_obs or {}
+    internal_issues: list[str] = []
+    external: list[str] = []
+    demo_on = (
+        flags.get('demo_operation_on') is True
+        or paper_obs.get('demo_operation_on') is True
+    )
+    if not demo_on:
+        internal_issues.append('demo_operation_off')
+    if flags.get('kill_switch_on') is True or paper_obs.get('kill_switch_on') is True:
+        internal_issues.append('kill_switch_on')
+    pre = copy.get('preapproval') if isinstance(copy.get('preapproval'), dict) else {}
+    n_adopted = len(pre.get('adopted_queue') or []) if isinstance(pre, dict) else 0
+    loop = copy.get('demo_loop_status') if isinstance(copy.get('demo_loop_status'), dict) else {}
+    approved = loop.get('approved_ids') if isinstance(loop.get('approved_ids'), list) else []
+    if n_adopted < 1 and len(approved) < 1:
+        internal_issues.append('no_pearl_adoption')
+    snap = copy.get('c2_active_orders_snapshot')
+    if not isinstance(snap, dict):
+        internal_issues.append('no_c2_active_snapshot')
+    else:
+        note = str(snap.get('note') or '').strip()
+        if note.startswith('C2_API_') or note.startswith('C2_FEED_'):
+            external.append(note)
+    ledger = paper_obs.get('ledger') if isinstance(paper_obs.get('ledger'), dict) else {}
+    if not ledger.get('ledger_connected'):
+        internal_issues.append('ledger_unavailable')
+    internal_ok = not internal_issues
+    c2_poll_ok = internal_ok and not external
+    if internal_ok and external:
+        headline = (
+            'Demo operacional (paper): pérola e laços OK. '
+            'Collective2 API bloqueada — poll de ordens C2 indisponível até chave/conta C2 válida. '
+            'TradingView/ledger continuam no fluxo documentado. Live desligado.'
+        )
+        level = 'ok_with_external'
+    elif internal_ok:
+        headline = 'Demo operacional OK (paper, live desligado).'
+        level = 'ok'
+    else:
+        headline = 'Demo não operacional: ' + ', '.join(internal_issues)
+        level = 'blocked'
+    return {
+        'level': level,
+        'internal_ok': internal_ok,
+        'c2_poll_ok': c2_poll_ok,
+        'internal_issues': internal_issues,
+        'external_blockers': external,
+        'headline_pt': headline,
+        'as_of': datetime.now(timezone.utc).isoformat(),
+    }
+
+
 def signal_destination(
     *,
     event_status: str | None,
@@ -1933,12 +1995,18 @@ def build_panel_bundle(
         open_orders=open_orders,
         conn_factory=conn_factory,
     )
+    demo_operational = build_demo_operational_status(
+        flags=flags,
+        copy=copy_block,
+        paper_obs=paper_observability,
+    )
     bundle: dict[str, Any] = {
         'generated_at': datetime.now(timezone.utc).isoformat(),
         'signals': signals,
         'open_orders': open_orders,
         'order_history': order_history,
         'paper_observability': paper_observability,
+        'demo_operational_status': demo_operational,
         'prodigy': {
             'ranking': None,
             'copied_signals': research_copies,

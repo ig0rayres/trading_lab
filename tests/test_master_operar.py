@@ -116,6 +116,26 @@ class PaperObservabilityTests(unittest.TestCase):
         self.assertEqual(order_status_counts(rows)['queued_intent'], 1)
 
 
+class DemoOperationalStatusTests(unittest.TestCase):
+    def test_ok_with_external_c2(self):
+        from panel_ops_data import build_demo_operational_status
+
+        status = build_demo_operational_status(
+            flags={'demo_operation_on': True, 'kill_switch_on': False},
+            copy={
+                'preapproval': {'adopted_queue': [{'provider_id': '1'}]},
+                'c2_active_orders_snapshot': {'note': 'C2_API_HTTP_403'},
+                'demo_loop_status': {'approved_ids': ['1']},
+            },
+            paper_obs={
+                'ledger': {'ledger_connected': True},
+            },
+        )
+        self.assertTrue(status['internal_ok'])
+        self.assertFalse(status['c2_poll_ok'])
+        self.assertEqual(status['level'], 'ok_with_external')
+
+
 class RawC2IdsCacheTests(unittest.TestCase):
     def test_discover_cache_reuses_list(self):
         from panel_ops_data import _RAW_C2_IDS_CACHE, discover_c2_strategy_ids_from_raw

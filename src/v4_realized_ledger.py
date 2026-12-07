@@ -21,6 +21,10 @@ def positive(value, label, allow_zero=False):
     return result
 
 
+def _book_for(holdings, symbol):
+    return holdings.setdefault(symbol, {'long': [], 'short': []})
+
+
 def calculate(payload):
     if not isinstance(payload, dict) or not isinstance(payload.get('activities'), list):
         raise ValueError('INVALID_ACTIVITIES')
@@ -50,33 +54,57 @@ def calculate(payload):
         if 'fee' not in item:
             raise ValueError('UNKNOWN_FEES')
         fee = positive(item['fee'], 'FEE', allow_zero=True)
-        lots = holdings.setdefault(symbol, [])
+        book = _book_for(holdings, symbol)
         if side == 'buy':
-            lots.append([quantity, price + fee / quantity])
-            events.append({'id': ident, 'symbol': symbol, 'type': 'open_or_add', 'qty': str(quantity)})
+            remain = quantity
+            while remain and book['short']:
+                lotqty, unitcost = book['short'][0]
+                take = min(remain, lotqty)
+                pnl = take * (unitcost - price) - fee * take / quantity
+                realized += pnl
+                remain -= take
+                if take == lotqty:
+                    book['short'].pop(0)
+                else:
+                    book['short'][0][0] -= take
+                events.append({
+                    'id': ident, 'symbol': symbol, 'type': 'cover_short',
+                    'qty': str(take), 'realized_pnl': str(pnl), 'currency': currency,
+                })
+            if remain:
+                book['long'].append([remain, price + fee / quantity])
+                events.append({'id': ident, 'symbol': symbol, 'type': 'open_or_add', 'qty': str(remain)})
             continue
-        available = sum((lot[0] for lot in lots), Decimal('0'))
-        if quantity > available:
-            raise ValueError('SHORT_OR_MISSING_BUY_HISTORY')
-        remain, cost = quantity, Decimal('0')
-        while remain:
-            lotqty, unitcost = lots[0]
+        remain = quantity
+        while remain and book['long']:
+            lotqty, unitcost = book['long'][0]
             take = min(remain, lotqty)
-            cost += take * unitcost
+            pnl = take * price - fee * take / quantity - take * unitcost
+            realized += pnl
             remain -= take
             if take == lotqty:
-                lots.pop(0)
+                book['long'].pop(0)
             else:
-                lots[0][0] -= take
-        pnl = quantity * price - fee - cost
-        realized += pnl
-        events.append({'id': ident, 'symbol': symbol, 'type': 'partial_or_full_close',
-                       'qty': str(quantity), 'realized_pnl': str(pnl), 'currency': currency})
+                book['long'][0][0] -= take
+            events.append({
+                'id': ident, 'symbol': symbol, 'type': 'partial_or_full_close',
+                'qty': str(take), 'realized_pnl': str(pnl), 'currency': currency,
+            })
+        if remain:
+            book['short'].append([remain, price - fee / quantity])
+            events.append({'id': ident, 'symbol': symbol, 'type': 'open_short', 'qty': str(remain)})
+    open_positions = {}
+    for sym, book in holdings.items():
+        long_qty = sum((lot[0] for lot in book['long']), Decimal('0'))
+        short_qty = sum((lot[0] for lot in book['short']), Decimal('0'))
+        net = long_qty - short_qty
+        if net:
+            open_positions[sym] = str(net)
     return {'schema_version': 'v4-activity-fifo-ledger-1', 'mode': 'READ_ONLY',
             'source': 'SUPPLIED_ACTIVITY_HISTORY', 'currency': currency,
             'realized_pnl_calculated': str(realized), 'realized_pnl_verified': False,
             'broker_reconciled': False, 'fees_supplied_not_verified': True,
-            'open_positions': {k: str(sum((lot[0] for lot in v), Decimal('0'))) for k, v in holdings.items() if v},
+            'open_positions': open_positions,
             'events': events, 'execution_authorized': False, 'orders_sent': 0}
 
 

@@ -32,20 +32,21 @@ def build_snapshot(account, positions, orders, fx, *, at=None):
     for p in positions:
         if not isinstance(p, dict) or not isinstance(p.get('symbol'), str) or not p['symbol'].strip():
             raise ValueError('INVALID_POSITION')
-        if p.get('side') != 'long':
+        side = str(p.get('side', 'long')).lower()
+        if side not in ('long', 'short'):
             raise ValueError('SHORT_POSITION')
         symbol = p['symbol'].strip().upper()
         if symbol in seen:
             raise ValueError('DUPLICATE_POSITION')
         seen.add(symbol)
-        value = amount(p['market_value'])
+        value = abs(amount(p['market_value']))
         if value <= 0:
             raise ValueError('INVALID_MARKET_VALUE')
         asset_class = p.get('asset_class')
         market = {'us_equity': 'US_EQUITY', 'crypto': 'CRYPTO'}.get(asset_class)
         if market is None:
             raise ValueError('UNKNOWN_ASSET_CLASS')
-        normalized.append({'market': market, 'symbol': symbol,
+        normalized.append({'market': market, 'symbol': symbol, 'side': side,
                            'notional_brl': str(value * fx),
                            # Stop risk cannot be inferred from broker market value.
                            'planned_risk_brl': None})

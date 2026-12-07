@@ -16,6 +16,8 @@ ENDPOINT = 'https://query1.finance.yahoo.com/v8/finance/chart/'
 MAX_BYTES = 3_000_000
 INTERVALS = {'1d', '1h'}
 RANGES = {'5d', '1mo', '3mo'}
+from us_equity_symbol import normalize_us_symbol, yahoo_chart_symbol
+
 US_SYMBOL = re.compile(r'^[A-Z][A-Z0-9.]{0,9}$')
 B3_SYMBOL = re.compile(r'^[A-Z]{4}[0-9]{1,2}$')
 
@@ -35,8 +37,10 @@ def validate_symbol(market, symbol):
         raise ValueError('INVALID_SYMBOL')
     if market == 'B3_EQUITY' and B3_SYMBOL.fullmatch(symbol):
         return symbol + '.SA', 'BRL'
-    if market == 'US_EQUITY' and US_SYMBOL.fullmatch(symbol):
-        return symbol, 'USD'
+    if market == 'US_EQUITY':
+        canonical = normalize_us_symbol(symbol)
+        if canonical is not None:
+            return yahoo_chart_symbol(canonical), 'USD'
     raise ValueError('INVALID_MARKET_OR_SYMBOL')
 
 

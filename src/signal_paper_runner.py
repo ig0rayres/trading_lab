@@ -113,7 +113,19 @@ def risk_check(signal, account, positions, open_orders, fx, env):
     try:
         entry, stop, target = (amount(signal[k]) for k in ('entry','stop','target'))
         qty=signal['quantity']
-        if type(qty)!=int or qty<1 or entry<=stop or stop<=0 or target<=entry:
+        side = str(signal.get('side') or 'buy').lower()
+        market = signal.get('market', 'US_EQUITY')
+        if type(qty)!=int or qty<1:
+            reasons.append('INVALID_TICKET')
+        elif side == 'sell' and market == 'US_EQUITY':
+            if not (stop > entry > 0 and entry > target):
+                reasons.append('INVALID_TICKET')
+            else:
+                if qty * (stop - entry) > per_trade:
+                    reasons.append('TRADE_RISK_LIMIT')
+                if qty * entry > cap:
+                    reasons.append('CAPITAL_LIMIT')
+        elif entry<=stop or stop<=0 or target<=entry:
             reasons.append('INVALID_TICKET')
         else:
             if qty*(entry-stop)>per_trade: reasons.append('TRADE_RISK_LIMIT')
@@ -126,7 +138,6 @@ def risk_check(signal, account, positions, open_orders, fx, env):
             reasons.append('MAX_POSITIONS')
         if open_orders: reasons.append('OPEN_ORDERS_REQUIRE_REVIEW')
         if any(x.get('symbol')==signal['symbol'] for x in positions): reasons.append('DUPLICATE_SYMBOL')
-        if any(x.get('side')!='long' for x in positions): reasons.append('SHORT_EXPOSURE')
         exposure=sum((abs(amount(x['market_value'])) for x in positions),Decimal(0))
         if exposure + entry*qty>cap: reasons.append('TOTAL_CAP_EXCEEDED')
         if amount(account.get('cash',0))<entry*qty: reasons.append('INSUFFICIENT_CASH')
@@ -152,7 +163,7 @@ def risk_check(signal, account, positions, open_orders, fx, env):
                 # A snapshot must be anchored to the currently observed US broker state.
                 if snapshot.get('alpaca_positions_count') != len(positions) or snapshot.get('alpaca_open_orders_count') != len(open_orders):
                     reasons.append('V4_BROKER_SNAPSHOT_MISMATCH')
-                candidate = {'market':signal.get('market', 'US_EQUITY'), 'symbol':signal['symbol'], 'side':'buy',
+                candidate = {'market':signal.get('market', 'US_EQUITY'), 'symbol':signal['symbol'], 'side':signal.get('side','buy'),
                              'verified':True, 'trading_mode':'PAPER', 'quantity':qty,
                              'entry_brl':str(entry*fx), 'stop_brl':str(stop*fx),
                              'prodigy':signal.get('provider') in set(filter(None,env.get('PRODIGY_PROVIDERS','').split(',')))}
@@ -223,7 +234,7 @@ def demo_market_risk_check(signal, env, fx, adapter, market: str) -> list[str]:
 
 def make_order(signal, fp):
     return {'symbol':signal['symbol'],'qty':str(signal['quantity']),
-            'side':'buy','type':'limit','limit_price':str(signal['entry']),
+            'side':str(signal.get('side') or 'buy'),'type':'limit','limit_price':str(signal['entry']),
             'time_in_force':'day','order_class':'bracket',
             'take_profit':{'limit_price':str(signal['target'])},
             'stop_loss':{'stop_price':str(signal['stop'])},

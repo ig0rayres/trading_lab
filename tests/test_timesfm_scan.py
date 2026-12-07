@@ -331,6 +331,30 @@ class TimesFmPanelRenderTests(unittest.TestCase):
         self.assertIn('critérios vazios: só sugestão', html)
 
 
+class TimesFmInferTimeoutTests(unittest.TestCase):
+    def test_infer_timeout_unavailable(self):
+        import time
+
+        def _closes(market, symbol, **_kw):
+            return [1.0, 2.0, 3.0, 4.0], None
+
+        def _slow(_series, *, horizon, checkpoint):
+            time.sleep(1.5)
+            return [{'point': [5.0], 'q10': [0.5], 'q90': [6.0]}]
+
+        with tempfile.TemporaryDirectory() as d:
+            with patch.dict(os.environ, {'TIMESFM_INFER_TIMEOUT_SEC': '1'}, clear=False):
+                snap = scan(
+                    Path(d),
+                    checkpoint='fake',
+                    horizon=2,
+                    forecaster=_slow,
+                    closes_fn=_closes,
+                )
+            self.assertEqual(snap['status'], 'UNAVAILABLE')
+            self.assertEqual(snap['note'], 'INFER_TIMEOUT')
+
+
 class TimesFmSourceGuardTests(unittest.TestCase):
     def test_no_paper_gateway_imports(self):
         repo = Path(__file__).resolve().parents[1] / 'src'

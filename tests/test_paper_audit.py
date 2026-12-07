@@ -33,7 +33,17 @@ class PaperTests(unittest.TestCase):
     def test_short_and_orders_detected(self):
         r=audit({'status':'ACTIVE','currency':'USD','equity':'5000','cash':'5000'},
                 [{'side':'short','symbol':'TSLA','market_value':'-20'}],[{'id':'x'}],Decimal('5'))
-        self.assertIn('SHORT_POSITION_FOUND',r['flags'])
+        self.assertNotIn('SHORT_POSITION_FOUND', r['flags'])
+        self.assertTrue(any('SHORT_POSITION_FOUND' in n for n in r['notes']))
         self.assertIn('OPEN_ORDERS_REQUIRE_REVIEW',r['flags'])
+
+    def test_assets_endpoint_allowlisted(self):
+        import io
+
+        def opener(_req, timeout=15):
+            return io.BytesIO(b'{"shortable": true, "easy_to_borrow": true}')
+
+        payload = get_json('/v2/assets/AAPL', BASE, opener=opener)
+        self.assertTrue(payload['shortable'])
 
 if __name__=='__main__':unittest.main()

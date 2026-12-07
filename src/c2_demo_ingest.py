@@ -16,6 +16,7 @@ from typing import Any
 from panel_ops_data import resolve_c2_paper_copy_approved_ids
 from risk_control_flags import fetch_control_flags
 from signal_copy import sign
+from us_equity_symbol import normalize_us_symbol
 
 _QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
 _REPORT_NAME = 'active-orders-latest.json'
@@ -30,14 +31,26 @@ def execution_authorized() -> bool:
 
 def _symbol_from_c2(row: dict[str, Any]) -> str | None:
     raw = str(row.get('ExchangeSymbol') or row.get('C2Symbol') or '').strip()
-    if not raw:
-        return None
-    if ':' in raw:
-        raw = raw.split(':', 1)[1]
-    raw = raw.upper().replace('.', '')
-    if re.fullmatch(r'[A-Z]{1,5}', raw):
-        return raw
+    return normalize_us_symbol(raw)
+
+
+_OPEN_LONG = frozenset({'BUY', 'BTO'})
+_OPEN_SHORT = frozenset({'SELL', 'SSHORT', 'STO'})
+_CLOSE_LONG = frozenset({'STC'})
+_COVER_SHORT = frozenset({'BTC'})
+
+
+def _c2_action_token(row: dict[str, Any]) -> str | None:
+    for key in ('Action', 'BuySell', 'Side'):
+        raw = row.get(key)
+        if raw is not None and str(raw).strip():
+            return str(raw).strip().upper()
     return None
+
+
+def is_c2_exit_action(row: dict[str, Any]) -> bool:
+    action = _c2_action_token(row)
+    return action in _CLOSE_LONG or action in _COVER_SHORT
 
 
 def _decimal_str(value: Any) -> str | None:
@@ -62,6 +75,15 @@ def map_c2_active_order_to_ticket(
     now: datetime | None = None,
 ) -> tuple[dict[str, Any] | None, str | None]:
     """Build unsigned signal body fields; caller signs with secret."""
+    action = _c2_action_token(row) or 'BUY'
+    if action in _CLOSE_LONG or action in _COVER_SHORT:
+        return None, 'C2_EXIT_NOT_ENTRY'
+    if action in _OPEN_SHORT:
+        side = 'sell'
+    elif action in _OPEN_LONG:
+        side = 'buy'
+    else:
+        return None, 'C2_SIDE_UNKNOWN'
     sym = _symbol_from_c2(row)
     if not sym:
         return None, 'C2_SYMBOL_MISSING'
@@ -72,11 +94,16 @@ def map_c2_active_order_to_ticket(
     try:
         entry_f = float(entry)
         stop_f = float(stop)
-        if not (entry_f > stop_f > 0):
+        if side == 'sell':
+            if not (stop_f > entry_f > 0):
+                return None, 'C2_INVALID_PRICES'
+            target = str(round(entry_f - (stop_f - entry_f), 4))
+        elif not (entry_f > stop_f > 0):
             return None, 'C2_INVALID_PRICES'
+        else:
+            target = str(round(entry_f + (entry_f - stop_f), 4))
     except ValueError:
         return None, 'C2_INVALID_PRICES'
-    target = str(round(entry_f + (entry_f - stop_f), 4))
     qty_raw = row.get('Quantity') or row.get('FilledQuantity') or row.get('RemainingQuantity')
     try:
         qty = int(qty_raw)
@@ -92,13 +119,67 @@ def map_c2_active_order_to_ticket(
         'provider': f'collective2-{strategy_id}',
         'signal_id': f'c2-{strategy_id}-{signal_id}',
         'symbol': sym,
-        'side': 'buy',
+        'side': side,
         'asset_class': 'us_equity',
         'market': 'US_EQUITY',
         'sent_at_utc': now.isoformat(),
         'entry': entry,
         'stop': stop,
         'target': target,
+        'quantity': qty,
+        'ttl_seconds': 30,
+        'strategy_key': 'signal_copy',
+    }
+    return body, None
+
+
+def map_c2_close_to_ticket(
+    row: dict[str, Any],
+    *,
+    strategy_id: str,
+    positions: list[dict[str, Any]] | None,
+    now: datetime | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Explicit C2 STC/BTC close — not a new entry ticket."""
+    action = _c2_action_token(row)
+    if action not in _CLOSE_LONG and action not in _COVER_SHORT:
+        return None, 'C2_EXIT_NOT_ENTRY'
+    sym = _symbol_from_c2(row)
+    if not sym:
+        return None, 'C2_SYMBOL_MISSING'
+    if not isinstance(positions, list):
+        return None, 'NO_POSITION_TO_CLOSE'
+    pos = next((p for p in positions if str(p.get('symbol', '')).upper() == sym), None)
+    if not pos:
+        return None, 'NO_POSITION_TO_CLOSE'
+    pos_side = str(pos.get('side', 'long')).lower()
+    if action in _CLOSE_LONG and pos_side != 'long':
+        return None, 'NO_POSITION_TO_CLOSE'
+    if action in _COVER_SHORT and pos_side != 'short':
+        return None, 'NO_POSITION_TO_CLOSE'
+    try:
+        qty = int(pos.get('qty') or pos.get('quantity') or 0)
+    except (TypeError, ValueError):
+        return None, 'NO_POSITION_TO_CLOSE'
+    if qty < 1:
+        return None, 'NO_POSITION_TO_CLOSE'
+    side = 'sell' if action in _CLOSE_LONG else 'buy'
+    entry = _decimal_str(row.get('LimitPrice') or row.get('AvgFillPrice') or pos.get('current_price'))
+    if not entry:
+        entry = '1'
+    now = now or datetime.now(timezone.utc)
+    signal_id = str(row.get('SignalId') or row.get('OrderId') or row.get('Id') or 'close')
+    body: dict[str, Any] = {
+        'provider': f'collective2-{strategy_id}',
+        'signal_id': f'c2-close-{strategy_id}-{signal_id}',
+        'symbol': sym,
+        'side': side,
+        'asset_class': 'us_equity',
+        'market': 'US_EQUITY',
+        'sent_at_utc': now.isoformat(),
+        'entry': entry,
+        'stop': entry,
+        'target': entry,
         'quantity': qty,
         'ttl_seconds': 30,
         'strategy_key': 'signal_copy',

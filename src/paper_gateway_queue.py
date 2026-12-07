@@ -119,7 +119,7 @@ def persist_risk_decision(
                         'client_order_id': queue_result['client_order_id'],
                         'broker_order_id': None,
                         'symbol': str(signal.get('symbol', '')).upper()[:32],
-                        'side': 'long',
+                        'side': 'short' if str(signal.get('side') or '').lower() == 'sell' else 'long',
                         'status': 'queued_intent',
                         'qty': signal.get('quantity', 0),
                     },

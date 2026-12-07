@@ -31,10 +31,12 @@ def ingest(payload,secret,queue=QUEUE,now=None):
         return _respond(payload,422,{'status':'REJECTED','reason':'INVALID_PROVIDER'})
     if not re.fullmatch(r'[A-Za-z0-9_.:-]{6,100}',str(payload['signal_id'])):
         return _respond(payload,422,{'status':'REJECTED','reason':'INVALID_SIGNAL_ID'})
-    if payload.get('side')!='buy' or payload.get('asset_class')!='us_equity':
-        return _respond(payload,422,{'status':'REJECTED','reason':'UNSUPPORTED_ASSET_OR_SIDE'})
-    if not _within_regular_session(now):
-        return _respond(payload,422,{'status':'REJECTED','reason':'OUTSIDE_SESSION'})
+    side = payload.get('side')
+    if payload.get('asset_class') != 'us_equity' or side not in ('buy', 'sell'):
+        return _respond(payload, 422, {'status': 'REJECTED', 'reason': 'UNSUPPORTED_ASSET_OR_SIDE'})
+    from us_equity_symbol import normalize_us_symbol  # noqa: PLC0415
+    if normalize_us_symbol(str(payload.get('symbol', ''))) is None:
+        return _respond(payload, 422, {'status': 'REJECTED', 'reason': 'INVALID_SYMBOL'})
     try:
         ts=datetime.fromisoformat(payload['sent_at_utc'].replace('Z','+00:00'))
         if ts.tzinfo is None:raise ValueError()

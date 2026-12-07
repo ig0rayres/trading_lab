@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import json
 import os
 from datetime import datetime, timezone
@@ -170,12 +171,23 @@ def _dedupe_entries(entries: list[dict[str, str]]) -> list[dict[str, str]]:
     return out
 
 
+def _non_us_config_rows(cfg: Path) -> list[dict[str, str]]:
+    return [row for row in _load_universe_config(cfg) if row.get('market') != 'US_EQUITY']
+
+
 def universe(
     root: Path,
     repo_config: Path | None = None,
+    sp500_config: Path | None = None,
 ) -> list[dict[str, str]]:
     cfg = repo_config or Path(__file__).resolve().parents[1] / 'config' / 'universe.json'
-    combined = _load_universe_config(cfg) + _journal_symbols(root)
+    from sp500_universe import universe_rows  # noqa: PLC0415
+
+    try:
+        sp500 = universe_rows(sp500_config)
+    except ValueError:
+        sp500 = []
+    combined = sp500 + _non_us_config_rows(cfg) + _journal_symbols(root)
     return _dedupe_entries(combined)
 
 
@@ -222,6 +234,29 @@ def _forecast_row(
     }
 
 
+def _infer_timeout_sec() -> int:
+    try:
+        return int(os.environ.get('TIMESFM_INFER_TIMEOUT_SEC', '450'))
+    except ValueError:
+        return 450
+
+
+def _forecast_with_timeout(
+    forecaster: Callable[..., list[dict[str, Any]] | None],
+    series_list: list[list[float]],
+    *,
+    horizon: int,
+    checkpoint: str,
+) -> list[dict[str, Any]] | None:
+    timeout = _infer_timeout_sec()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        fut = pool.submit(forecaster, series_list, horizon=horizon, checkpoint=checkpoint)
+        try:
+            return fut.result(timeout=timeout), None
+        except concurrent.futures.TimeoutError:
+            return None, 'INFER_TIMEOUT'
+
+
 def _unavailable_snapshot(*, horizon: int, note: str, model_id: str | None = None) -> dict[str, Any]:
     snap: dict[str, Any] = {
         'as_of': datetime.now(timezone.utc).isoformat(),
@@ -257,20 +292,47 @@ def scan(
     series_list: list[list[float]] = []
     index_map: list[dict[str, str]] = []
     skipped: list[dict[str, str]] = []
+    fetch_state: dict[str, bool] = {'rate_limited': False}
+    series_cache: dict[str, tuple[float, list[float]]] = {}
     for entry in entries:
-        closes, reason = closes_fn(entry['market'], entry['symbol'])
+        if fetch_state.get('rate_limited'):
+            skipped.append({
+                'symbol': entry['symbol'],
+                'market': entry['market'],
+                'reason': 'YAHOO_RATE_LIMIT',
+            })
+            continue
+        closes, reason = closes_fn(
+            entry['market'],
+            entry['symbol'],
+            fetch_state=fetch_state,
+            cache=series_cache,
+            cache_ttl_sec=_scan_interval_sec(),
+        )
         if closes is None:
             skipped.append({
                 'symbol': entry['symbol'],
                 'market': entry['market'],
                 'reason': reason or 'SERIES_UNAVAILABLE',
             })
+            if reason == 'YAHOO_RATE_LIMIT':
+                fetch_state['rate_limited'] = True
             continue
         series_list.append(closes)
         index_map.append(entry)
-    paths = forecaster(series_list, horizon=horizon, checkpoint=checkpoint) if series_list else []
+    infer_note: str | None = None
+    if series_list:
+        paths, infer_note = _forecast_with_timeout(
+            forecaster, series_list, horizon=horizon, checkpoint=checkpoint,
+        )
+    else:
+        paths = []
     if paths is None:
-        snap = _unavailable_snapshot(horizon=horizon, note='RUNTIME_UNAVAILABLE', model_id=checkpoint)
+        snap = _unavailable_snapshot(
+            horizon=horizon,
+            note=infer_note or 'RUNTIME_UNAVAILABLE',
+            model_id=checkpoint,
+        )
         snap['skipped'] = skipped
         _write_forecasts(root, snap)
         return snap
@@ -381,12 +443,19 @@ def _annotate_inner(signal: dict[str, Any] | None, snapshot: dict[str, Any] | No
 
 
 def _agreement_for_side(side: str, direction: str) -> str:
-    if side != 'buy':
+    side = str(side or 'buy').lower()
+    if side == 'buy':
+        if direction == 'up':
+            return 'concorda'
+        if direction == 'down':
+            return 'discorda'
         return 'neutro'
-    if direction == 'up':
-        return 'concorda'
-    if direction == 'down':
-        return 'discorda'
+    if side == 'sell':
+        if direction == 'down':
+            return 'concorda'
+        if direction == 'up':
+            return 'discorda'
+        return 'neutro'
     return 'neutro'
 
 
@@ -408,6 +477,18 @@ def _size_upstream_inner(
     fx: float,
     load: Callable[..., Any] | None,
 ) -> tuple[int | None, str | None]:
+    direction = str(row.get('direction') or 'up').lower()
+    if direction == 'down':
+        from short_size import size_short_trade  # noqa: PLC0415
+
+        plan = {
+            'symbol': row['symbol'],
+            'side': 'sell',
+            'entry': float(row['last_close']),
+            'stop': float(row.get('stop_ref') or row['last_close']),
+            'target': float(row['point_end']),
+        }
+        return size_short_trade(plan, Decimal(str(fx)))
     if load is None:
         from original import load_original as load  # noqa: PLC0415
     orig = load()

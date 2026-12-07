@@ -38,9 +38,14 @@ class FillPositionCheckTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare(p, [])
 
-    def test_short_position_rejected(self):
-        with self.assertRaises(ValueError):
-            compare(payload(), [{'symbol': 'AAPL', 'side': 'short', 'qty': '1.5'}])
+    def test_short_position_negative_net_ok(self):
+        p = {
+            'source': 'ALPACA_PAPER_ACTIVITIES_GET',
+            'complete': False,
+            'activities': [{'id': '1', 'symbol': 'AAPL', 'side': 'sell', 'qty': '2'}],
+        }
+        r = compare(p, [{'symbol': 'AAPL', 'side': 'short', 'qty': '2'}])
+        self.assertTrue(r['position_quantities_match'])
 
     def test_untrusted_activity_source_rejected(self):
         p = payload()

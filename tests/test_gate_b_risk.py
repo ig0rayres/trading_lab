@@ -102,6 +102,24 @@ class GateBRiskTest(unittest.TestCase):
         self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 6.0)
         self.assertEqual(cfg['max_trades_per_day'], 2)
 
+    def test_short_bracket_side_and_pass(self):
+        sig = _signal(entry='100', stop='102', target='96')
+        sig['side'] = 'sell'
+        order = gb.signal_to_bracket_order(sig)
+        self.assertEqual(order['side'], 'sell')
+        d = gb.evaluate_signed_signal(
+            sig, fx=self.fx, now=self.now, strategy_phase='paper_limited',
+        )
+        self.assertEqual(d['decision'], 'paper_allowed')
+
+    def test_short_poor_rr_rejected(self):
+        sig = _signal(entry='100', stop='101', target='99')
+        sig['side'] = 'sell'
+        d = gb.evaluate_signed_signal(
+            sig, fx=self.fx, now=self.now, strategy_phase='paper_limited',
+        )
+        self.assertEqual(d['decision'], 'rejected')
+
     def test_b3_outside_session_blocked(self):
         sig = _signal()
         sig['asset_class'] = 'b3_equity'

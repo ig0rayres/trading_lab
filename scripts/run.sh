@@ -119,6 +119,14 @@ case "${1:-idle}" in
    shift
    exec python3 /app/src/c2_demo_ingest.py "$@"
    ;;
+ timesfm-scan)
+   shift
+   exec python3 /app/src/timesfm_scan.py scan --root "${DASHBOARD_ROOT:-/app/reports}" "$@"
+   ;;
+ timesfm-enqueue)
+   shift
+   exec python3 /app/src/timesfm_scan.py enqueue --root "${DASHBOARD_ROOT:-/app/reports}" "$@"
+   ;;
  c2-signal-feed)
    shift
    exec python3 /app/src/c2_signal_feed.py "$@"

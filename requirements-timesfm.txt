@@ -1,0 +1,4 @@
+# CPU-only TimesFM stack (installed in Docker image only; not in default pytest env).
+torch==2.15.0+cpu
+timesfm[torch]==3.0.2
+numpy==2.5.5

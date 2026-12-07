@@ -41,11 +41,23 @@ _c2_active_feed_supervisor() {
   done
 }
 
+_timesfm_scan_supervisor() {
+  interval="${TIMESFM_SCAN_INTERVAL_SEC:-900}"
+  root="${DASHBOARD_ROOT:-/app/reports}"
+  while true; do
+    echo "v4-ops: timesfm-scan (interval ${interval}s)" >&2
+    /app/scripts/run.sh timesfm-scan --root "$root" || true
+    sleep "${interval}"
+  done
+}
+
 _tv_worker_supervisor() {
   interval="${TV_WORKER_INTERVAL_SEC:-30}"
   while true; do
     echo "v4-ops: c2-demo-ingest --submit (interval ${interval}s)" >&2
     /app/scripts/run.sh c2-demo-ingest --submit || true
+    echo "v4-ops: timesfm-enqueue --submit (interval ${interval}s)" >&2
+    /app/scripts/run.sh timesfm-enqueue --submit || true
     echo "v4-ops: tv-worker --once (interval ${interval}s)" >&2
     /app/scripts/run.sh tv-worker --once || true
     sleep "${interval}"
@@ -71,6 +83,17 @@ fi
 
 if [ "$(printf '%s' "${C2_ACTIVE_FEED_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
   _c2_active_feed_supervisor &
+fi
+
+_timesfm_enabled() {
+  case "$(printf '%s' "${TIMESFM_ENABLED:-}" | tr '[:upper:]' '[:lower:]')" in
+    1|true|yes) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+if _timesfm_enabled; then
+  _timesfm_scan_supervisor &
 fi
 
 if [ "$(printf '%s' "${TV_WORKER_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then

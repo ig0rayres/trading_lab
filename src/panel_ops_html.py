@@ -903,10 +903,136 @@ def _analise_google_body(block: dict[str, Any]) -> str:
     )
 
 
+_TIMESFM_DISCLAIMER = (
+    'TimesFM nunca recusa ordem; só opina. Fonte de sinal só enfileira com interruptor ligado '
+    'e critérios preenchidos, passando pelos mesmos portões.'
+)
+
+_TIMESFM_SETTINGS_SCRIPT = '''
+async function saveTimesfmSettings(ev){
+  ev.preventDefault();
+  const form=document.getElementById('timesfm-settings-form');
+  if(!form)return;
+  const payload={
+    signal_source_on:form.signal_source_on.checked,
+    min_expected_move_pct:form.min_move.value===''?null:Number(form.min_move.value),
+    max_band_pct:form.max_band.value===''?null:Number(form.max_band.value),
+    max_symbols:form.max_symbols.value===''?null:parseInt(form.max_symbols.value,10)};
+  const res=await fetch('/api/timesfm/settings',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+    body:JSON.stringify(payload)});
+  if(res.status===401){location.href='/login';return;}
+  if(!res.ok){alert('Não foi possível salvar.');return;}
+  location.reload();
+}
+document.getElementById('timesfm-settings-form')?.addEventListener('submit',saveTimesfmSettings);
+'''
+
+
+def _criteria_reason_pt(reason: Any) -> str:
+    raw = str(reason or '')
+    if raw == 'CRITERIA_NOT_SET':
+        return 'critérios vazios: só sugestão'
+    return raw
+
+
+def _timesfm_forecasts_table(block: dict[str, Any]) -> str:
+    scan = block.get('scan') if isinstance(block.get('scan'), dict) else {}
+    rows_raw = scan.get('forecasts') or []
+    as_of = esc(scan.get('as_of') or '—')
+    if not rows_raw:
+        return f'<p class="muted">Nenhuma previsão na última varredura ({as_of}).</p>'
+    rows = ''.join(
+        f'<tr><td class="mono">{esc(r.get("symbol"))}</td><td>{esc(r.get("market"))}</td>'
+        f'<td class="mono">{esc(r.get("last_close"))}</td><td class="mono">{esc(r.get("point_end"))}</td>'
+        f'<td>{esc(r.get("expected_move_pct"))}</td><td>{esc(r.get("band_pct"))}</td>'
+        f'<td>{esc(r.get("direction"))}</td><td class="mono">{as_of}</td></tr>'
+        for r in rows_raw
+        if isinstance(r, dict)
+    )
+    head = (
+        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Último</th>'
+        '<th>Previsão fim</th><th>Movimento %</th><th>Faixa %</th><th>Direção</th><th>as_of</th>'
+        '</tr></thead><tbody>'
+    )
+    return f'<h2>Previsões TimesFM</h2>{head}{rows}</tbody></table>'
+
+
+def _timesfm_candidates_table(block: dict[str, Any]) -> str:
+    cand = block.get('candidates') or []
+    if not cand:
+        return '<h2>Candidatos de entrada</h2><p class="muted">Nenhum candidato na última varredura.</p>'
+    rows = ''.join(
+        f'<tr><td class="mono">{esc(c.get("symbol"))}</td><td>{esc(c.get("market"))}</td>'
+        f'<td>{"sim" if c.get("eligible") else "não"}</td>'
+        f'<td>{esc(_criteria_reason_pt(c.get("reason")))}</td></tr>'
+        for c in cand
+        if isinstance(c, dict)
+    )
+    return (
+        '<h2>Candidatos de entrada</h2>'
+        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Elegível</th><th>Motivo</th>'
+        f'</tr></thead><tbody>{rows}</tbody></table>'
+    )
+
+
+def _timesfm_annotations_section(block: dict[str, Any]) -> str:
+    ann = block.get('annotations') or []
+    counts = block.get('agreement_counts') or {}
+    totals = counts.get('totals') if isinstance(counts, dict) else {}
+    if not isinstance(totals, dict):
+        totals = {}
+    summary = (
+        f'concorda {totals.get("concorda", 0)} · discorda {totals.get("discorda", 0)} · '
+        f'neutro {totals.get("neutro", 0)} · sem previsão {totals.get("sem_previsao", 0)}'
+    )
+    rows = ''.join(
+        f'<tr><td class="mono">{esc(a.get("at"))}</td><td class="mono">{esc(a.get("file_id"))}</td>'
+        f'<td>{esc(a.get("status"))}</td><td>{esc(a.get("agreement"))}</td></tr>'
+        for a in ann
+        if isinstance(a, dict)
+    ) or '<tr><td colspan="4">Nenhuma anotação recente.</td></tr>'
+    return (
+        '<h2>Anotações nas ordens</h2>'
+        f'<p class="muted">{esc(summary)}</p>'
+        '<table><thead><tr><th>Hora</th><th>Arquivo</th><th>Status</th><th>Concordância</th>'
+        f'</tr></thead><tbody>{rows}</tbody></table>'
+    )
+
+
+def _timesfm_settings_form(block: dict[str, Any]) -> str:
+    settings = block.get('settings') if isinstance(block.get('settings'), dict) else {}
+    on = 'checked' if settings.get('signal_source_on') else ''
+    min_move = '' if settings.get('min_expected_move_pct') is None else esc(settings.get('min_expected_move_pct'))
+    max_band = '' if settings.get('max_band_pct') is None else esc(settings.get('max_band_pct'))
+    max_sym = '' if settings.get('max_symbols') is None else esc(settings.get('max_symbols'))
+    return (
+        '<h2>Configuração TimesFM</h2>'
+        f'<p class="muted">{esc(_TIMESFM_DISCLAIMER)}</p>'
+        '<form id="timesfm-settings-form">'
+        f'<label><input type="checkbox" name="signal_source_on" {on}> '
+        'Usar TimesFM como fonte de sinal (paper)</label><br>'
+        '<label>Movimento mínimo previsto (%) '
+        f'<input name="min_move" type="number" step="any" value="{min_move}"></label><br>'
+        '<label>Faixa máxima (%) '
+        f'<input name="max_band" type="number" step="any" value="{max_band}"></label><br>'
+        '<label>Máx. ativos por varredura '
+        f'<input name="max_symbols" type="number" step="1" value="{max_sym}"></label><br>'
+        '<button type="submit" class="btn btn-outline">Salvar</button>'
+        '</form>'
+    )
+
+
 def render_analise_google_page(bundle: dict[str, Any]) -> str:
     block = bundle.get('timesfm') if isinstance(bundle.get('timesfm'), dict) else {}
     body = _analise_google_body(block)
-    page_body = f'{body}<p class="muted">{esc(_N43_FOOTER)}</p>'
+    extra = ''.join([
+        _timesfm_forecasts_table(block),
+        _timesfm_candidates_table(block),
+        _timesfm_annotations_section(block),
+        _timesfm_settings_form(block),
+    ])
+    page_body = f'{body}{extra}<p class="muted">{esc(_N43_FOOTER)}</p>'
     return _wrap_panel_page(
         title='Análise Google',
         active='analise_google',
@@ -916,6 +1042,22 @@ def render_analise_google_page(bundle: dict[str, Any]) -> str:
             f'<aside class="research-banner">{esc(_N43_SUBTITLE)}</aside>'
         ),
         body=page_body,
+        scripts=_TIMESFM_SETTINGS_SCRIPT,
+    )
+
+
+def _timesfm_sinais_muted_line(block: dict[str, Any] | None) -> str:
+    data = block if isinstance(block, dict) else {}
+    cand = data.get('candidates') or []
+    n = len(cand)
+    elig = sum(1 for c in cand if isinstance(c, dict) and c.get('eligible'))
+    on = data.get('signal_source_on') or (
+        isinstance(data.get('settings'), dict) and data['settings'].get('signal_source_on')
+    )
+    state = 'ligada' if on else 'desligada'
+    return (
+        f'<p class="muted">TimesFM: {n} candidatos ({elig} elegíveis) · fonte de sinal {state} — '
+        f'<a href="/analise-google">Análise Google</a></p>'
     )
 
 
@@ -1472,6 +1614,7 @@ def _signals_preapproval_section_html(
     preapproval: dict[str, Any],
     *,
     copy: dict[str, Any] | None = None,
+    timesfm_block: dict[str, Any] | None = None,
 ) -> str:
     block = preapproval if isinstance(preapproval, dict) else {}
     discovery = block.get('discovery') if isinstance(block.get('discovery'), dict) else {}
@@ -1522,8 +1665,10 @@ def _signals_preapproval_section_html(
         f'<p class="muted panel-hint">{esc(_CANDIDATES_RELOAD_HINT)}</p>'
         '<div id="reload-feedback" class="inline-alert" aria-live="polite" role="status" hidden></div>'
     )
+    timesfm_line = _timesfm_sinais_muted_line(timesfm_block)
     inner = (
         f'<h2 id="sinais-heading">{esc(_N51_PREAPPROVAL_SECTION)}</h2>'
+        f'{timesfm_line}'
         f'<p class="pearl-criteria" role="note">{esc(_N63_PEARL_CRITERIA)}</p>'
         f'{pearl_cap_banner}'
         f'{partial_banner}'
@@ -1593,6 +1738,7 @@ def render_signals_page(
     preapproval_body = _signals_preapproval_section_html(
         copy.get('preapproval') or {},
         copy=copy,
+        timesfm_block=bundle.get('timesfm') if isinstance(bundle.get('timesfm'), dict) else None,
     )
     inventory_body = _signals_inventory_html(copy.get('inventory') or {})
     c2_body = _signals_collective2_section_html(copy.get('collective2') or {})

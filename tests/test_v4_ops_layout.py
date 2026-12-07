@@ -29,6 +29,24 @@ class V4OpsLayoutTests(unittest.TestCase):
         self.assertIn('PLATFORM_HEALTH_AUTOSTART', body)
         self.assertIn('platform_health.py', body)
 
+    def test_timesfm_scan_supervisor_when_enabled(self):
+        ops = _REPO / 'scripts' / 'v4_ops_main.sh'
+        if not ops.is_file():
+            self.skipTest('v4_ops_main.sh missing')
+        body = ops.read_text(encoding='utf-8')
+        self.assertIn('timesfm-scan', body)
+        self.assertIn('timesfm-enqueue', body)
+        self.assertIn('TIMESFM_SCAN_INTERVAL_SEC', body)
+        self.assertIn('TIMESFM_ENABLED', body)
+
+    def test_run_sh_exposes_timesfm_commands(self):
+        run_sh = _REPO / 'scripts' / 'run.sh'
+        if not run_sh.is_file():
+            self.skipTest('run.sh missing')
+        text = run_sh.read_text(encoding='utf-8')
+        self.assertIn('timesfm-scan)', text)
+        self.assertIn('timesfm-enqueue)', text)
+
     def test_worker_supervisor_does_not_replace_scheduler_exec(self):
         ops = _REPO / 'scripts' / 'v4_ops_main.sh'
         if not ops.is_file():

@@ -1,0 +1,344 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from unittest.mock import patch
+
+from paper_audit import amount as audit_amount
+from signal_copy import validate
+from timesfm_context import forecast_many
+from timesfm_scan import (
+    annotate,
+    candidates,
+    enqueue_once,
+    load_settings,
+    save_settings,
+    scan,
+)
+
+
+class TimesFmScanSettingsTests(unittest.TestCase):
+    def test_save_unknown_field_raises(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError) as ctx:
+                save_settings(Path(d), {'signal_source_on': True, 'extra': 1})
+            self.assertEqual(str(ctx.exception), 'UNKNOWN_FIELD')
+
+    def test_save_and_load_merge_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            saved = save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.5,
+                    'max_band_pct': 8.0,
+                    'max_symbols': 3,
+                },
+            )
+            self.assertEqual(saved['signal_source_on'], True)
+            loaded = load_settings(root)
+            self.assertEqual(loaded['min_expected_move_pct'], 1.5)
+
+
+class TimesFmScanRunTests(unittest.TestCase):
+    def test_scan_disabled_checkpoint(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            snap = scan(root, checkpoint=None, horizon=4)
+            self.assertEqual(snap['status'], 'UNAVAILABLE')
+            self.assertEqual(snap['note'], 'TIMESFM_DISABLED')
+
+    def test_scan_ok_with_fake_forecaster(self):
+        def _closes(market, symbol, **_kw):
+            if market == 'FOREX':
+                return None, 'MARKET_UNSUPPORTED'
+            return [10.0, 11.0, 12.0, 13.0], None
+
+        def _fake(series, *, horizon, checkpoint):
+            self.assertEqual(len(series), 1)
+            return [{'point': [14.0], 'q10': [9.0], 'q90': [15.0]}]
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            universe_path = root / 'config.json'
+            with patch('timesfm_scan.universe') as uni:
+                uni.return_value = [
+                    {'market': 'US_EQUITY', 'symbol': 'AAPL'},
+                    {'market': 'FOREX', 'symbol': 'EURUSD'},
+                ]
+                snap = scan(
+                    root,
+                    checkpoint='stub',
+                    horizon=1,
+                    forecaster=_fake,
+                    closes_fn=_closes,
+                )
+            self.assertEqual(snap['status'], 'OK')
+            self.assertEqual(len(snap['forecasts']), 1)
+            self.assertEqual(snap['forecasts'][0]['direction'], 'up')
+            self.assertEqual(len(snap['skipped']), 1)
+
+    def test_candidates_criteria_empty_not_eligible(self):
+        snap = {
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'up',
+                    'expected_move_pct': 5.0,
+                    'band_pct': 2.0,
+                }
+            ]
+        }
+        settings = {'min_expected_move_pct': None, 'max_band_pct': None}
+        rows = candidates(snap, settings)
+        self.assertEqual(len(rows), 1)
+        self.assertFalse(rows[0]['eligible'])
+        self.assertEqual(rows[0]['reason'], 'CRITERIA_NOT_SET')
+
+
+class TimesFmAnnotateTests(unittest.TestCase):
+    def test_buy_up_concorda(self):
+        snap = {
+            'status': 'OK',
+            'as_of': '2026-01-01T00:00:00+00:00',
+            'forecasts': [{'symbol': 'AAPL', 'direction': 'up', 'expected_move_pct': 1.2}],
+        }
+        out = annotate({'symbol': 'AAPL', 'side': 'buy'}, snap)
+        self.assertEqual(out['agreement'], 'concorda')
+
+    def test_missing_symbol_sem_previsao(self):
+        out = annotate({'symbol': 'ZZZ', 'side': 'buy'}, {'status': 'OK', 'forecasts': []})
+        self.assertEqual(out['agreement'], 'sem_previsao')
+
+
+class TimesFmEnqueueTests(unittest.TestCase):
+    def _snapshot(self, horizon: int = 2) -> dict:
+        return {
+            'status': 'OK',
+            'as_of': datetime.now(timezone.utc).isoformat(),
+            'horizon': horizon,
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'up',
+                    'expected_move_pct': 5.0,
+                    'band_pct': 3.0,
+                    'last_close': 100.0,
+                    'stop_ref': 95.0,
+                    'point_end': 110.0,
+                }
+            ],
+        }
+
+    def test_toggle_off_no_queue_writes(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            q = root / 'queue'
+            q.mkdir()
+            result = enqueue_once(root, dry_run=False, queue_dir=q)
+            self.assertEqual(result['note'], 'SIGNAL_SOURCE_OFF')
+            self.assertEqual(list(q.glob('*.json')), [])
+
+    def test_demo_blocked(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 10.0,
+                    'max_symbols': None,
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value='DEMO_OPERATION_OFF'):
+                result = enqueue_once(root, dry_run=False, queue_dir=root / 'q')
+            self.assertEqual(result['status'], 'BLOCKED')
+            self.assertEqual(result['reject_code'], 'DEMO_OPERATION_OFF')
+
+    def test_enqueue_one_valid_ticket(self):
+        secret = 'x' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 20.0,
+                    'max_symbols': None,
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            q = root / 'queue'
+            q.mkdir()
+
+            def _size(_row, *, fx, load=None):
+                return 1, None
+
+            with patch.dict(os.environ, env, clear=False):
+                with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+                    result = enqueue_once(
+                            root,
+                            dry_run=False,
+                            queue_dir=q,
+                            size_fn=_size,
+                        )
+            self.assertEqual(result['enqueued'], 1)
+            pending = list(q.glob('*.json'))
+            self.assertEqual(len(pending), 1)
+            body = json.loads(pending[0].read_text(encoding='utf-8'))
+            self.assertFalse(validate(body, secret, audit_amount('5.0')))
+
+    def test_dedupe_second_run_zero(self):
+        secret = 'y' * 30
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+
+        def _size(_row, *, fx, load=None):
+            return 5, None
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 0.5,
+                    'max_band_pct': 50.0,
+                    'max_symbols': None,
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            q = root / 'queue'
+            q.mkdir()
+            patches = [
+                patch.dict(os.environ, env, clear=False),
+                patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None),
+            ]
+            for p in patches:
+                p.start()
+            try:
+                enqueue_once(root, dry_run=False, queue_dir=q, size_fn=_size)
+                second = enqueue_once(root, dry_run=False, queue_dir=q, size_fn=_size)
+            finally:
+                for p in patches:
+                    p.stop()
+            self.assertEqual(second['enqueued'], 0)
+
+
+class TimesFmForecastManyTests(unittest.TestCase):
+    @unittest.skipUnless(
+        __import__('importlib').util.find_spec('numpy') is not None,
+        'numpy not installed',
+    )
+    def test_forecast_many_fake_module(self):
+        class _Model:
+            @classmethod
+            def from_pretrained(cls, _ckpt):
+                return cls()
+
+            def compile(self, _cfg):
+                return None
+
+            def forecast(self, *, horizon, inputs):
+                import numpy as np
+
+                n = len(inputs)
+                point = np.full((n, horizon), 42.0, dtype=np.float32)
+                quantiles = np.zeros((n, horizon, 10), dtype=np.float32)
+                quantiles[:, :, 1] = 40.0
+                quantiles[:, :, 9] = 44.0
+                return point, quantiles
+
+        fake = type(sys)('timesfm')
+        fake.TimesFM_2p5_200M_torch = _Model
+        fake.ForecastConfig = lambda **kwargs: kwargs
+        with patch.dict(sys.modules, {'timesfm': fake}):
+            from timesfm_context import _MODEL_CACHE
+
+            _MODEL_CACHE.clear()
+            out = forecast_many([[1.0, 2.0, 3.0, 4.0]], horizon=2, checkpoint='fake-ckpt')
+        self.assertIsNotNone(out)
+        self.assertEqual(out[0]['point'], [42.0, 42.0])
+
+
+class TimesFmPanelRenderTests(unittest.TestCase):
+    def test_analise_google_renders_forecasts_and_settings(self):
+        from panel_ops_html import render_analise_google_page
+
+        bundle = {
+            'timesfm': {
+                'timesfm_status': 'OK',
+                'tips': [],
+                'scan': {
+                    'status': 'OK',
+                    'as_of': '2026-01-01T00:00:00+00:00',
+                    'forecasts': [
+                        {
+                            'symbol': 'AAPL',
+                            'market': 'US_EQUITY',
+                            'last_close': 100,
+                            'point_end': 105,
+                            'expected_move_pct': 5,
+                            'band_pct': 3,
+                            'direction': 'up',
+                        }
+                    ],
+                },
+                'candidates': [
+                    {'symbol': 'AAPL', 'market': 'US_EQUITY', 'eligible': False, 'reason': 'CRITERIA_NOT_SET'},
+                ],
+                'settings': {'signal_source_on': False, 'min_expected_move_pct': None, 'max_band_pct': None, 'max_symbols': None},
+                'annotations': [],
+                'agreement_counts': {'totals': {}},
+            }
+        }
+        html = render_analise_google_page(bundle)
+        self.assertIn('Previsões TimesFM', html)
+        self.assertIn('Configuração TimesFM', html)
+        self.assertIn('timesfm-settings-form', html)
+        self.assertIn('critérios vazios: só sugestão', html)
+
+
+class TimesFmSourceGuardTests(unittest.TestCase):
+    def test_no_paper_gateway_imports(self):
+        repo = Path(__file__).resolve().parents[1] / 'src'
+        for name in ('timesfm_scan.py', 'timesfm_series.py', 'timesfm_context.py'):
+            text = (repo / name).read_text(encoding='utf-8')
+            self.assertNotIn('paper_gateway_queue', text)
+            self.assertNotIn('process_after_gate_b', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

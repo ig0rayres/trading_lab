@@ -581,3 +581,16 @@ Frente `front/sinais-raw-path`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vend
 | `PYTHONPATH=src python3 -m unittest discover -s tests -q` | **753 run, 17 errors, 22 skipped** — errors are pre-existing `load_original` / missing `vendor/day-trader-skill` in worktree, not N90 files |
 
 `test_image_pin.py` is pytest-style; not collected by `unittest discover` (0 tests).
+
+## Sprint N91 — S&P 500 + long/short + adiamento (2026-12-07)
+
+Frente `front/sinais-raw-path`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill` (pin `3d0f4ef`).
+
+| Command | Result |
+|---------|--------|
+| `PYTHONPATH=src python3 -m unittest tests.test_signal_copy tests.test_gate_b_risk … tests.test_panel_ops` (bateria N91.9) | **75 run, OK** (5 skipped upstream) |
+| `PYTHONPATH=src python3 -m unittest discover -s tests -q` | **788 run, OK** (22 skipped) |
+
+Novos módulos cobertos: `tests.test_market_defer`, `tests.test_tradingview_worker`, `TimesFmShortCandidateTests`, `N91PanelLongShortDeferTests`, `test_short_not_shortable_blocks_before_post`.
+
+`rg next_open src/market_defer.py src/tradingview_worker.py` → sem ocorrências. **Não** alegar fill real; HTTP/fila ≠ execução.

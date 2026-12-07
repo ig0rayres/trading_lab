@@ -32,6 +32,82 @@ def _price(value):
     return str(result)
 
 
+def _regular_market_from_meta(meta):
+    if not isinstance(meta, dict):
+        return None, None
+    price = None
+    try:
+        if meta.get('regularMarketPrice') is not None:
+            price = _price(meta['regularMarketPrice'])
+    except ValueError:
+        price = None
+    time_utc = None
+    raw_ts = meta.get('regularMarketTime')
+    if type(raw_ts) is int and raw_ts >= 0:
+        time_utc = datetime.fromtimestamp(raw_ts, timezone.utc).isoformat()
+    return price, time_utc
+
+
+def _chart_result_meta(payload, *, market, symbol):
+    if not isinstance(payload, dict):
+        raise ValueError('INVALID_RESPONSE')
+    try:
+        chart = payload['chart']
+        if chart.get('error') is not None:
+            raise ValueError('PROVIDER_ERROR')
+        results = chart['result']
+        if not isinstance(results, list) or len(results) != 1:
+            raise ValueError('INVALID_RESULTS')
+        meta = results[0]['meta']
+    except (KeyError, IndexError, TypeError) as exc:
+        raise ValueError('INVALID_RESPONSE_SHAPE') from exc
+    query_symbol, currency = validate_symbol(market, symbol)
+    if meta.get('currency') != currency or meta.get('symbol', '').upper() != query_symbol:
+        raise ValueError('SYMBOL_OR_CURRENCY_MISMATCH')
+    if meta.get('instrumentType') not in ('EQUITY', 'ETF'):
+        raise ValueError('UNSUPPORTED_INSTRUMENT')
+    return meta
+
+
+def _us_today_session_open_utc(now_seconds: int):
+    from zoneinfo import ZoneInfo
+
+    now = datetime.fromtimestamp(now_seconds, timezone.utc)
+    ny = now.astimezone(ZoneInfo('America/New_York'))
+    try:
+        from original import load_original
+
+        sess = load_original().entry.session(ny.date())
+    except Exception:
+        return None
+    if sess is None:
+        return None
+    open_t, _close_t = sess
+    open_local = datetime.combine(ny.date(), open_t, tzinfo=ZoneInfo('America/New_York'))
+    return open_local.astimezone(timezone.utc)
+
+
+def _regular_market_time_fresh(price_time_utc: str, now_seconds: int) -> bool:
+    try:
+        price_dt = datetime.fromisoformat(str(price_time_utc).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return False
+    if price_dt.tzinfo is None:
+        price_dt = price_dt.replace(tzinfo=timezone.utc)
+    open_utc = _us_today_session_open_utc(now_seconds)
+    if open_utc is not None:
+        return price_dt >= open_utc
+    from gate_b_session import within_regular_session
+
+    now = datetime.fromtimestamp(now_seconds, timezone.utc)
+    if not within_regular_session(now):
+        return False
+    from zoneinfo import ZoneInfo
+
+    ny = ZoneInfo('America/New_York')
+    return price_dt.astimezone(ny).date() == now.astimezone(ny).date()
+
+
 def validate_symbol(market, symbol):
     if not isinstance(symbol, str) or symbol != symbol.upper():
         raise ValueError('INVALID_SYMBOL')
@@ -57,6 +133,7 @@ def parse_chart(payload, *, market, symbol, interval, now_seconds=None):
             raise ValueError('INVALID_RESULTS')
         result = results[0]
         meta = result['meta']
+        reg_price, reg_time = _regular_market_from_meta(meta)
         timestamps = result['timestamp']
         quote = result['indicators']['quote'][0]
     except (KeyError, IndexError, TypeError) as exc:
@@ -96,18 +173,78 @@ def parse_chart(payload, *, market, symbol, interval, now_seconds=None):
                      'low': lo, 'close': cl, 'complete': True, 'verified': False})
     if not bars:
         raise ValueError('NO_COMPLETED_BARS')
-    return {'market': market, 'symbol': symbol, 'denomination': currency,
-            'bars': bars, 'bar_count': len(bars), 'venue': 'YAHOO_PUBLIC_CHART',
-            'source': ENDPOINT, 'provenance_level': 'SINGLE_PUBLIC_DATA_PROVIDER',
-            'independent_market_verification': False, 'usable_for_live_trading': False}
+    return {
+        'market': market,
+        'symbol': symbol,
+        'denomination': currency,
+        'bars': bars,
+        'bar_count': len(bars),
+        'regular_market_price': reg_price,
+        'regular_market_time_utc': reg_time,
+        'venue': 'YAHOO_PUBLIC_CHART',
+        'source': ENDPOINT,
+        'provenance_level': 'SINGLE_PUBLIC_DATA_PROVIDER',
+        'independent_market_verification': False,
+        'usable_for_live_trading': False,
+    }
+
+
+def _fetch_yahoo_chart_json(*, market, symbol, interval='1d', period='1mo', opener=None):
+    provider_symbol, _ = validate_symbol(market, symbol)
+    if interval not in INTERVALS or period not in RANGES:
+        raise ValueError('INVALID_REQUEST')
+    url = ENDPOINT + urllib.parse.quote(provider_symbol, safe='.') + '?' + urllib.parse.urlencode(
+        {'interval': interval, 'range': period},
+    )
+    request = urllib.request.Request(
+        url,
+        headers={'User-Agent': 'TradingLabResearch/4.0', 'Accept': 'application/json'},
+    )
+    opener = opener or urllib.request.urlopen
+    with opener(request, timeout=10) as response:
+        raw = response.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('RESPONSE_TOO_LARGE')
+    try:
+        return json.loads(raw)
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError('INVALID_JSON') from exc
+
+
+def latest_market_price(symbol, *, now_seconds=None, opener=None):
+    now_seconds = now_seconds if now_seconds is not None else int(datetime.now(timezone.utc).timestamp())
+    if type(now_seconds) is not int:
+        raise ValueError('INVALID_CLOCK')
+    try:
+        payload = _fetch_yahoo_chart_json(
+            market='US_EQUITY',
+            symbol=symbol,
+            interval='1h',
+            period='5d',
+            opener=opener,
+        )
+        meta = _chart_result_meta(payload, market='US_EQUITY', symbol=symbol)
+    except ValueError as exc:
+        return None, str(exc)
+    price, time_utc = _regular_market_from_meta(meta)
+    if price is None or time_utc is None:
+        return None, 'PRICE_UNAVAILABLE'
+    if not _regular_market_time_fresh(time_utc, now_seconds):
+        return None, 'PRICE_STALE'
+    return float(price), None
 
 
 def fetch_public_candles(*, market, symbol, interval='1d', period='1mo', now_seconds=None, opener=None):
     provider_symbol, _ = validate_symbol(market, symbol)
     if interval not in INTERVALS or period not in RANGES:
         raise ValueError('INVALID_REQUEST')
-    url = ENDPOINT + urllib.parse.quote(provider_symbol, safe='.') + '?' + urllib.parse.urlencode({'interval': interval, 'range': period})
-    request = urllib.request.Request(url, headers={'User-Agent': 'TradingLabResearch/4.0', 'Accept': 'application/json'})
+    url = ENDPOINT + urllib.parse.quote(provider_symbol, safe='.') + '?' + urllib.parse.urlencode(
+        {'interval': interval, 'range': period},
+    )
+    request = urllib.request.Request(
+        url,
+        headers={'User-Agent': 'TradingLabResearch/4.0', 'Accept': 'application/json'},
+    )
     opener = opener or urllib.request.urlopen
     with opener(request, timeout=10) as response:
         raw = response.read(MAX_BYTES + 1)

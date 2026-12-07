@@ -22,7 +22,7 @@ from demo_broker_adapters import (
     adapter_path_for_market,
     build_demo_adapter,
 )
-from paper_audit import PAPER_URL, get_json, validate_env, amount
+from paper_audit import PAPER_URL, get_json, short_sell_asset_block, validate_env, amount
 from risk_control_flags import brl_from_cents, fetch_control_flags
 from signal_copy import validate, canonical_payload
 from gate_b_risk import kill_switch_active
@@ -115,6 +115,13 @@ def risk_check(signal, account, positions, open_orders, fx, env):
         qty=signal['quantity']
         side = str(signal.get('side') or 'buy').lower()
         market = signal.get('market', 'US_EQUITY')
+        if str(signal.get('signal_id', '')).startswith('c2-close-'):
+            if type(qty) != int or qty < 1:
+                reasons.append('INVALID_TICKET')
+            elif entry <= 0 or entry != stop or stop != target:
+                reasons.append('INVALID_TICKET')
+            else:
+                return reasons
         if type(qty)!=int or qty<1:
             reasons.append('INVALID_TICKET')
         elif side == 'sell' and market == 'US_EQUITY':
@@ -324,6 +331,10 @@ def run(
             orders=broker_get('/v2/orders?status=open&limit=500',env)
             reasons=risk_check(signal,a,pos,orders,fx,env)
             if reasons: return {'status':'BLOCKED','reasons':reasons,'orders_sent':0}
+            if str(signal.get('side') or 'buy').lower() == 'sell' and market == 'US_EQUITY':
+                short_block = short_sell_asset_block(signal['symbol'], env, broker_get=broker_get)
+                if short_block:
+                    return {'status': 'BLOCKED', 'reasons': [short_block], 'orders_sent': 0}
             # Commit intent BEFORE POST; ambiguous network failures must not double-submit.
             with path.open('a') as f:
                 f.write(json.dumps(record)+'\n');f.flush();os.fsync(f.fileno())

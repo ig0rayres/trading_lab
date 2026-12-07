@@ -169,6 +169,7 @@
       "title": "Short sizer (documented gap) + shortable check + gateway/Gate B",
       "size": "M",
       "status": "done",
+      "note": "Follow-up: shortable enforced at signal_paper_runner + process_after_gate_b submit path",
       "depends_on": [
         "N91.3"
       ],
@@ -188,7 +189,7 @@
       "id": "N91.6",
       "title": "TimesFM down -> short candidate",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N91.2",
         "N91.4"
@@ -199,7 +200,7 @@
       "id": "N91.7",
       "title": "Defer until open, re-evaluate, re-sign",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N91.4"
       ],
@@ -209,7 +210,7 @@
       "id": "N91.8",
       "title": "Panel LONG/SHORT + awaiting open",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N91.6",
         "N91.7"
@@ -220,7 +221,7 @@
       "id": "N91.9",
       "title": "Regression battery + single rebuild checklist",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N91.5",
         "N91.8"

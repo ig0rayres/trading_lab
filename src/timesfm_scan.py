@@ -379,10 +379,12 @@ def candidates(snapshot: dict[str, Any], settings: dict[str, Any]) -> list[dict[
             continue
         enriched = dict(row)
         enriched['eligible'] = False
-        enriched['reason'] = 'NOT_UP'
-        if row.get('direction') != 'up':
+        enriched['reason'] = 'NOT_DIRECTIONAL'
+        direction = str(row.get('direction') or 'flat').lower()
+        if direction not in ('up', 'down'):
             rows.append(enriched)
             continue
+        enriched['intent_side'] = 'sell' if direction == 'down' else 'buy'
         if row.get('market') != 'US_EQUITY':
             enriched['reason'] = 'MARKET_NOT_PAPER'
             rows.append(enriched)
@@ -393,17 +395,41 @@ def candidates(snapshot: dict[str, Any], settings: dict[str, Any]) -> list[dict[
             enriched['reason'] = 'CRITERIA_NOT_SET'
             rows.append(enriched)
             continue
-        exp_move = float(row.get('expected_move_pct', 0))
+        exp_move = abs(float(row.get('expected_move_pct', 0)))
         band = float(row.get('band_pct', 0))
         if exp_move < float(min_move):
             enriched['reason'] = 'BELOW_MIN_MOVE'
         elif band > float(max_band):
             enriched['reason'] = 'BAND_TOO_WIDE'
+        elif direction == 'down' and not _short_geometry_ok(row):
+            enriched['reason'] = 'INVALID_SHORT_GEOMETRY'
+        elif direction == 'up' and not _long_geometry_ok(row):
+            enriched['reason'] = 'INVALID_LONG_GEOMETRY'
         else:
             enriched['eligible'] = True
             enriched['reason'] = 'OK'
         rows.append(enriched)
     return rows
+
+
+def _long_geometry_ok(row: dict[str, Any]) -> bool:
+    try:
+        entry = float(row['last_close'])
+        stop = float(row['stop_ref'])
+        target = float(row['point_end'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return target > entry > stop > 0
+
+
+def _short_geometry_ok(row: dict[str, Any]) -> bool:
+    try:
+        entry = float(row['last_close'])
+        stop = float(row.get('q90_max') or row.get('stop_ref'))
+        target = float(row['point_end'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return stop > entry > target > 0
 
 
 def annotate(signal: dict[str, Any] | None, snapshot: dict[str, Any] | None) -> dict[str, Any]:
@@ -485,7 +511,7 @@ def _size_upstream_inner(
             'symbol': row['symbol'],
             'side': 'sell',
             'entry': float(row['last_close']),
-            'stop': float(row.get('stop_ref') or row['last_close']),
+            'stop': float(row.get('q90_max') or row.get('stop_ref') or row['last_close']),
             'target': float(row['point_end']),
         }
         return size_short_trade(plan, Decimal(str(fx)))
@@ -577,16 +603,22 @@ def _fx_from_env() -> tuple[float | None, str | None]:
         return None, 'FX_MISSING'
 
 
-def _ticket_prices(row: dict[str, Any]) -> tuple[str, str, str] | None:
+def _ticket_prices(row: dict[str, Any]) -> tuple[str, str, str, str] | None:
+    direction = str(row.get('direction') or 'up').lower()
     try:
         entry = round(float(row['last_close']), 2)
-        stop = round(float(row['stop_ref']), 2)
         target = round(float(row['point_end']), 2)
+        if direction == 'down':
+            stop = round(float(row.get('q90_max') or row.get('stop_ref')), 2)
+            if not (stop > entry > target > 0):
+                return None
+            return str(entry), str(stop), str(target), 'sell'
+        stop = round(float(row['stop_ref']), 2)
+        if not (target > entry > stop > 0):
+            return None
+        return str(entry), str(stop), str(target), 'buy'
     except (KeyError, TypeError, ValueError):
         return None
-    if not (target > entry > stop > 0):
-        return None
-    return str(entry), str(stop), str(target)
 
 
 def _build_ticket_body(
@@ -599,15 +631,16 @@ def _build_ticket_body(
     prices = _ticket_prices(row)
     if prices is None:
         return None
-    entry, stop, target = prices
+    entry, stop, target, side = prices
     sym = str(row['symbol']).upper()
     day = now.astimezone(timezone.utc).strftime('%Y%m%d')
-    signal_id = f'tfm-{sym}-{day}-h{horizon}'
+    tag = 'S' if side == 'sell' else 'L'
+    signal_id = f'tfm-{sym}-{day}-h{horizon}-{tag}'
     return {
         'provider': 'timesfm',
         'signal_id': signal_id,
         'symbol': sym,
-        'side': 'buy',
+        'side': side,
         'asset_class': 'us_equity',
         'market': 'US_EQUITY',
         'sent_at_utc': now.astimezone(timezone.utc).isoformat(),

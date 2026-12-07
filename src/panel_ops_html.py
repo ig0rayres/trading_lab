@@ -296,6 +296,46 @@ def esc(value: Any) -> str:
     return html.escape(str(value), quote=True)
 
 
+def _trade_side_label(side: Any) -> str:
+    raw = str(side or '').lower()
+    if raw in ('sell', 'short'):
+        return 'SHORT'
+    if raw in ('buy', 'long'):
+        return 'LONG'
+    return str(side or '—')
+
+
+def _deferred_signals_section_html(block: dict[str, Any] | None) -> str:
+    data = block if isinstance(block, dict) else {}
+    pending = data.get('pending') or []
+    rows = ''.join(
+        f'<tr><td class="mono">{esc(r.get("symbol"))}</td>'
+        f'<td>{esc(_trade_side_label(r.get("side")))}</td>'
+        f'<td class="mono">{esc(r.get("deferred_at") or "—")}</td>'
+        f'<td>{esc(r.get("provider") or "—")}</td>'
+        f'<td>{esc(r.get("defer_reason") or "MARKET_CLOSED")}</td>'
+        f'<td>{esc(r.get("outcome") or "pending")}</td></tr>'
+        for r in pending
+        if isinstance(r, dict)
+    ) or '<tr><td colspan="6">Nenhum sinal aguardando abertura.</td></tr>'
+    last = data.get('last_discarded') if isinstance(data.get('last_discarded'), dict) else None
+    disc_line = '<p class="muted">Último descarte na abertura: nenhum.</p>'
+    if last:
+        disc_line = (
+            '<p class="muted">Último descarte na abertura: '
+            f'{esc(last.get("symbol"))} · {esc(_trade_side_label(last.get("side")))} · '
+            f'{esc(last.get("reason") or "—")} · {esc(last.get("discarded_at") or "—")}</p>'
+        )
+    return (
+        '<h2>Aguardando abertura</h2>'
+        '<p class="muted">Sinais US enfileirados com bolsa fechada — sem ordem na corretora até reavaliação.</p>'
+        f'{disc_line}'
+        '<table><thead><tr><th>Ativo</th><th>Lado</th><th>Adiado em</th><th>Provedor</th>'
+        '<th>Motivo</th><th>Status</th></tr></thead>'
+        f'<tbody>{rows}</tbody></table>'
+    )
+
+
 def render_login_page(*, error: str | None = None) -> str:
     err = f'<p role="alert" class="warn">Informe a senha do protótipo.</p>' if error else ''
     return f'''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Entrar — Trading Lab</title>
@@ -658,6 +698,7 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         f'<h2>Mercados</h2><table><tbody>{market_rows}</tbody></table>'
         f'<h2>Sinais recentes</h2><table><tbody>{sig_rows}</tbody></table>'
         f'<p><a href="/sinais">Ver todos os sinais</a></p>'
+        f'{_deferred_signals_section_html(data.get("deferred_signals"))}'
     )
     body = f'{_workflow_steps_html("central")}{body}'
     return _wrap_panel_page(
@@ -766,7 +807,7 @@ def render_orders_page(bundle: dict[str, Any]) -> str:
     qi_notice = _queued_intent_notice_html(open_orders)
     rows = ''.join(
         f'<tr><td class="mono">{esc(o.get("client_order_id") or "—")}</td>'
-        f'<td>{esc(o.get("symbol"))}</td><td>{esc(o.get("side"))}</td>'
+        f'<td>{esc(o.get("symbol"))}</td><td>{esc(_trade_side_label(o.get("side")))}</td>'
         f'<td>{esc(o.get("status"))}</td><td>{esc(o.get("broker_status") or o.get("paper_status") or "—")}</td>'
         f'<td class="mono">{esc(o.get("remaining_qty") or o.get("entry_qty") or "—")}</td>'
         f'<td>{esc(o.get("strategy_key") or "—")}</td></tr>'
@@ -794,7 +835,7 @@ def render_history_page(bundle: dict[str, Any]) -> str:
     label = esc(PERFORMANCE_LABEL_GROSS)
     rows = ''.join(
         f'<tr><td class="mono">{esc(h.get("client_order_id") or "—")}</td>'
-        f'<td>{esc(h.get("symbol"))}</td><td>{esc(h.get("side"))}</td>'
+        f'<td>{esc(h.get("symbol"))}</td><td>{esc(_trade_side_label(h.get("side")))}</td>'
         f'<td class="mono">{esc(h.get("realized_gross_pnl_usd") or "—")}</td>'
         f'<td>{label}</td><td>{esc(h.get("strategy_key") or "—")}</td></tr>'
         for h in bundle.get('order_history') or []
@@ -964,6 +1005,7 @@ def _timesfm_candidates_table(block: dict[str, Any]) -> str:
         return '<h2>Candidatos de entrada</h2><p class="muted">Nenhum candidato na última varredura.</p>'
     rows = ''.join(
         f'<tr><td class="mono">{esc(c.get("symbol"))}</td><td>{esc(c.get("market"))}</td>'
+        f'<td>{esc(_trade_side_label(c.get("intent_side")))}</td>'
         f'<td>{"sim" if c.get("eligible") else "não"}</td>'
         f'<td>{esc(_criteria_reason_pt(c.get("reason")))}</td></tr>'
         for c in cand
@@ -971,7 +1013,7 @@ def _timesfm_candidates_table(block: dict[str, Any]) -> str:
     )
     return (
         '<h2>Candidatos de entrada</h2>'
-        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Elegível</th><th>Motivo</th>'
+        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Lado</th><th>Elegível</th><th>Motivo</th>'
         f'</tr></thead><tbody>{rows}</tbody></table>'
     )
 
@@ -1105,7 +1147,7 @@ def _signals_copy_operating_html(operating: list[dict[str, Any]]) -> str:
         )
     rows = ''.join(
         f'<tr><td class="mono">{esc(o.get("client_order_id") or "—")}</td>'
-        f'<td>{esc(o.get("symbol"))}</td><td>{esc(o.get("side"))}</td>'
+        f'<td>{esc(o.get("symbol"))}</td><td>{esc(_trade_side_label(o.get("side")))}</td>'
         f'<td>{esc(o.get("origin") or "origem desconhecida")}</td>'
         f'<td>{_order_signal_cell(o)}</td>'
         f'<td>{esc(o.get("broker_status") or o.get("paper_status") or "—")}</td>'
@@ -1745,6 +1787,7 @@ def render_signals_page(
     pool_body = _signals_prodigy_pool_html(copy.get('prodigy_pool') or {})
     adoption_body = _signals_adoption_html(copy.get('adoption') or {})
     audit_body = _signals_audit_section_html(signals)
+    deferred_body = _deferred_signals_section_html(bundle.get('deferred_signals'))
     footer = f'<p class="muted">{esc(_N48_FOOTER)}</p>'
     more = _signals_more_details_group([
         ('Em operação (cópia paper)', operating_body),
@@ -1763,6 +1806,7 @@ def render_signals_page(
         f'{epic_line}'
         f'{op_banner}'
         f'{preapproval_body}'
+        f'{deferred_body}'
         f'{more}'
         f'{footer}'
     )

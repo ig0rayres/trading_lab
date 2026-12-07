@@ -70,6 +70,9 @@ def validate(signal,secret,fx,now=None):
         entry,stop,target=(amount(signal[x]) for x in ('entry','stop','target'))
         qty=signal['quantity']
         if type(qty)!=int or qty<1: errors.append('INVALID_QUANTITY')
+        elif str(signal.get('signal_id','')).startswith('c2-close-'):
+            if not (entry > 0 and entry == stop == target):
+                errors.append('INVALID_PRICES')
         elif side == 'sell' and market == 'US_EQUITY':
             if not (stop > entry > 0 and entry > target > 0):
                 errors.append('INVALID_PRICES')

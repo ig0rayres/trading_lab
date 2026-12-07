@@ -17,7 +17,10 @@ from timesfm_scan import (
     load_settings,
     save_settings,
     scan,
+    _build_ticket_body,
+    _ticket_prices,
 )
+from signal_copy import validate
 
 
 class TimesFmScanSettingsTests(unittest.TestCase):
@@ -114,6 +117,53 @@ class TimesFmAnnotateTests(unittest.TestCase):
     def test_missing_symbol_sem_previsao(self):
         out = annotate({'symbol': 'ZZZ', 'side': 'buy'}, {'status': 'OK', 'forecasts': []})
         self.assertEqual(out['agreement'], 'sem_previsao')
+
+
+class TimesFmShortCandidateTests(unittest.TestCase):
+    def test_down_candidate_eligible_with_abs_move(self):
+        snap = {
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'down',
+                    'expected_move_pct': -4.0,
+                    'band_pct': 3.0,
+                    'last_close': 100.0,
+                    'stop_ref': 95.0,
+                    'q90_max': 103.0,
+                    'point_end': 96.0,
+                }
+            ]
+        }
+        settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0}
+        rows = candidates(snap, settings)
+        self.assertTrue(rows[0]['eligible'])
+        self.assertEqual(rows[0]['intent_side'], 'sell')
+
+    def test_short_ticket_validates(self):
+        row = {
+            'direction': 'down',
+            'symbol': 'AAPL',
+            'last_close': 100.0,
+            'stop_ref': 95.0,
+            'q90_max': 103.0,
+            'point_end': 96.0,
+        }
+        prices = _ticket_prices(row)
+        self.assertIsNotNone(prices)
+        entry, stop, target, side = prices
+        self.assertEqual(side, 'sell')
+        now = datetime.now(timezone.utc)
+        body = _build_ticket_body(row, horizon=2, qty=1, now=now)
+        self.assertIsNotNone(body)
+        self.assertEqual(body['side'], 'sell')
+        secret = 't' * 32
+        from signal_copy import sign
+
+        body['provider_signature'] = sign(body, secret)
+        fx = audit_amount('5.0')
+        self.assertEqual(validate(body, secret, fx), [])
 
 
 class TimesFmEnqueueTests(unittest.TestCase):

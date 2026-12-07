@@ -54,6 +54,25 @@ def get_json(endpoint, env, opener=urlopen):
         return json.load(response)
 
 
+def short_sell_asset_block(
+    symbol: str,
+    env: dict,
+    broker_get=None,
+) -> str | None:
+    from us_equity_symbol import normalize_us_symbol  # noqa: PLC0415
+
+    canonical = normalize_us_symbol(str(symbol or ''))
+    if canonical is None:
+        return 'INVALID_SYMBOL'
+    getter = broker_get or get_json
+    try:
+        asset = getter(f'/v2/assets/{canonical}', env)
+    except Exception:
+        return 'ASSET_FETCH_FAILED'
+    reasons = shortable_asset_reasons(asset)
+    return reasons[0] if reasons else None
+
+
 def shortable_asset_reasons(asset: dict) -> list[str]:
     if not isinstance(asset, dict):
         return ['NOT_SHORTABLE']

@@ -284,6 +284,17 @@ def process_after_gate_b(
                 'reasons': [demo_block],
                 'orders_sent': 0,
             }
+    side = str(signal.get('side') or 'buy').lower()
+    market = signal.get('market', 'US_EQUITY')
+    if side == 'sell' and market == 'US_EQUITY':
+        from paper_audit import short_sell_asset_block  # noqa: PLC0415
+
+        short_block = short_sell_asset_block(
+            str(signal.get('symbol') or ''),
+            env,
+        )
+        if short_block:
+            return {'status': 'BLOCKED', 'reasons': [short_block], 'orders_sent': 0}
     result = broker_run(signal, env, ledger or '/app/reports/paper/signal-orders.jsonl')
     if _broker_submitted_persistable(result):
         _persist_broker_submitted(

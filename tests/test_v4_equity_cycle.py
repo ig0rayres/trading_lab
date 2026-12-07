@@ -4,12 +4,19 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from v4_equity_feed import parse_chart, validate_symbol, fetch_public_candles
+from datetime import datetime, timezone
+
+from v4_equity_feed import latest_market_price, parse_chart, validate_symbol, fetch_public_candles
 from v4_market_cycle import collect
 
 
-def fixture(currency='BRL', symbol='ITUB4.SA', timestamps=None):
-    return {'chart': {'error': None, 'result': [{'meta': {'currency': currency, 'symbol': symbol, 'instrumentType': 'EQUITY'},
+def fixture(currency='BRL', symbol='ITUB4.SA', timestamps=None, *, regular_price=None, regular_time=None):
+    meta = {'currency': currency, 'symbol': symbol, 'instrumentType': 'EQUITY'}
+    if regular_price is not None:
+        meta['regularMarketPrice'] = regular_price
+    if regular_time is not None:
+        meta['regularMarketTime'] = regular_time
+    return {'chart': {'error': None, 'result': [{'meta': meta,
         'timestamp': timestamps or [1700000000, 1700086400],
         'indicators': {'quote': [{'open': [10, 11], 'high': [12, 12], 'low': [9, 10], 'close': [11, 11]}]}}]}}
 
@@ -51,6 +58,64 @@ class TestEquityFeed(unittest.TestCase):
         payload['chart']['result'][0]['indicators']['quote'][0]['close'][1] = None
         row = parse_chart(payload, market='B3_EQUITY', symbol='ITUB4', interval='1d', now_seconds=1700500000)
         self.assertEqual(row['bar_count'], 1)
+
+    def test_parse_chart_includes_regular_market_fields(self):
+        reg_ts = int(datetime(2024, 11, 20, 14, 35, tzinfo=timezone.utc).timestamp())
+        row = parse_chart(
+            fixture('USD', 'AAPL', regular_price=187.5, regular_time=reg_ts),
+            market='US_EQUITY',
+            symbol='AAPL',
+            interval='1d',
+            now_seconds=int(datetime(2024, 11, 20, 15, 0, tzinfo=timezone.utc).timestamp()),
+        )
+        self.assertEqual(row['regular_market_price'], '187.5')
+        self.assertIn('2024-11-20', row['regular_market_time_utc'])
+
+
+class TestLatestMarketPrice(unittest.TestCase):
+    def _opener(self, payload):
+        import json
+
+        raw = json.dumps(payload).encode()
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def read(self, size):
+                return raw
+
+        def open_req(request, timeout=10):
+            return Response()
+
+        return open_req
+
+    def test_stale_yesterday_regular_time(self):
+        now = int(datetime(2024, 11, 20, 15, 0, tzinfo=timezone.utc).timestamp())
+        stale_ts = int(datetime(2024, 11, 19, 21, 0, tzinfo=timezone.utc).timestamp())
+        payload = fixture('USD', 'AAPL', regular_price=180.0, regular_time=stale_ts)
+        px, err = latest_market_price(
+            'AAPL',
+            now_seconds=now,
+            opener=self._opener(payload),
+        )
+        self.assertIsNone(px)
+        self.assertEqual(err, 'PRICE_STALE')
+
+    def test_fresh_same_session_day(self):
+        reg_ts = int(datetime(2024, 11, 20, 14, 35, tzinfo=timezone.utc).timestamp())
+        now = int(datetime(2024, 11, 20, 15, 0, tzinfo=timezone.utc).timestamp())
+        payload = fixture('USD', 'AAPL', regular_price=187.25, regular_time=reg_ts)
+        px, err = latest_market_price(
+            'AAPL',
+            now_seconds=now,
+            opener=self._opener(payload),
+        )
+        self.assertIsNone(err)
+        self.assertAlmostEqual(px, 187.25)
 
 
 class TestCycle(unittest.TestCase):

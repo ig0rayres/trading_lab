@@ -46,4 +46,21 @@ class PaperTests(unittest.TestCase):
         payload = get_json('/v2/assets/AAPL', BASE, opener=opener)
         self.assertTrue(payload['shortable'])
 
+    def test_short_sell_asset_block_fail_closed(self):
+        from paper_audit import short_sell_asset_block
+
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'ALPACA_PAPER_TRADE': 'true',
+            'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+            'ALPACA_API_KEY': 'k',
+            'ALPACA_SECRET_KEY': 's',
+            'USD_BRL_REFERENCE': '5',
+        }
+
+        def boom(*_a, **_k):
+            raise TimeoutError()
+
+        self.assertEqual(short_sell_asset_block('AAPL', env, broker_get=boom), 'ASSET_FETCH_FAILED')
+
 if __name__=='__main__':unittest.main()

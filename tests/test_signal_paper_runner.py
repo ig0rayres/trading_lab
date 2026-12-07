@@ -155,6 +155,42 @@ class PaperRunnerTests(unittest.TestCase):
         self.signal['provider_signature']=sign(self.signal,self.env['SIGNAL_COPY_SECRET'])
         self.assertEqual(x.run(self.signal,self.env,self.ledger)['status'],'BLOCKED')
 
+    def test_short_not_shortable_blocks_before_post(self):
+        self._auto_env_with_snapshot()
+        sig = dict(self.signal)
+        sig.update(
+            side='sell',
+            entry='100',
+            stop='102',
+            target='96',
+            signal_id='short1234567890',
+        )
+        sig['provider_signature'] = sign(sig, self.env['SIGNAL_COPY_SECRET'])
+        posts: list[int] = []
+
+        def getter(endpoint, env):
+            if str(endpoint).startswith('/v2/assets/'):
+                return {'shortable': False, 'easy_to_borrow': True}
+            if endpoint.endswith('account'):
+                return {
+                    'status': 'ACTIVE',
+                    'currency': 'USD',
+                    'trading_blocked': False,
+                    'cash': '5000',
+                    'equity': '5000',
+                    'shorting_enabled': True,
+                }
+            return []
+
+        def poster(body, env, opener=None):
+            posts.append(1)
+            return {'id': 'mock', 'status': 'accepted'}
+
+        result = x.run(sig, self.env, self.ledger, broker_get=getter, broker_post=poster)
+        self.assertEqual(result['status'], 'BLOCKED')
+        self.assertIn('NOT_SHORTABLE', result['reasons'])
+        self.assertEqual(posts, [])
+
     @patch('src.signal_paper_runner.validate', return_value=[])
     @patch('src.risk_control_flags.demo_send_allowed', return_value=(True, None))
     def test_n30_us_equity_demo_on_paper_submitted(self, _mock_demo, _mock_validate):

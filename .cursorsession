@@ -127,153 +127,135 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N64.0",
-      "title": "Git First adoção C2 dual ledger",
+      "id": "N90.0",
+      "title": "Git First reuse + vendor pin + PyPI version pins",
       "size": "P",
       "status": "done",
       "depends_on": [],
       "files": [
-        "docs/.briefs/N64-GIT-FIRST-REUSE.md"
-      ]
+        "docs/.briefs/N90-GIT-FIRST-REUSE.md"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
     },
     {
-      "id": "N64.1",
-      "title": "Adotar grava collective2 + prodigy",
+      "id": "N90.1",
+      "title": "TimesFM 2.5 torch CPU in image; return point+quantile forecast",
+      "size": "G",
+      "status": "done",
+      "depends_on": [
+        "N90.0"
+      ],
+      "files": [
+        "src/timesfm_context.py",
+        "requirements.txt",
+        "Dockerfile",
+        "tests/test_timesfm_context.py"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+    },
+    {
+      "id": "N90.2",
+      "title": "Series from existing candles feeds",
       "size": "M",
       "status": "done",
       "depends_on": [
-        "N64.0"
+        "N90.0"
+      ],
+      "files": [
+        "src/timesfm_series.py",
+        "tests/test_timesfm_series.py"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+    },
+    {
+      "id": "N90.3",
+      "title": "Annotate every new order in worker, never reject",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N90.1",
+        "N90.2"
+      ],
+      "files": [
+        "src/timesfm_annotate.py",
+        "src/tradingview_worker.py",
+        "tests/test_timesfm_annotate.py"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+    },
+    {
+      "id": "N90.4",
+      "title": "Panel badge, TimesFM provider in Sinais, daily agreement report",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N90.3"
       ],
       "files": [
         "src/panel_ops_data.py",
+        "src/panel_ops_html.py",
+        "src/evolution_engine.py"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
+    },
+    {
+      "id": "N90.5",
+      "title": "Influence + signal-source toggles default OFF; empty entry criteria",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N90.3"
+      ],
+      "files": [
+        "src/risk_control_flags.py",
         "src/v4_web_dashboard.py"
-      ]
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
     },
     {
-      "id": "N64.2",
-      "title": "UI Adotar para execução (demo)",
+      "id": "N90.6",
+      "title": "timesfm-scan job in v4-ops (no queue writes)",
       "size": "M",
       "status": "done",
       "depends_on": [
-        "N64.1"
+        "N90.1",
+        "N90.2"
       ],
       "files": [
-        "src/panel_ops_html.py"
-      ]
+        "src/timesfm_scan.py",
+        "scripts/run.sh",
+        "scripts/v4_ops_main.sh"
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
     },
     {
-      "id": "N64.3",
-      "title": "Bundle/API approved_ids + aviso demo off",
+      "id": "N90.7",
+      "title": "Enqueue candidates via existing TV queue only when toggle+criteria+upstream sizing",
       "size": "M",
       "status": "done",
       "depends_on": [
-        "N64.1"
+        "N90.5",
+        "N90.6"
       ],
       "files": [
-        "src/panel_ops_data.py"
-      ]
-    },
-    {
-      "id": "N64.4",
-      "title": "Testes N64AdoptForDemoExecution",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N64.2",
-        "N64.3"
+        "src/timesfm_enqueue.py",
+        "tests/test_timesfm_enqueue.py"
       ],
-      "files": [
-        "tests/test_panel_ops.py"
-      ]
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
     },
     {
-      "id": "N64.5",
-      "title": "Docs demo/live-ready + homolog operador",
+      "id": "N90.8",
+      "title": "Regression battery + single-rebuild checklist",
       "size": "P",
       "status": "done",
       "depends_on": [
-        "N64.4"
+        "N90.7"
       ],
       "files": [
         "docs/HOMOLOGATION.md",
-        "docs/TEST-EVIDENCE.md",
-        "docs/ISSUES.md"
-      ]
-    },
-    {
-      "id": "N63.0",
-      "title": "Git First + wireframe pérola hero",
-      "size": "P",
-      "status": "done",
-      "depends_on": [],
-      "files": [
-        "docs/.briefs/N63-GIT-FIRST-REUSE.md",
-        "docs/design/N63-sinais-pearl-layout.md"
-      ]
-    },
-    {
-      "id": "N63.1",
-      "title": "Bloco critérios Feature 4/9 na pérola",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N63.0"
-      ],
-      "files": [
-        "src/panel_ops_html.py"
-      ]
-    },
-    {
-      "id": "N63.2",
-      "title": "Hierarquia render_signals_page + secundários recolhidos",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N63.0"
-      ],
-      "files": [
-        "src/panel_ops_html.py"
-      ]
-    },
-    {
-      "id": "N63.3",
-      "title": "Estilo pérola hero (CSS/ARIA)",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N63.2"
-      ],
-      "files": [
-        "src/panel_ops_html.py"
-      ]
-    },
-    {
-      "id": "N63.4",
-      "title": "Testes N63 + regressão N62",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N63.1",
-        "N63.2",
-        "N63.3"
-      ],
-      "files": [
-        "tests/test_panel_ops.py"
-      ]
-    },
-    {
-      "id": "N63.5",
-      "title": "Docs ISS-022 parcial + homolog operador",
-      "size": "P",
-      "status": "pending",
-      "depends_on": [
-        "N63.4"
-      ],
-      "files": [
-        "docs/OPERATOR-PANEL-MAP.md",
-        "docs/ISSUES.md",
         "docs/TEST-EVIDENCE.md"
-      ]
+      ],
+      "plan": "docs/.briefs/N90-TIMESFM-STRATEGIES.plan.md"
     }
   ],
   "checkpoint": {
@@ -347,7 +329,7 @@
     "branch": "front/sinais-raw-path"
   },
   "sprint_branch": "front/sinais-raw-path",
-  "sprint_categoria": "F",
+  "sprint_categoria": "N",
   "validation_gate_qa": {
     "result": "APROVADA",
     "sprint": "N18",
@@ -389,7 +371,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N73",
+  "previous_sprint": "N89",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -710,9 +692,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N89",
+  "sprint_atual": "N90",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N89 — PACOTÃO demo operacional OK hoje",
+  "sprint_nome": "Sprint N90 — TimesFM conselheiro + fonte de sinal (demo/paper, fail-open)",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

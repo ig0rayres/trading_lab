@@ -879,8 +879,80 @@ def _panel_timesfm_shape(
     return out
 
 
+def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    counts = {'concorda': 0, 'discorda': 0, 'neutro': 0, 'sem_previsao': 0}
+    by_status: dict[str, dict[str, int]] = {'PAPER_SUBMITTED': dict(counts), 'other': dict(counts)}
+    for row in reversed(read_jsonl(root / 'webhooks' / 'journal.jsonl')):
+        result = row.get('result') if isinstance(row.get('result'), dict) else {}
+        tfm = result.get('timesfm') if isinstance(result.get('timesfm'), dict) else None
+        if not tfm:
+            continue
+        agreement = str(tfm.get('agreement') or 'sem_previsao')
+        if agreement in counts:
+            counts[agreement] += 1
+        bucket = by_status['PAPER_SUBMITTED'] if result.get('status') == 'PAPER_SUBMITTED' else by_status['other']
+        if agreement in bucket:
+            bucket[agreement] += 1
+        rows.append({
+            'at': _panel_json_value(row.get('at')),
+            'file_id': _panel_json_value(row.get('file_id')),
+            'status': _panel_json_value(result.get('status')),
+            'agreement': _panel_json_value(agreement),
+        })
+        if len(rows) >= limit:
+            break
+    return rows, {'totals': counts, 'by_result_status': by_status}
+
+
+def _timesfm_scan_extras(root: Path) -> dict[str, Any]:
+    try:
+        from timesfm_scan import (
+            candidates as tfm_candidates,
+            load_enqueue_latest,
+            load_settings,
+            load_snapshot,
+        )
+    except ImportError:
+        return {
+            'scan': None,
+            'settings': None,
+            'candidates': [],
+            'enqueue_last': None,
+            'annotations': [],
+            'agreement_counts': {'totals': {}, 'by_result_status': {}},
+        }
+    settings = load_settings(root)
+    scan = load_snapshot(root)
+    cand = tfm_candidates(scan, settings) if isinstance(scan, dict) else []
+    annotations, agreement_counts = _timesfm_journal_annotations(root)
+    return {
+        'scan': scan,
+        'settings': settings,
+        'candidates': cand,
+        'enqueue_last': load_enqueue_latest(root),
+        'annotations': annotations,
+        'agreement_counts': agreement_counts,
+    }
+
+
+def load_panel_timesfm_summary(root: Path) -> dict[str, Any]:
+    extras = _timesfm_scan_extras(root)
+    settings = extras.get('settings') if isinstance(extras.get('settings'), dict) else {}
+    scan = extras.get('scan') if isinstance(extras.get('scan'), dict) else None
+    status = 'OK' if isinstance(scan, dict) and scan.get('status') == 'OK' else 'UNAVAILABLE'
+    on = bool(settings.get('signal_source_on')) if isinstance(settings, dict) else False
+    return {
+        'timesfm_status': status,
+        'settings': settings,
+        'candidates': extras.get('candidates') or [],
+        'signal_source_on': on,
+    }
+
+
 def load_panel_timesfm(root: Path) -> dict[str, Any]:
     root = Path(root)
+    extras = _timesfm_scan_extras(root)
     latest = _read_latest_daily_timesfm(root)
     if latest is not None:
         timesfm, payload = latest
@@ -891,18 +963,25 @@ def load_panel_timesfm(root: Path) -> dict[str, Any]:
             tips = _collect_research_tips(timesfm, payload)
         else:
             tips = []
-        return _panel_timesfm_shape(status=status, note=note_str, tips=tips)
-    day = date.today().isoformat()
-    try:
-        from timesfm_context import build_timesfm_block
-    except ImportError:
-        return _panel_timesfm_shape(status='UNAVAILABLE', note=None, tips=[])
-    block = build_timesfm_block(day=day, context_values=_cheap_context_series(root))
-    status = str(block.get('timesfm_status') or 'UNAVAILABLE')
-    note = block.get('note')
-    note_str = str(note) if note is not None else None
-    tips = _collect_research_tips(block, None) if status == 'OK' else []
-    return _panel_timesfm_shape(status=status, note=note_str, tips=tips)
+        out = _panel_timesfm_shape(status=status, note=note_str, tips=tips)
+    else:
+        day = date.today().isoformat()
+        try:
+            from timesfm_context import build_timesfm_block
+        except ImportError:
+            out = _panel_timesfm_shape(status='UNAVAILABLE', note=None, tips=[])
+        else:
+            block = build_timesfm_block(day=day, context_values=_cheap_context_series(root))
+            status = str(block.get('timesfm_status') or 'UNAVAILABLE')
+            note = block.get('note')
+            note_str = str(note) if note is not None else None
+            tips = _collect_research_tips(block, None) if status == 'OK' else []
+            out = _panel_timesfm_shape(status=status, note=note_str, tips=tips)
+    scan = extras.get('scan') if isinstance(extras.get('scan'), dict) else None
+    if isinstance(scan, dict) and scan.get('status') == 'OK':
+        out['timesfm_status'] = 'OK'
+    out.update(extras)
+    return out
 
 
 def load_panel_strategy_catalog(
@@ -2019,10 +2098,7 @@ def build_panel_bundle(
         'platform_epic': dict(PLATFORM_EPIC_CLOSEOUT),
     }
     if lean:
-        bundle['timesfm'] = {
-            'mode': 'LEAN_SINAIS_PAINT',
-            'note': 'TimesFM omitted on /sinais first paint.',
-        }
+        bundle['timesfm'] = load_panel_timesfm_summary(root)
         bundle['panel_lean'] = True
     else:
         bundle['timesfm'] = load_panel_timesfm(root)

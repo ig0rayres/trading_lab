@@ -11,11 +11,82 @@ def _env_enabled() -> bool:
     return os.environ.get('TIMESFM_ENABLED', '').strip().lower() in ('1', 'true', 'yes')
 
 
+def env_checkpoint() -> str | None:
+    if not _env_enabled():
+        return None
+    return (os.environ.get('TIMESFM_CHECKPOINT') or '').strip() or None
+
+
+def env_horizon() -> int:
+    try:
+        return int(os.environ.get('TIMESFM_HORIZON', '8'))
+    except ValueError:
+        return 8
+
+
 def _unavailable(*, note: str = '') -> dict[str, Any]:
     block: dict[str, Any] = {'timesfm_status': 'UNAVAILABLE', 'tips': []}
     if note:
         block['note'] = note
     return block
+
+
+_MODEL_CACHE: dict[str, Any] = {}
+_MAX_HORIZON = 256
+
+
+def _load_model(checkpoint: str):
+    model = _MODEL_CACHE.get(checkpoint)
+    if model is not None:
+        return model
+    import timesfm  # type: ignore
+
+    model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(checkpoint)
+    model.compile(
+        timesfm.ForecastConfig(
+            max_context=1024,
+            max_horizon=_MAX_HORIZON,
+            normalize_inputs=True,
+            use_continuous_quantile_head=True,
+            force_flip_invariance=True,
+            infer_is_positive=True,
+            fix_quantile_crossing=True,
+        )
+    )
+    _MODEL_CACHE[checkpoint] = model
+    return model
+
+
+def forecast_many(
+    series: list[list[float]],
+    *,
+    horizon: int,
+    checkpoint: str,
+) -> list[dict[str, Any]] | None:
+    """Point + 10th/90th quantile paths per series from official TimesFM 2.5 torch; None if unavailable."""
+    if not series or horizon < 1 or horizon > _MAX_HORIZON:
+        return None
+    try:
+        import numpy as np
+
+        model = _load_model(checkpoint)
+        point, quantiles = model.forecast(
+            horizon=horizon,
+            inputs=[np.asarray(s, dtype=np.float32) for s in series],
+        )
+        point = np.asarray(point)
+        quantiles = np.asarray(quantiles)
+    except Exception:
+        return None
+    out = []
+    for i in range(len(series)):
+        # quantile axis: index 0 = mean, 1..9 = 10th..90th percentile
+        out.append({
+            'point': [float(x) for x in point[i]],
+            'q10': [float(x) for x in quantiles[i, :, 1]],
+            'q90': [float(x) for x in quantiles[i, :, 9]],
+        })
+    return out
 
 
 def run_timesfm_forecast(
@@ -25,38 +96,12 @@ def run_timesfm_forecast(
     checkpoint: str,
 ) -> dict[str, Any]:
     """Invoke official TimesFM when installed and configured. Never raises to callers."""
-    if not context_values or horizon < 1:
+    if not context_values:
         return {}
-    try:
-        import numpy as np
-    except ImportError:
+    paths = forecast_many([list(context_values)], horizon=horizon, checkpoint=checkpoint)
+    if not paths:
         return {}
-    try:
-        from timesfm3.mlx import TimesFM3Forecaster  # type: ignore
-
-        forecaster = TimesFM3Forecaster.from_pretrained(checkpoint)
-        arr = np.asarray(context_values, dtype=np.float32)
-        out = forecaster.predict(arr, horizon=horizon, return_quantiles=False)
-        forecast = getattr(out, 'forecast', out)
-        shape = tuple(np.asarray(forecast).shape)
-        return {'model_id': checkpoint, 'horizon': horizon, 'forecast_shape': shape}
-    except ImportError:
-        try:
-            import timesfm  # type: ignore
-
-            model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(checkpoint)
-            model.compile()
-            arr = np.asarray(context_values, dtype=np.float32)
-            point_forecast, _quantile_forecast = model.forecast(
-                horizon=horizon,
-                inputs=[arr.tolist()],
-            )
-            shape = tuple(np.asarray(point_forecast).shape)
-            return {'model_id': checkpoint, 'horizon': horizon, 'forecast_shape': shape}
-        except Exception:
-            return {}
-    except Exception:
-        return {}
+    return {'model_id': checkpoint, 'horizon': horizon, **paths[0]}
 
 
 def build_timesfm_block(
@@ -75,7 +120,7 @@ def build_timesfm_block(
     series = list(context_values or [])
     if len(series) < 4:
         return _unavailable(note='insufficient_context_series')
-    meta = runner(series, horizon=int(os.environ.get('TIMESFM_HORIZON', '8')), checkpoint=checkpoint)
+    meta = runner(series, horizon=env_horizon(), checkpoint=checkpoint)
     if not meta:
         return _unavailable(note='runtime_unavailable')
     tip = {

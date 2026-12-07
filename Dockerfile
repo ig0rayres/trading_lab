@@ -9,6 +9,10 @@ COPY migrations /app/migrations
 COPY scripts /app/scripts
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
+COPY requirements-timesfm.txt /app/requirements-timesfm.txt
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu torch==2.15.0+cpu \
+    && pip install --no-cache-dir "timesfm[torch]==3.0.2" numpy==2.5.5
+ENV HF_HOME=/app/reports/.cache/huggingface
 ARG UPSTREAM_COMMIT=3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd
 ARG APP_GIT_SHA=unknown
 ENV UPSTREAM_DIR=/app/vendor/day-trader-skill

@@ -14,12 +14,26 @@ from paper_audit import validate_env
 
 BASE=Path(os.environ.get('TV_QUEUE_DIR','/app/reports/webhooks/pending'))
 
+
+def _timesfm_annotation(obj):
+    try:
+        from pathlib import Path as _Path
+        import os as _os
+        from timesfm_scan import annotate, load_snapshot
+        root = _Path(_os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+        snap = load_snapshot(root)
+        return annotate(obj if isinstance(obj, dict) else None, snap)
+    except Exception:
+        return {'agreement': 'sem_previsao'}
+
+
 def process_one(path):
     # Atomic rename before processing, prevents double-run from concurrent workers.
     processing=BASE.parent/'processing';processing.mkdir(parents=True,exist_ok=True)
     claimed=processing/path.name
     try:path.rename(claimed)
     except FileNotFoundError:return None
+    obj = None
     try:
         obj=json.loads(claimed.read_text())
         fx=validate_env(os.environ)
@@ -43,6 +57,7 @@ def process_one(path):
             )
     except Exception as e:
         result={'status':'BLOCKED','reasons':[type(e).__name__],'orders_sent':0}
+    result['timesfm'] = _timesfm_annotation(obj)
     completed=BASE.parent/'processed';completed.mkdir(parents=True,exist_ok=True)
     archive=completed/path.name
     claimed.rename(archive)

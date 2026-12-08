@@ -247,14 +247,16 @@ class TimesFmShortCandidateTests(unittest.TestCase):
         body['provider_signature'] = sign(body, secret)
         fx = audit_amount('5.0')
         self.assertEqual(validate(body, secret, fx, now=now.replace(tzinfo=timezone.utc)), [])
-        decision = gb.evaluate_signed_signal(
-            body,
-            fx=fx,
-            now=now,
-            strategy_phase='paper_limited',
-            open_positions=[],
-        )
-        self.assertEqual(decision['decision'], 'paper_allowed')
+        env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
+        with patch.dict(os.environ, env, clear=True):
+            decision = gb.evaluate_signed_signal(
+                body,
+                fx=fx,
+                now=now,
+                strategy_phase='paper_limited',
+                open_positions=[],
+            )
+        self.assertEqual(decision['decision'], 'paper_allowed', decision)
 
 
 class TimesFmEnqueueTests(unittest.TestCase):

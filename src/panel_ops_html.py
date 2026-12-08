@@ -1021,6 +1021,26 @@ def _rank_forecast_suggestions(block: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
+_CRITERIA_COUNT_HEADER = 'Critérios (atendidos/total (não se aplicam))'
+_CRITERIA_TABLE_LEGEND = (
+    'Atendidos/total (não se aplicam). '
+    'Detalhe: atendido, não atendido ou não se aplica.'
+)
+
+
+def _criteria_detail_pt(scored: dict[str, Any]) -> str:
+    raw_items = scored.get('items') or []
+    items = [it for it in raw_items if isinstance(it, dict)]
+    if not items:
+        return '—'
+    try:
+        from timesfm_criteria import format_criteria_detail_pt  # noqa: PLC0415
+
+        return format_criteria_detail_pt(items)
+    except ImportError:
+        return '—'
+
+
 def _suggestion_table_html(
     items: list[dict[str, Any]],
     *,
@@ -1032,25 +1052,23 @@ def _suggestion_table_html(
     body_rows = []
     for item in items:
         scored = item.get('scored') or {}
-        label = scored.get('count_label') or '0/0'
-        crit = ', '.join(
-            f'{it.get("id")}:{it.get("status")}'
-            for it in (scored.get('items') or [])
-            if isinstance(it, dict)
-        )
+        label = scored.get('count_label') or scored.get('criteria_met') or '0/0'
+        crit = _criteria_detail_pt(scored)
         body_rows.append(
             f'<tr data-symbol="{esc(item.get("symbol"))}" data-criteria-x="{int(scored.get("x") or 0)}">'
             f'<td class="mono">{esc(item.get("symbol"))}</td>'
             f'<td>{esc(item.get("market"))}</td>'
             f'<td>{esc(label)}</td>'
             f'<td>{esc(round(float(item.get("strength") or 0), 4))}</td>'
-            f'<td class="muted">{esc(crit or "—")}</td></tr>'
+            f'<td class="muted">{esc(crit)}</td></tr>'
         )
     return (
         f'<h2>{esc(title)}</h2>'
         f'<table data-suggestion-table="{esc(table_attr)}"><thead><tr>'
-        '<th>Ativo</th><th>Mercado</th><th>Critérios atendidos</th><th>Força</th><th>Detalhe</th>'
+        f'<th>Ativo</th><th>Mercado</th><th>{esc(_CRITERIA_COUNT_HEADER)}</th>'
+        '<th>Força</th><th>Detalhe</th>'
         f'</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'
+        f'<p class="muted">{esc(_CRITERIA_TABLE_LEGEND)}</p>'
     )
 
 
@@ -1211,8 +1229,9 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
         '<h2>Anotações nas ordens</h2>'
         f'<p class="muted">{esc(summary)}</p>'
         '<table><thead><tr><th>Hora</th><th>Arquivo</th><th>Status</th><th>Concordância</th>'
-        '<th>Critérios (X/Y)</th>'
+        f'<th>{esc(_CRITERIA_COUNT_HEADER)}</th>'
         f'</tr></thead><tbody>{rows}</tbody></table>'
+        f'<p class="muted">{esc(_CRITERIA_TABLE_LEGEND)}</p>'
     )
 
 

@@ -266,7 +266,7 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
         by_id = {it['id']: it['status'] for it in scored['items']}
         self.assertEqual(by_id.get('orb'), 'pass')
 
-    def test_momentum_off_excluded_from_y(self):
+    def test_momentum_off_listed_as_na_in_y_total_and_z(self):
         mod = crit
         ctx = mod.build_context(
             signal=_base_signal(),
@@ -277,7 +277,13 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
         )
         scored = mod.score_context(ctx)
         ids = [it['id'] for it in scored['items']]
-        self.assertNotIn('momentum', ids)
+        self.assertIn('momentum', ids)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('momentum'), 'na')
+        self.assertEqual(scored.get('y_total'), 5)
+        self.assertIsInstance(scored.get('z_na'), int)
+        self.assertGreaterEqual(scored['z_na'], 1)
+        self.assertEqual(scored['y'], scored['y_total'] - scored['z_na'])
 
     def test_momentum_on_without_bars_is_na_and_skips_closes_for(self):
         mod = crit

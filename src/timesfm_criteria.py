@@ -11,6 +11,83 @@ from gate_b_risk import reward_risk_ratio_cents
 
 KNOWN_CRITERIA_COUNT = 5
 
+KNOWN_CRITERIA_IDS = (
+    'timesfm_agreement',
+    'strength',
+    'reward_risk',
+    'orb',
+    'momentum',
+)
+
+_CRITERIA_DETAIL_PT: dict[str, dict[str, str]] = {
+    'timesfm_agreement': {
+        'pass': 'Direção: atendido',
+        'fail': 'Direção: não atendido',
+        'na': 'Direção: não se aplica',
+    },
+    'strength': {
+        'pass': 'Força: atendido',
+        'fail': 'Força: não atendido',
+        'na': 'Força: não se aplica',
+    },
+    'reward_risk': {
+        'pass': 'R:R: atendido',
+        'fail': 'R:R: não atendido',
+        'na': 'R:R: não se aplica',
+    },
+    'orb': {
+        'pass': 'ORB: atendido',
+        'fail': 'ORB: não atendido',
+        'na': 'ORB: não se aplica',
+    },
+    'momentum': {
+        'pass': 'Momentum: atendido',
+        'fail': 'Momentum: não atendido',
+        'na': 'Momentum: não se aplica',
+    },
+}
+
+
+def format_criteria_detail_pt(items: list[dict[str, str]]) -> str:
+    by_id = {
+        str(it.get('id')): str(it.get('status'))
+        for it in items
+        if isinstance(it, dict) and it.get('id')
+    }
+    parts: list[str] = []
+    for cid in KNOWN_CRITERIA_IDS:
+        status = by_id.get(cid, 'na')
+        labels = _CRITERIA_DETAIL_PT.get(cid)
+        if labels:
+            parts.append(labels.get(status, labels['na']))
+        else:
+            parts.append('Critério: não mapeado')
+    for cid, status in by_id.items():
+        if cid not in KNOWN_CRITERIA_IDS:
+            parts.append('Critério: não mapeado')
+    return ', '.join(parts)
+
+
+def _score_fields_from_items(items: list[dict[str, str]]) -> dict[str, Any]:
+    applicable = [it for it in items if it['status'] != 'na']
+    x = sum(1 for it in applicable if it['status'] == 'pass')
+    y = len(applicable)
+    y_total = len(items)
+    z_na = sum(1 for it in items if it['status'] == 'na')
+    if y_total:
+        label = f'{x}/{y_total} ({z_na})'
+    else:
+        label = '0/0'
+    return {
+        'items': items,
+        'x': x,
+        'y': y,
+        'y_total': y_total,
+        'z_na': z_na,
+        'count_label': label,
+        'criteria_met': label,
+    }
+
 
 def save_timesfm_criteria_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     from timesfm_scan import save_settings  # noqa: PLC0415
@@ -107,7 +184,7 @@ def _momentum_status(
     momentum_bars: list[dict[str, Any]] | None,
 ) -> str | None:
     if not settings.get('momentum_vote_on'):
-        return None
+        return 'na'
     if not _signal_side_long(signal):
         return 'na'
     if not momentum_bars or len(momentum_bars) < 6:
@@ -191,31 +268,17 @@ def score_context(ctx: dict[str, Any]) -> dict[str, Any]:
     annotation = ctx['annotation']
     scan_rows = ctx.get('scan_rows') or []
     row = _forecast_row(signal, scan_rows)
-    items: list[dict[str, str]] = []
-    agree = _timesfm_agreement_status(annotation)
-    if agree != 'na':
-        items.append({'id': 'timesfm_agreement', 'status': agree})
-    strength = _strength_status(row, scan_rows)
-    if strength != 'na':
-        items.append({'id': 'strength', 'status': strength})
-    rr = _reward_risk_status(signal, ctx.get('operation') or {})
-    if rr != 'na':
-        items.append({'id': 'reward_risk', 'status': rr})
-    orb = _orb_status(signal, ctx.get('day_report'))
-    items.append({'id': 'orb', 'status': orb})
-    momentum = _momentum_status(signal, settings, ctx.get('momentum_bars'))
-    if momentum is not None:
-        items.append({'id': 'momentum', 'status': momentum})
-    applicable = [it for it in items if it['status'] != 'na']
-    x = sum(1 for it in applicable if it['status'] == 'pass')
-    y = len(applicable)
-    return {
-        'items': items,
-        'x': x,
-        'y': y,
-        'as_of': annotation.get('as_of'),
-        'count_label': f'{x}/{y}' if y else '0/0',
+    statuses = {
+        'timesfm_agreement': _timesfm_agreement_status(annotation),
+        'strength': _strength_status(row, scan_rows),
+        'reward_risk': _reward_risk_status(signal, ctx.get('operation') or {}),
+        'orb': _orb_status(signal, ctx.get('day_report')),
+        'momentum': _momentum_status(signal, settings, ctx.get('momentum_bars')),
     }
+    items = [{'id': cid, 'status': statuses[cid]} for cid in KNOWN_CRITERIA_IDS]
+    scored = _score_fields_from_items(items)
+    scored['as_of'] = annotation.get('as_of')
+    return scored
 
 
 def _suggestion_items(scored: dict[str, Any]) -> list[dict[str, str]]:
@@ -235,16 +298,8 @@ def _suggestion_items(scored: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _rescored(items: list[dict[str, str]], scored: dict[str, Any]) -> dict[str, Any]:
-    applicable = [it for it in items if it['status'] != 'na']
-    x = sum(1 for it in applicable if it['status'] == 'pass')
-    y = len(applicable)
-    return {
-        **scored,
-        'items': items,
-        'x': x,
-        'y': y,
-        'count_label': f'{x}/{y}' if y else '0/0',
-    }
+    fields = _score_fields_from_items(items)
+    return {**scored, **fields}
 
 
 def _suggestion_criteria_unavailable(*, as_of: str | None = None) -> dict[str, Any]:
@@ -324,14 +379,13 @@ def evaluate_minimum(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 def _sem_previsao_verdict(annotation: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    items = [{'id': cid, 'status': 'na'} for cid in KNOWN_CRITERIA_IDS]
+    fields = _score_fields_from_items(items)
     return {
         'pass': True,
         'reject_code': None,
         'sem_previsao': True,
-        'x': 0,
-        'y': 0,
-        'items': [],
-        'count_label': '0/0',
+        **fields,
         'as_of': annotation.get('as_of'),
         'annotation': annotation,
         'settings': settings,
@@ -339,7 +393,14 @@ def _sem_previsao_verdict(annotation: dict[str, Any], settings: dict[str, Any]) 
 
 
 def _criteria_unavailable(settings: dict[str, Any], *, minimum_armed: bool) -> dict[str, Any]:
-    base = {'x': 0, 'y': 0, 'items': [], 'settings': settings, 'criteria_error': True}
+    base = {
+        'x': 0,
+        'y': 0,
+        'items': [],
+        'settings': settings,
+        'criteria_error': True,
+        'count_label': '—',
+    }
     if minimum_armed:
         return {'pass': False, 'reject_code': 'TIMESFM_CRITERIA_UNAVAILABLE', **base}
     return {'pass': True, 'reject_code': None, **base}

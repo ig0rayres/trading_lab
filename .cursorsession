@@ -127,64 +127,43 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N93.0",
-      "title": "Git First: reuse, main merge, strategy outputs",
+      "id": "N94.0",
+      "title": "Merge origin/main d5b6e07",
       "size": "P",
       "status": "done",
       "depends_on": [],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
+      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
     },
     {
-      "id": "N93.1",
-      "title": "Centralized operation settings (stop %, target R, min R:R, risk % of equity) with today defaults",
-      "size": "M",
+      "id": "N94.1",
+      "title": "Criteria label X/Y (z): y_total fixed 5, z_na; worker journal fields",
+      "size": "P",
       "status": "done",
       "depends_on": [
-        "N93.0"
+        "N94.0"
       ],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
+      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
     },
     {
-      "id": "N93.2",
-      "title": "SL/TP from signal else operation defaults; C2 target fix; market_defer stop source",
-      "size": "M",
+      "id": "N94.2",
+      "title": "Panel tables, annotations column, PT labels, legacy journal fallback",
+      "size": "P",
       "status": "done",
       "depends_on": [
-        "N93.1"
+        "N94.1"
       ],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
+      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
     },
     {
-      "id": "N93.3",
-      "title": "TimesFM criteria X/Y + minimum (count|percent) before Gate B",
-      "size": "G",
+      "id": "N94.3",
+      "title": "Tests: render, journal compat, minimum semantics unchanged, N93 regress",
+      "size": "P",
       "status": "done",
       "depends_on": [
-        "N93.1"
+        "N94.1",
+        "N94.2"
       ],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
-    },
-    {
-      "id": "N93.4",
-      "title": "Analise Google: top 10 + rest table + criteria + settings",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N93.3"
-      ],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
-    },
-    {
-      "id": "N93.5",
-      "title": "Tests, R:R parity, regression, one-deploy checklist",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N93.2",
-        "N93.3",
-        "N93.4"
-      ],
-      "plan": "docs/.briefs/N93-timesfm-score-operation-params.plan.md"
+      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
     }
   ],
   "checkpoint": {
@@ -220,11 +199,14 @@
         "F-032 (LOW debt)"
       ]
     },
-    "sprint_delivery": "stamped",
+    "sprint_delivery": "deployed",
     "sprint_delivery_sprint": "N76",
-    "sprint": "N93",
+    "sprint": "N94",
     "phase": "implementation",
-    "branch": "front/sinais-raw-path"
+    "branch": "front/sinais-raw-path",
+    "merge_sha": "d5b6e07",
+    "pr": 118,
+    "deployed_at": "2026-12-08T14:35:00-03:00"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
@@ -309,7 +291,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N92",
+  "previous_sprint": "N93",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -624,15 +606,15 @@
   "rock_mandate": "full",
   "active_automation": null,
   "journal": [],
-  "sprint_tasks_sha256": "2b9afca5ad47bfdb6efa99d21efe5dcc268e5b2375eef14c125015faa8fd26d9",
+  "sprint_tasks_sha256": "b44e40c4e9073c0e405df4139374c45644016565b89173e789e2c10c1dcd4b52",
   "operator_notes": [
     "2026-11-17: brake UX renumbered N37→N38/ISS-015 because main took N37 for platform_health",
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N93",
+  "sprint_atual": "N94",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N93 — TimesFM criteria X/Y + centralized operation risk params",
+  "sprint_nome": "Sprint N94 — criteria display X/Y (z)",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

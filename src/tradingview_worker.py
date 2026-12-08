@@ -54,14 +54,19 @@ def _timesfm_annotation(obj, crit_result: dict | None):
     out = dict(base)
     out['x'] = crit_result.get('x')
     out['y'] = crit_result.get('y')
+    out['y_total'] = crit_result.get('y_total')
+    out['z_na'] = crit_result.get('z_na')
     out['criteria_x'] = crit_result.get('x')
     out['criteria_y'] = crit_result.get('y')
     out['criteria'] = crit_result.get('items') or []
     out['criteria_mode'] = (crit_result.get('settings') or {}).get('criteria_mode')
     out['as_of'] = crit_result.get('as_of') or base.get('as_of')
+    if crit_result.get('criteria_error'):
+        out['criteria_error'] = True
     label = crit_result.get('count_label') or crit_result.get('criteria_met')
     if label:
         out['criteria_met'] = label
+        out['count_label'] = label
     return out
 
 
@@ -119,6 +124,10 @@ def process_one(path):
                     'reject_code': code,
                     'orders_sent': 0,
                 }
+                if code == 'TIMESFM_CRITERIA_BELOW_MIN':
+                    label = crit_result.get('count_label') or crit_result.get('criteria_met')
+                    if label:
+                        result['message'] = f'Critérios abaixo do mínimo: {label}.'
             else:
                 open_pos = broker_open_positions(get_json, os.environ)
                 decision = evaluate_signed_signal(

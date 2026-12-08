@@ -85,6 +85,121 @@ class MarketDeferTests(unittest.TestCase):
             self.assertEqual(body['entry'], '100.5')
             self.assertFalse(validate(body, secret, amount('5')))
 
+    def test_rr_below_min_discards_non_timesfm(self):
+        secret = 'z' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'ALPACA_PAPER_TRADE': 'true',
+            'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+            'ALPACA_API_KEY': 'k',
+            'ALPACA_SECRET_KEY': 's',
+            'USD_BRL_REFERENCE': '5',
+            'SIGNAL_COPY_SECRET': secret,
+        }
+        signal = {
+            'provider': 'tv',
+            'signal_id': 'sig-rr-below',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'market': 'US_EQUITY',
+            'sent_at_utc': datetime.now(timezone.utc).isoformat(),
+            'entry': '100',
+            'stop': '99',
+            'target': '100.5',
+            'quantity': 1,
+            'ttl_seconds': 30,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            queue = Path(tmp) / 'pending'
+            queue.mkdir()
+            defer_signal_record(queue, 'rr1', signal)
+            with patch('market_defer.is_us_market_open', return_value=True):
+                with patch('market_defer._fresh_price_us', return_value=(100.2, None)):
+                    outcomes = release_deferred_when_open(queue, env=env)
+            self.assertEqual(outcomes[0]['status'], 'discarded')
+            self.assertEqual(outcomes[0]['reason'], 'RR_BELOW_MIN')
+
+    def test_timesfm_recomputes_levels_at_open(self):
+        secret = 'z' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'ALPACA_PAPER_TRADE': 'true',
+            'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+            'ALPACA_API_KEY': 'k',
+            'ALPACA_SECRET_KEY': 's',
+            'USD_BRL_REFERENCE': '5',
+            'SIGNAL_COPY_SECRET': secret,
+        }
+        signal = {
+            'provider': 'timesfm',
+            'signal_id': 'tfm-defer-open',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'market': 'US_EQUITY',
+            'sent_at_utc': datetime.now(timezone.utc).isoformat(),
+            'entry': '187.37',
+            'stop': '184.93',
+            'target': '192.25',
+            'quantity': 1,
+            'ttl_seconds': 30,
+            'strategy_key': 'signal_copy',
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            queue = Path(tmp) / 'pending'
+            queue.mkdir()
+            defer_signal_record(queue, 'tfm1', signal, stop_pct=1.3)
+            with patch('market_defer.is_us_market_open', return_value=True):
+                with patch('market_defer._fresh_price_us', return_value=(188.0, None)):
+                    with patch('market_defer._resize_qty', return_value=(1, None)):
+                        outcomes = release_deferred_when_open(queue, env=env)
+            self.assertEqual(outcomes[0]['status'], 'released')
+            body = json.loads(list(queue.glob('*.json'))[0].read_text(encoding='utf-8'))
+            self.assertEqual(body['entry'], '188.0')
+            entry_f = float(body['entry'])
+            stop_f = float(body['stop'])
+            target_f = float(body['target'])
+            from gate_b_risk import reward_risk_ratio_cents
+
+            self.assertGreaterEqual(reward_risk_ratio_cents(entry_f, stop_f, target_f), 2.0)
+
+    def test_validate_failure_discards_at_open(self):
+        secret = 'z' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'ALPACA_PAPER_TRADE': 'true',
+            'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+            'ALPACA_API_KEY': 'k',
+            'ALPACA_SECRET_KEY': 's',
+            'USD_BRL_REFERENCE': '5',
+            'SIGNAL_COPY_SECRET': secret,
+        }
+        signal = {
+            'provider': 'tv',
+            'signal_id': 'sig-cap-fail',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'market': 'US_EQUITY',
+            'sent_at_utc': datetime.now(timezone.utc).isoformat(),
+            'entry': '100',
+            'stop': '99',
+            'target': '104',
+            'quantity': 1,
+            'ttl_seconds': 30,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            queue = Path(tmp) / 'pending'
+            queue.mkdir()
+            defer_signal_record(queue, 'cap1', signal)
+            with patch('market_defer.is_us_market_open', return_value=True):
+                with patch('market_defer._fresh_price_us', return_value=(100.0, None)):
+                    with patch('market_defer._resize_qty', return_value=(None, 'NO_SIZE')):
+                        outcomes = release_deferred_when_open(queue, env=env)
+            self.assertEqual(outcomes[0]['status'], 'discarded')
+            self.assertEqual(outcomes[0]['reason'], 'NO_SIZE')
+
     def test_stale_price_discards_deferred(self):
         secret = 'z' * 32
         env = {

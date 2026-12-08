@@ -74,6 +74,19 @@ def config_for_fx(
     }
 
 
+def reward_risk_ratio_cents(entry: float, stop: float, target: float) -> float:
+    """Cent-based R:R matching trader-risk/check.py (Gate B)."""
+    risk_c = int(round(abs(entry - stop) * 100))
+    if risk_c <= 0:
+        return 0.0
+    reward_c = int(round(abs(target - entry) * 100))
+    return round(reward_c / float(risk_c), 2)
+
+
+def min_reward_risk_default(fx: Decimal, flags: dict[str, Any] | None = None) -> float:
+    return float(config_for_fx(fx, flags)['min_reward_risk'])
+
+
 def signal_to_bracket_order(signal: dict[str, Any]) -> dict[str, Any]:
     entry = float(amount(signal['entry']))
     stop = float(amount(signal['stop']))

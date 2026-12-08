@@ -14,13 +14,25 @@ from timesfm_scan import (
     annotate,
     candidates,
     enqueue_once,
+    format_stop_pct,
     load_settings,
     save_settings,
     scan,
+    ticket_levels_for_side,
     _build_ticket_body,
     _ticket_prices,
 )
 from signal_copy import validate
+
+
+def _upstream_exit_ready() -> bool:
+    upstream = Path(
+        os.environ.get(
+            'UPSTREAM_DIR',
+            '/home/igor/cursor/trading-lab/vendor/day-trader-skill',
+        ),
+    )
+    return (upstream / 'trader-exit' / 'exit.py').is_file()
 
 
 class TimesFmScanSettingsTests(unittest.TestCase):
@@ -40,11 +52,25 @@ class TimesFmScanSettingsTests(unittest.TestCase):
                     'min_expected_move_pct': 1.5,
                     'max_band_pct': 8.0,
                     'max_symbols': 3,
+                    'stop_pct': 1.25,
                 },
             )
             self.assertEqual(saved['signal_source_on'], True)
             loaded = load_settings(root)
             self.assertEqual(loaded['min_expected_move_pct'], 1.5)
+            self.assertEqual(loaded['stop_pct'], 1.25)
+
+    def test_save_stop_pct_invalid(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                save_settings(Path(d), {'stop_pct': 0})
+            with self.assertRaises(ValueError):
+                save_settings(Path(d), {'stop_pct': 100})
+
+    def test_format_stop_pct_plain_decimal(self):
+        self.assertEqual(format_stop_pct(1.3), '1.3')
+        self.assertEqual(format_stop_pct(1.0), '1')
+        self.assertNotIn('e', format_stop_pct(0.0013))
 
 
 class TimesFmScanRunTests(unittest.TestCase):
@@ -120,7 +146,25 @@ class TimesFmAnnotateTests(unittest.TestCase):
 
 
 class TimesFmShortCandidateTests(unittest.TestCase):
-    def test_down_candidate_eligible_with_abs_move(self):
+    def test_stop_not_set_blocks_eligibility(self):
+        snap = {
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'up',
+                    'expected_move_pct': 4.0,
+                    'band_pct': 3.0,
+                    'last_close': 100.0,
+                }
+            ]
+        }
+        settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': None}
+        rows = candidates(snap, settings)
+        self.assertFalse(rows[0]['eligible'])
+        self.assertEqual(rows[0]['reason'], 'STOP_NOT_SET')
+
+    def test_down_candidate_eligible_with_stop_pct(self):
         snap = {
             'forecasts': [
                 {
@@ -136,20 +180,27 @@ class TimesFmShortCandidateTests(unittest.TestCase):
                 }
             ]
         }
-        settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0}
+        settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': 1.3}
         rows = candidates(snap, settings)
         self.assertTrue(rows[0]['eligible'])
         self.assertEqual(rows[0]['intent_side'], 'sell')
+        self.assertGreaterEqual(float(rows[0]['reward_risk']), 2.0)
 
     def test_short_ticket_validates(self):
-        row = {
-            'direction': 'down',
-            'symbol': 'AAPL',
-            'last_close': 100.0,
-            'stop_ref': 95.0,
-            'q90_max': 103.0,
-            'point_end': 96.0,
+        snap = {
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'down',
+                    'expected_move_pct': -4.0,
+                    'band_pct': 3.0,
+                    'last_close': 100.0,
+                }
+            ]
         }
+        settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': 1.3}
+        row = candidates(snap, settings)[0]
         prices = _ticket_prices(row)
         self.assertIsNotNone(prices)
         entry, stop, target, side = prices
@@ -164,6 +215,48 @@ class TimesFmShortCandidateTests(unittest.TestCase):
         body['provider_signature'] = sign(body, secret)
         fx = audit_amount('5.0')
         self.assertEqual(validate(body, secret, fx), [])
+
+    @unittest.skipUnless(_upstream_exit_ready(), 'vendor trader-exit missing')
+    def test_long_awkward_price_gate_b_paper_allowed(self):
+        import gate_b_risk as gb
+        from original import load_original
+
+        entry = 187.37
+        stop_pct = 1.3
+        stop, target, rr = ticket_levels_for_side(entry, stop_pct, 'buy', load=load_original)
+        self.assertGreaterEqual(rr, 2.0)
+        now = load_original().risk.parse_now('2026-10-28 10:15')
+        body = {
+            'provider': 'timesfm',
+            'signal_id': 'tfm-N92-long-18737',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'market': 'US_EQUITY',
+            'sent_at_utc': now.replace(tzinfo=timezone.utc).isoformat(),
+            'entry': str(round(entry, 2)),
+            'stop': str(round(stop, 2)),
+            'target': str(round(target, 2)),
+            'quantity': 1,
+            'ttl_seconds': 30,
+            'strategy_key': 'signal_copy',
+        }
+        from signal_copy import sign
+
+        secret = 's' * 32
+        body['provider_signature'] = sign(body, secret)
+        fx = audit_amount('5.0')
+        self.assertEqual(validate(body, secret, fx, now=now.replace(tzinfo=timezone.utc)), [])
+        env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
+        with patch.dict(os.environ, env, clear=True):
+            decision = gb.evaluate_signed_signal(
+                body,
+                fx=fx,
+                now=now,
+                strategy_phase='paper_limited',
+                open_positions=[],
+            )
+        self.assertEqual(decision['decision'], 'paper_allowed', decision)
 
 
 class TimesFmEnqueueTests(unittest.TestCase):
@@ -185,6 +278,39 @@ class TimesFmEnqueueTests(unittest.TestCase):
                 }
             ],
         }
+
+    def test_stop_not_set_no_queue_writes(self):
+        secret = 'x' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 20.0,
+                    'max_symbols': None,
+                    'stop_pct': None,
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            q = root / 'queue'
+            q.mkdir()
+            with patch.dict(os.environ, env, clear=False):
+                with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+                    result = enqueue_once(root, dry_run=False, queue_dir=q)
+            self.assertEqual(result['enqueued'], 0)
+            self.assertEqual(list(q.glob('*.json')), [])
 
     def test_toggle_off_no_queue_writes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -234,6 +360,7 @@ class TimesFmEnqueueTests(unittest.TestCase):
                     'min_expected_move_pct': 1.0,
                     'max_band_pct': 20.0,
                     'max_symbols': None,
+                    'stop_pct': 1.0,
                 },
             )
             intel = root / 'intelligence'
@@ -282,6 +409,7 @@ class TimesFmEnqueueTests(unittest.TestCase):
                     'min_expected_move_pct': 0.5,
                     'max_band_pct': 50.0,
                     'max_symbols': None,
+                    'stop_pct': 1.0,
                 },
             )
             intel = root / 'intelligence'
@@ -369,7 +497,13 @@ class TimesFmPanelRenderTests(unittest.TestCase):
                 'candidates': [
                     {'symbol': 'AAPL', 'market': 'US_EQUITY', 'eligible': False, 'reason': 'CRITERIA_NOT_SET'},
                 ],
-                'settings': {'signal_source_on': False, 'min_expected_move_pct': None, 'max_band_pct': None, 'max_symbols': None},
+                'settings': {
+                    'signal_source_on': False,
+                    'min_expected_move_pct': None,
+                    'max_band_pct': None,
+                    'max_symbols': None,
+                    'stop_pct': None,
+                },
                 'annotations': [],
                 'agreement_counts': {'totals': {}},
             }
@@ -379,6 +513,8 @@ class TimesFmPanelRenderTests(unittest.TestCase):
         self.assertIn('Configuração TimesFM', html)
         self.assertIn('timesfm-settings-form', html)
         self.assertIn('critérios vazios: só sugestão', html)
+        self.assertIn('name="stop_pct"', html)
+        self.assertIn('<th>Stop</th>', html)
 
 
 class TimesFmInferTimeoutTests(unittest.TestCase):

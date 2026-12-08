@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     'min_expected_move_pct': None,
     'max_band_pct': None,
     'max_symbols': None,
+    'stop_pct': None,
 }
 _KNOWN_SETTINGS = frozenset(DEFAULT_SETTINGS)
 
@@ -82,6 +83,52 @@ def _validate_optional_float(val: Any, field: str) -> float | None:
     return num
 
 
+def _validate_stop_pct(val: Any) -> float | None:
+    out = _validate_optional_float(val, 'stop_pct')
+    if out is not None and out >= 100:
+        raise ValueError('INVALID_STOP_PCT')
+    return out
+
+
+def format_stop_pct(val: float) -> str:
+    normalized = Decimal(str(val)).normalize()
+    text = format(normalized, 'f')
+    if '.' in text:
+        text = text.rstrip('0').rstrip('.')
+    return text
+
+
+def _long_ticket_levels(
+    entry: float,
+    stop_pct: float,
+    *,
+    load: Callable[..., Any] | None = None,
+) -> tuple[float, float, float]:
+    if load is None:
+        from original import load_original as load  # noqa: PLC0415
+    orig = load()
+    pct_token = 'pct:' + format_stop_pct(stop_pct)
+    sr, sp = orig.exit.parse_stop(pct_token)
+    tr, tp = orig.exit.parse_target('2R')
+    plan = orig.exit.compute(float(entry), sr, sp, tr, tp)
+    return float(plan['stop']), float(plan['target']), float(plan['reward_risk'])
+
+
+def ticket_levels_for_side(
+    entry: float,
+    stop_pct: float,
+    side: str,
+    *,
+    load: Callable[..., Any] | None = None,
+) -> tuple[float, float, float]:
+    side = str(side or 'buy').lower()
+    if side == 'sell':
+        from short_size import short_exit_levels  # noqa: PLC0415
+
+        return short_exit_levels(entry, stop_pct)
+    return _long_ticket_levels(entry, stop_pct, load=load)
+
+
 def _validate_optional_max_symbols(val: Any) -> int | None:
     if val is None:
         return None
@@ -111,6 +158,7 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         ),
         'max_band_pct': _validate_optional_float(body.get('max_band_pct'), 'max_band_pct'),
         'max_symbols': _validate_optional_max_symbols(body.get('max_symbols')),
+        'stop_pct': _validate_stop_pct(body.get('stop_pct')),
     }
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -401,35 +449,27 @@ def candidates(snapshot: dict[str, Any], settings: dict[str, Any]) -> list[dict[
             enriched['reason'] = 'BELOW_MIN_MOVE'
         elif band > float(max_band):
             enriched['reason'] = 'BAND_TOO_WIDE'
-        elif direction == 'down' and not _short_geometry_ok(row):
-            enriched['reason'] = 'INVALID_SHORT_GEOMETRY'
-        elif direction == 'up' and not _long_geometry_ok(row):
-            enriched['reason'] = 'INVALID_LONG_GEOMETRY'
+        elif settings.get('stop_pct') is None:
+            enriched['reason'] = 'STOP_NOT_SET'
         else:
-            enriched['eligible'] = True
-            enriched['reason'] = 'OK'
+            _attach_ticket_geometry(enriched, row, float(settings['stop_pct']))
         rows.append(enriched)
     return rows
 
 
-def _long_geometry_ok(row: dict[str, Any]) -> bool:
+def _attach_ticket_geometry(row_out: dict[str, Any], row: dict[str, Any], stop_pct: float) -> None:
     try:
         entry = float(row['last_close'])
-        stop = float(row['stop_ref'])
-        target = float(row['point_end'])
-    except (KeyError, TypeError, ValueError):
-        return False
-    return target > entry > stop > 0
-
-
-def _short_geometry_ok(row: dict[str, Any]) -> bool:
-    try:
-        entry = float(row['last_close'])
-        stop = float(row.get('q90_max') or row.get('stop_ref'))
-        target = float(row['point_end'])
-    except (KeyError, TypeError, ValueError):
-        return False
-    return stop > entry > target > 0
+        side = 'sell' if str(row.get('direction') or '').lower() == 'down' else 'buy'
+        stop, target, rr = ticket_levels_for_side(entry, stop_pct, side)
+        row_out['ticket_entry'] = _r6(entry)
+        row_out['ticket_stop'] = _r6(stop)
+        row_out['ticket_target'] = _r6(target)
+        row_out['reward_risk'] = _r6(rr)
+        row_out['eligible'] = True
+        row_out['reason'] = 'OK'
+    except Exception:
+        row_out['reason'] = 'EXIT_COMPUTE_FAILED'
 
 
 def annotate(signal: dict[str, Any] | None, snapshot: dict[str, Any] | None) -> dict[str, Any]:
@@ -507,23 +547,25 @@ def _size_upstream_inner(
     if direction == 'down':
         from short_size import size_short_trade  # noqa: PLC0415
 
+        entry = float(row.get('ticket_entry') or row['last_close'])
         plan = {
             'symbol': row['symbol'],
             'side': 'sell',
-            'entry': float(row['last_close']),
-            'stop': float(row.get('q90_max') or row.get('stop_ref') or row['last_close']),
-            'target': float(row['point_end']),
+            'entry': entry,
+            'stop': float(row['ticket_stop']),
+            'target': float(row['ticket_target']),
         }
         return size_short_trade(plan, Decimal(str(fx)))
     if load is None:
         from original import load_original as load  # noqa: PLC0415
     orig = load()
+    entry = float(row.get('ticket_entry') or row['last_close'])
     plan = {
         'symbol': row['symbol'],
         'side': 'buy',
-        'entry': float(row['last_close']),
-        'stop': float(row['stop_ref']),
-        'target': float(row['point_end']),
+        'entry': entry,
+        'stop': float(row['ticket_stop']),
+        'target': float(row['ticket_target']),
     }
     # Mirrors signal_copy.validate caps: risk 50 and notional 5000 (BRL) divided by fx.
     cfg = {
@@ -606,14 +648,13 @@ def _fx_from_env() -> tuple[float | None, str | None]:
 def _ticket_prices(row: dict[str, Any]) -> tuple[str, str, str, str] | None:
     direction = str(row.get('direction') or 'up').lower()
     try:
-        entry = round(float(row['last_close']), 2)
-        target = round(float(row['point_end']), 2)
+        entry = round(float(row.get('ticket_entry') or row['last_close']), 2)
+        stop = round(float(row['ticket_stop']), 2)
+        target = round(float(row['ticket_target']), 2)
         if direction == 'down':
-            stop = round(float(row.get('q90_max') or row.get('stop_ref')), 2)
             if not (stop > entry > target > 0):
                 return None
             return str(entry), str(stop), str(target), 'sell'
-        stop = round(float(row['stop_ref']), 2)
         if not (target > entry > stop > 0):
             return None
         return str(entry), str(stop), str(target), 'buy'

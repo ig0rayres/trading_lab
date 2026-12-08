@@ -66,10 +66,11 @@ class TimesFmWorkerAnnotationTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False):
                 with patch('tradingview_worker.validate', return_value=[]):
                     with patch('tradingview_worker.validate_env', return_value=5.0):
-                        with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                            with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
-                                with patch('tradingview_worker.process_after_gate_b', side_effect=_gate_b):
-                                    result = process_one(path)
+                        with patch('tradingview_worker.is_us_market_open', return_value=True):
+                            with patch('tradingview_worker.broker_open_positions', return_value=[]):
+                                with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
+                                    with patch('tradingview_worker.process_after_gate_b', side_effect=_gate_b):
+                                        result = process_one(path)
             self.assertIn('timesfm', result)
             self.assertEqual(result['timesfm'].get('agreement'), 'concorda')
             decision_with = captured['decision']
@@ -96,10 +97,11 @@ class TimesFmWorkerAnnotationTests(unittest.TestCase):
             with patch.dict(os.environ, env2, clear=False):
                 with patch('tradingview_worker.validate', return_value=[]):
                     with patch('tradingview_worker.validate_env', return_value=5.0):
-                        with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                            with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
-                                with patch('tradingview_worker.process_after_gate_b', side_effect=_gate_b2):
-                                    process_one(path2)
+                        with patch('tradingview_worker.is_us_market_open', return_value=True):
+                            with patch('tradingview_worker.broker_open_positions', return_value=[]):
+                                with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
+                                    with patch('tradingview_worker.process_after_gate_b', side_effect=_gate_b2):
+                                        process_one(path2)
             self.assertEqual(captured2['decision'], decision_with)
 
     def test_annotate_failure_still_has_sem_previsao(self):
@@ -119,11 +121,12 @@ class TimesFmWorkerAnnotationTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False):
                 with patch('tradingview_worker.validate', return_value=[]):
                     with patch('tradingview_worker.validate_env', return_value=5.0):
-                        with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                            with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
-                                with patch('tradingview_worker.process_after_gate_b', return_value={'status': 'OK', 'orders_sent': 0}):
-                                    with patch('timesfm_scan.annotate', side_effect=RuntimeError('boom')):
-                                        result = process_one(path)
+                        with patch('tradingview_worker.is_us_market_open', return_value=True):
+                            with patch('tradingview_worker.broker_open_positions', return_value=[]):
+                                with patch('tradingview_worker.evaluate_signed_signal', return_value={'allow': True}):
+                                    with patch('tradingview_worker.process_after_gate_b', return_value={'status': 'OK', 'orders_sent': 0}):
+                                        with patch('timesfm_scan.annotate', side_effect=RuntimeError('boom')):
+                                            result = process_one(path)
             self.assertEqual(result['timesfm']['agreement'], 'sem_previsao')
 
 

@@ -27,6 +27,7 @@ Após rebuild da imagem com `timesfm` + `torch` CPU, a primeira varredura baixa 
 
 - **Usar TimesFM como fonte de sinal (paper):** interruptor; desligado = zero enfileiramento.
 - **Movimento mínimo previsto (%)** e **Faixa máxima (%):** vazios = só sugestão (`CRITERIA_NOT_SET`).
+- **Stop (%):** vazio = só sugestão (`STOP_NOT_SET`); preenchido com alvo **2R** pela regra de saída (compra via skill; venda espelhada no lab).
 - **Máx. ativos por varredura:** opcional.
 
 ## `sem_previsao`

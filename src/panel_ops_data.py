@@ -894,11 +894,13 @@ def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[d
         bucket = by_status['PAPER_SUBMITTED'] if result.get('status') == 'PAPER_SUBMITTED' else by_status['other']
         if agreement in bucket:
             bucket[agreement] += 1
+        criteria_met = tfm.get('criteria_met') or tfm.get('count_label')
         rows.append({
-            'at': _panel_json_value(row.get('at')),
+            'at': _panel_json_value(row.get('at') or row.get('received_at')),
             'file_id': _panel_json_value(row.get('file_id')),
             'status': _panel_json_value(result.get('status')),
             'agreement': _panel_json_value(agreement),
+            'criteria_met': _panel_json_value(criteria_met),
         })
         if len(rows) >= limit:
             break
@@ -969,15 +971,24 @@ def _timesfm_scan_extras(root: Path) -> dict[str, Any]:
         }
     settings = load_settings(root)
     scan = load_snapshot(root)
-    cand = tfm_candidates(scan, settings) if isinstance(scan, dict) else []
+    cand = tfm_candidates(scan, settings, dashboard_root=root) if isinstance(scan, dict) else []
     annotations, agreement_counts = _timesfm_journal_annotations(root)
+    operation = None
+    try:
+        from operation_params import load_settings as load_operation  # noqa: PLC0415
+
+        operation = load_operation(root)
+    except ImportError:
+        operation = None
     return {
         'scan': scan,
         'settings': settings,
+        'operation': operation,
         'candidates': cand,
         'enqueue_last': load_enqueue_latest(root),
         'annotations': annotations,
         'agreement_counts': agreement_counts,
+        'dashboard_root': str(root),
     }
 
 

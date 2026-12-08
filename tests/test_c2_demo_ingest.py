@@ -108,6 +108,40 @@ class C2DemoIngestTests(unittest.TestCase):
         self.assertEqual(body['symbol'], 'AAPL')
         self.assertEqual(body['strategy_key'], 'signal_copy')
 
+    def test_map_entry_does_not_synthesize_one_r_target(self):
+        row = {
+            'StrategyId': '114146885',
+            'ExchangeSymbol': 'NASDAQ:AAPL',
+            'LimitPrice': '100',
+            'StopPrice': '99',
+            'Quantity': 1,
+            'SignalId': 'sig-no-1r',
+        }
+        body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')
+        self.assertIsNone(err)
+        assert body is not None
+        self.assertNotIn('target', body)
+        self.assertNotEqual(body.get('target'), '101')
+
+    def test_map_after_fill_uses_operation_two_r_not_101(self):
+        import operation_params as op
+        row = {
+            'StrategyId': '114146885',
+            'ExchangeSymbol': 'NASDAQ:AAPL',
+            'LimitPrice': '100',
+            'StopPrice': '99',
+            'Quantity': 1,
+            'SignalId': 'sig-fill-2r',
+        }
+        body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')
+        self.assertIsNone(err)
+        assert body is not None
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            filled = op.fill_missing_prices(body, root)
+        self.assertEqual(filled.get('target'), '102.00')
+
     def test_map_sto_short_geometry(self):
         row = {
             'Action': 'STO',
@@ -240,6 +274,166 @@ class C2DemoIngestTests(unittest.TestCase):
                     out = c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
             self.assertEqual(out['enqueued'], 1)
             self.assertEqual(len(list(queue.glob('*.json'))), 1)
+
+    def test_ingest_worker_e2e_signed_target_two_r_long_and_short(self):
+        from decimal import Decimal
+        from signal_copy import validate
+        from tradingview_worker import process_one
+        import operation_params as op
+        import tradingview_worker as tw
+
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        cases = [
+            (
+                {
+                    'StrategyId': '114146885',
+                    'ExchangeSymbol': 'NASDAQ:AAPL',
+                    'LimitPrice': '100',
+                    'StopPrice': '99',
+                    'Quantity': 1,
+                    'SignalId': 'e2e-long',
+                },
+                '102.00',
+            ),
+            (
+                {
+                    'Action': 'STO',
+                    'StrategyId': '114146885',
+                    'ExchangeSymbol': 'NASDAQ:MSFT',
+                    'LimitPrice': '100',
+                    'StopPrice': '105',
+                    'Quantity': 1,
+                    'SignalId': 'e2e-short',
+                },
+                '90.0',
+            ),
+        ]
+        for row, want_target in cases:
+            with self.subTest(signal_id=row['SignalId']):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+                    sig_dir = root / 'providers' / 'signals'
+                    sig_dir.mkdir(parents=True)
+                    (sig_dir / 'active-orders-latest.json').write_text(
+                        json.dumps({'new_or_changed': [row]}),
+                        encoding='utf-8',
+                    )
+                    queue = root / 'webhooks' / 'pending'
+                    queue.mkdir(parents=True)
+                    tw.BASE = queue
+                    env = {
+                        'LIVE_TRADING_ENABLED': 'false',
+                        'SIGNAL_COPY_SECRET': SECRET,
+                        'TV_QUEUE_DIR': str(queue),
+                        'DASHBOARD_ROOT': str(root),
+                        'USD_BRL_REFERENCE': '5',
+                        'ALPACA_PAPER_TRADE': 'true',
+                        'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
+                        'ALPACA_API_KEY': 'k',
+                        'ALPACA_SECRET_KEY': 's',
+                    }
+                    with unittest.mock.patch.dict(os.environ, env, clear=False):
+                        with unittest.mock.patch(
+                            'c2_demo_ingest.fetch_control_flags',
+                            return_value={'demo_operation_on': True, 'kill_switch_on': False},
+                        ):
+                            out = c2ingest.run_once(
+                                root, conn_factory=cf, dry_run=False, queue_dir=queue
+                            )
+                        self.assertEqual(out['enqueued'], 1)
+                        pending = next(queue.glob('*.json'))
+                        ticket = json.loads(pending.read_text(encoding='utf-8'))
+                        self.assertEqual(ticket['target'], want_target)
+                        fx = Decimal('0.2')
+                        errs = validate(ticket, SECRET, fx)
+                        self.assertNotIn('AUTH_FAILED', errs)
+                        with unittest.mock.patch(
+                            'tradingview_worker.is_us_market_open', return_value=True
+                        ):
+                            with unittest.mock.patch(
+                                'tradingview_worker.process_after_gate_b',
+                                return_value={'status': 'QUEUED', 'orders_sent': 0},
+                            ) as gate_b:
+                                result = process_one(pending)
+                        gate_b.assert_called_once()
+                        self.assertEqual(gate_b.call_args[0][0]['target'], want_target)
+                        self.assertNotIn('AUTH_FAILED', result.get('reasons') or [])
+
+    def test_sign_levels_failure_skips_row_and_persists_dedupe_for_next(self):
+        from operation_params import sign_platform_ticket as real_sign
+
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        calls = {'n': 0}
+
+        def sign_side_effect(body, secret, root):
+            calls['n'] += 1
+            if calls['n'] == 1:
+                raise ValueError('INVALID_SHORT_PLAN')
+            return real_sign(body, secret, root)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            import operation_params as op
+
+            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            sig_dir = root / 'providers' / 'signals'
+            sig_dir.mkdir(parents=True)
+            report = {
+                'new_or_changed': [
+                    {
+                        'StrategyId': '114146885',
+                        'ExchangeSymbol': 'NASDAQ:AAPL',
+                        'LimitPrice': '100',
+                        'StopPrice': '99',
+                        'Quantity': 1,
+                        'SignalId': 'levels-fail',
+                    },
+                    {
+                        'StrategyId': '114146885',
+                        'ExchangeSymbol': 'NASDAQ:MSFT',
+                        'LimitPrice': '50',
+                        'StopPrice': '49',
+                        'Quantity': 1,
+                        'SignalId': 'levels-ok',
+                    },
+                ],
+            }
+            (sig_dir / 'active-orders-latest.json').write_text(
+                json.dumps(report), encoding='utf-8'
+            )
+            queue = root / 'pending'
+            with unittest.mock.patch.dict(
+                os.environ,
+                {
+                    'LIVE_TRADING_ENABLED': 'false',
+                    'SIGNAL_COPY_SECRET': SECRET,
+                    'TV_QUEUE_DIR': str(queue),
+                    'DASHBOARD_ROOT': str(root),
+                },
+                clear=False,
+            ):
+                with unittest.mock.patch(
+                    'c2_demo_ingest.fetch_control_flags',
+                    return_value={'demo_operation_on': True, 'kill_switch_on': False},
+                ):
+                    with unittest.mock.patch(
+                        'c2_demo_ingest.sign_platform_ticket',
+                        side_effect=sign_side_effect,
+                    ):
+                        out = c2ingest.run_once(
+                            root, conn_factory=cf, dry_run=False, queue_dir=queue
+                        )
+            self.assertEqual(out['enqueued'], 1)
+            self.assertEqual(len(list(queue.glob('*.json'))), 1)
+            dedupe = c2ingest.load_dedupe_ids(root)
+            self.assertIn('c2-114146885-levels-ok', dedupe)
+            reasons = [s.get('reason', '') for s in out.get('skipped') or []]
+            self.assertTrue(any(r.startswith('C2_LEVELS_INVALID:') for r in reasons))
 
     def test_skips_duplicate_signal_id(self):
         store = _approvals_store()

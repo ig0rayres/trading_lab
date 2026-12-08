@@ -12,7 +12,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 QUEUE=Path(os.environ.get('TV_QUEUE_DIR','/app/reports/webhooks/pending'))
-FIELDS={'provider','signal_id','symbol','side','asset_class','sent_at_utc','entry','stop','target','quantity','ttl_seconds'}
+FIELDS={'provider','signal_id','symbol','side','asset_class','sent_at_utc','entry','quantity','ttl_seconds'}
+OPTIONAL={'stop','target'}
+_ALLOWED=FIELDS|OPTIONAL
 
 def _within_regular_session(now):
     from gate_b_session import within_regular_session
@@ -23,9 +25,33 @@ def _respond(payload, status, body):
     maybe_persist(payload if isinstance(payload, dict) else {}, status, body)
     return status, body
 
+def _fields_ok(payload):
+    if not isinstance(payload,dict):
+        return False
+    keys=set(payload)
+    if not FIELDS<=keys or keys-_ALLOWED:
+        return False
+    return True
+
+def _levels_reject_reason(body):
+    from operation_params import dashboard_root, fill_missing_prices, _has_price  # noqa: PLC0415
+    try:
+        filled=fill_missing_prices(dict(body), dashboard_root())
+    except Exception:
+        return 'INVALID_PRICE_OR_QTY'
+    if not _has_price(filled.get('stop')) or not _has_price(filled.get('target')):
+        return 'INVALID_PRICE_OR_QTY'
+    return None
+
+def _sign_queued(body,secret):
+    from operation_params import dashboard_root, sign_platform_ticket  # noqa: PLC0415
+    ticket=dict(body)
+    ticket['signal_id']=hashlib.sha256(body['signal_id'].encode()).hexdigest()[:32]
+    return sign_platform_ticket(ticket,secret,dashboard_root())
+
 def ingest(payload,secret,queue=QUEUE,now=None):
     now=now or datetime.now(timezone.utc)
-    if not isinstance(payload,dict) or set(payload)!=FIELDS:
+    if not _fields_ok(payload):
         return _respond({},422,{'status':'REJECTED','reason':'INVALID_FIELDS'})
     if payload['provider']!='tradingview':
         return _respond(payload,422,{'status':'REJECTED','reason':'INVALID_PROVIDER'})
@@ -45,20 +71,19 @@ def ingest(payload,secret,queue=QUEUE,now=None):
         if type(ttl)!=int or not 1<=ttl<=60 or not -5<=delta<=ttl:raise ValueError()
     except (TypeError,ValueError,AttributeError):
         return _respond(payload,422,{'status':'REJECTED','reason':'STALE_OR_INVALID_TIMESTAMP'})
-    # No need to store the URL token; HMAC is signed inside the trusted service.
+    body={k:payload[k] for k in payload if k in _ALLOWED}
+    price_err=_levels_reject_reason(body)
+    if price_err:
+        return _respond(payload,422,{'status':'REJECTED','reason':price_err})
     digest=hashlib.sha256((payload['provider']+'|'+payload['signal_id']).encode()).hexdigest()
     queue.mkdir(parents=True,exist_ok=True)
     dest=queue/(digest+'.json')
     if dest.exists() or (queue.parent/'processed'/dest.name).exists():
         return _respond(payload,200,{'status':'DUPLICATE_IGNORED','reference':digest[:16]})
-    from signal_copy import sign
-    signed=dict(payload)
-    signed['signal_id']=hashlib.sha256(payload['signal_id'].encode()).hexdigest()[:32]
-    signed['provider_signature']=sign(signed,os.environ.get('SIGNAL_COPY_SECRET',''))
+    signed=_sign_queued(body,os.environ.get('SIGNAL_COPY_SECRET',''))
     with tempfile.NamedTemporaryFile('w',dir=queue,delete=False,prefix='.tmp-',encoding='utf-8') as f:
         json.dump(signed,f,separators=(',',':'))
         tmp=Path(f.name)
-    # Exclusive creation means duplicate submissions do not replace pending contents.
     try:
         import os as _os
         _os.link(tmp,dest)

@@ -25,7 +25,13 @@ def _floor_cent(value: float) -> float:
     return float(Decimal(str(value)).quantize(_CENT, rounding=ROUND_FLOOR))
 
 
-def short_exit_levels(entry: float, stop_pct: float) -> tuple[float, float, float]:
+def short_exit_levels(
+    entry: float,
+    stop_pct: float,
+    *,
+    target_r: float = 2.0,
+    min_rr: float = 2.0,
+) -> tuple[float, float, float]:
     """Documented-gap short mirror of trader-exit 2R (long-only vendor)."""
     if entry <= 0 or stop_pct <= 0:
         raise ValueError('INVALID_SHORT_PLAN')
@@ -33,8 +39,7 @@ def short_exit_levels(entry: float, stop_pct: float) -> tuple[float, float, floa
     risk = stop - entry
     if risk <= 0:
         raise ValueError('INVALID_SHORT_PLAN')
-    target = _floor_cent(entry - 2 * risk)
-    min_rr = 2.0
+    target = _floor_cent(entry - target_r * risk)
     while cent_reward_risk(entry, stop, target) + 1e-9 < min_rr:
         target = _floor_cent(target - 0.01)
         if target <= 0 or target >= entry:
@@ -54,7 +59,7 @@ def _plan_float(plan: dict[str, Any], key: str) -> float | None:
 
 
 def size_short_trade(plan: dict[str, Any], fx: Decimal | float) -> tuple[int | None, str | None]:
-    """Integer share qty from 50 BRL risk and 5000 BRL notional; short stop above entry."""
+    """Integer share qty from operation risk cap and 5000 BRL notional; short stop above entry."""
     entry = _plan_float(plan, 'entry')
     stop = _plan_float(plan, 'stop')
     target = _plan_float(plan, 'target')
@@ -68,8 +73,14 @@ def size_short_trade(plan: dict[str, Any], fx: Decimal | float) -> tuple[int | N
         return None, 'INVALID_FX'
     if fx_d <= 0:
         return None, 'INVALID_FX'
-    risk_cap = _RISK_BRL / fx_d
-    notional_cap = _NOTIONAL_BRL / fx_d
+    try:
+        import os
+        from operation_params import dashboard_root, trade_caps_decimal  # noqa: PLC0415
+
+        risk_cap, notional_cap, _meta = trade_caps_decimal(dashboard_root(), fx_d, env=os.environ)
+    except Exception:
+        risk_cap = _RISK_BRL / fx_d
+        notional_cap = _NOTIONAL_BRL / fx_d
     risk_per_share = Decimal(str(stop)) - Decimal(str(entry))
     if risk_per_share <= 0:
         return None, 'INVALID_SHORT_GEOMETRY'

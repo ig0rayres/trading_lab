@@ -15,7 +15,7 @@ from typing import Any
 
 from panel_ops_data import resolve_c2_paper_copy_approved_ids
 from risk_control_flags import fetch_control_flags
-from signal_copy import sign
+from operation_params import sign_platform_ticket
 from us_equity_symbol import normalize_us_symbol
 
 _QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
@@ -97,11 +97,8 @@ def map_c2_active_order_to_ticket(
         if side == 'sell':
             if not (stop_f > entry_f > 0):
                 return None, 'C2_INVALID_PRICES'
-            target = str(round(entry_f - (stop_f - entry_f), 4))
         elif not (entry_f > stop_f > 0):
             return None, 'C2_INVALID_PRICES'
-        else:
-            target = str(round(entry_f + (entry_f - stop_f), 4))
     except ValueError:
         return None, 'C2_INVALID_PRICES'
     qty_raw = row.get('Quantity') or row.get('FilledQuantity') or row.get('RemainingQuantity')
@@ -125,7 +122,6 @@ def map_c2_active_order_to_ticket(
         'sent_at_utc': now.isoformat(),
         'entry': entry,
         'stop': stop,
-        'target': target,
         'quantity': qty,
         'ttl_seconds': 30,
         'strategy_key': 'signal_copy',
@@ -240,6 +236,11 @@ def load_dedupe_ids(root: Path) -> set[str]:
     if not isinstance(raw, list):
         return set()
     return {str(x) for x in raw if x}
+
+
+def _c2_levels_skip_reason(exc: BaseException) -> str:
+    msg = str(exc).strip() or type(exc).__name__
+    return f'C2_LEVELS_INVALID:{msg}'
 
 
 def persist_dedupe_ids(root: Path, ids: set[str]) -> None:
@@ -366,14 +367,17 @@ def run_once(
         if signal_id in dedupe or pending_path.is_file():
             skipped.append({'strategy_id': sid, 'reason': 'ALREADY_QUEUED'})
             continue
-        body['provider_signature'] = sign(body, secret)
+        try:
+            body = sign_platform_ticket(body, secret, root)
+        except Exception as exc:
+            skipped.append({'strategy_id': sid, 'reason': _c2_levels_skip_reason(exc)})
+            continue
         if dry_run:
             skipped.append({'strategy_id': sid, 'reason': 'DRY_RUN'})
             continue
         enqueue_pending(body, queue_dir)
         dedupe.add(signal_id)
         enqueued += 1
-    if enqueued and not dry_run:
         persist_dedupe_ids(root, dedupe)
     active_n = len(report.get('records') or []) if isinstance(report.get('records'), list) else 0
     new_n = len(report.get('new_or_changed') or []) if isinstance(report.get('new_or_changed'), list) else 0

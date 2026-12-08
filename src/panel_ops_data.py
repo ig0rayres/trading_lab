@@ -879,6 +879,24 @@ def _panel_timesfm_shape(
     return out
 
 
+def _timesfm_journal_criteria_label(tfm: dict[str, Any]) -> str | None:
+    stored = tfm.get('criteria_met') or tfm.get('count_label')
+    if stored not in (None, ''):
+        return str(stored)
+    if tfm.get('criteria_error'):
+        return None
+    x_val, y_val = tfm.get('x'), tfm.get('y')
+    if x_val is not None and y_val is not None:
+        if x_val == 0 and y_val == 0 and tfm.get('y_total') is None:
+            return None
+        return f'{x_val}/{y_val}'
+    y_total = tfm.get('y_total')
+    z_na = tfm.get('z_na')
+    if x_val is not None and y_total is not None and z_na is not None:
+        return f'{x_val}/{y_total} ({z_na})'
+    return None
+
+
 def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     counts = {'concorda': 0, 'discorda': 0, 'neutro': 0, 'sem_previsao': 0}
@@ -894,7 +912,7 @@ def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[d
         bucket = by_status['PAPER_SUBMITTED'] if result.get('status') == 'PAPER_SUBMITTED' else by_status['other']
         if agreement in bucket:
             bucket[agreement] += 1
-        criteria_met = tfm.get('criteria_met') or tfm.get('count_label')
+        criteria_met = _timesfm_journal_criteria_label(tfm)
         rows.append({
             'at': _panel_json_value(row.get('at') or row.get('received_at')),
             'file_id': _panel_json_value(row.get('file_id')),

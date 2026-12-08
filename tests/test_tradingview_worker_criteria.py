@@ -114,7 +114,18 @@ class TradingviewWorkerCriteriaGateTests(unittest.TestCase):
                                 result = process_one(path)
         self.assertEqual(posts, [])
         self.assertEqual(result.get('reject_code'), 'TIMESFM_CRITERIA_BELOW_MIN')
+        self.assertEqual(result.get('reasons', [None])[0], 'TIMESFM_CRITERIA_BELOW_MIN')
         self.assertEqual(result.get('orders_sent', 0), 0)
+        label = str(
+            (result.get('timesfm') or {}).get('criteria_met')
+            or (result.get('timesfm') or {}).get('count_label')
+            or ''
+        )
+        self.assertRegex(label, r'^\d+/\d+ \(\d+\)$')
+        self.assertEqual(
+            result.get('message'),
+            f'Critérios abaixo do mínimo: {label}.',
+        )
 
     def test_empty_minimum_still_reaches_gate_b(self):
         intel = self.dashboard / 'intelligence'

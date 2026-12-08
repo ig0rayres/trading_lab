@@ -556,7 +556,12 @@ class F030JournalAndPanelCriteriaTests(unittest.TestCase):
             self.assertIsInstance(tfm.get('criteria'), list)
             self.assertIn(tfm.get('criteria_mode'), ('contagem', 'percentual'))
             self.assertIsNotNone(tfm.get('as_of'))
-            self.assertRegex(str(tfm.get('criteria_met') or tfm.get('count_label') or ''), r'\d+/\d+')
+            self.assertRegex(
+                str(tfm.get('criteria_met') or tfm.get('count_label') or ''),
+                r'^\d+/\d+ \(\d+\)$',
+            )
+            self.assertEqual(tfm.get('y_total'), 5)
+            self.assertIn('z_na', tfm)
             self.assertIsInstance(tfm.get('x'), int)
             self.assertIsInstance(tfm.get('y'), int)
 

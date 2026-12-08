@@ -995,7 +995,7 @@ def build_timesfm_execute_situation_index(root: Path) -> dict[tuple[str, str], s
     for row in journal_rows:
         event = str(row.get('event') or '')
         file_id = str(row.get('file_id') or '')
-        if event in ('DEFERRED_RELEASED', 'DEFERRED_DISCARDED'):
+        if event in ('DEFERRED_RELEASED', 'DEFERRED_CLOSE_RELEASED', 'DEFERRED_DISCARDED'):
             if file_id:
                 released_file_ids.add(file_id)
                 key = deferred_keys.pop(file_id, None)

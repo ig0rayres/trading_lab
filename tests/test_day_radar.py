@@ -47,9 +47,35 @@ class DayRadarTests(unittest.TestCase):
                 'indicators':{'quote':[{'open':[100],'high':[101],'low':[99],'close':[100],'volume':[50]}]}}]}}
         self.assertEqual(bars_from_yahoo(payload,'AAA',utc),[])
     def test_run_zero_orders(self):
-        o=run(['AAPL'],now_utc=self.now.astimezone(timezone.utc),fetch=lambda s,t:self.bars,output=None)
+        calls=[]
+        def track(s,t):
+            calls.append(s)
+            return self.bars
+        o=run(['AAPL'],now_utc=self.now.astimezone(timezone.utc),fetch=track,output=None)
+        self.assertEqual(calls,['AAPL'])
         self.assertEqual(o['broker_orders_sent'],0)
+        self.assertEqual(o['session'],'2026-10-27')
         self.assertEqual(o['candidates'][0]['signal'],'NO_TRADE')
+    def test_run_outside_orb_skips_fetch(self):
+        early=self.now.replace(hour=9,minute=40)
+        calls=[]
+        def track(s,t):
+            calls.append(s)
+            return []
+        o=run(['AAPL'],now_utc=early.astimezone(timezone.utc),fetch=track,output=None)
+        self.assertEqual(calls,[])
+        self.assertEqual(o['session'],'2026-10-27')
+        self.assertIn('OUTSIDE_ORB_WINDOW',o['candidates'][0]['blockers'])
+        self.assertIsNone(o['candidates'][0]['research_setup'])
+    def test_run_weekend_skips_fetch(self):
+        sat=datetime(2026,10,31,11,0,tzinfo=ZoneInfo('America/New_York'))
+        calls=[]
+        def track(s,t):
+            calls.append(s)
+            return []
+        o=run(['AAPL'],now_utc=sat.astimezone(timezone.utc),fetch=track,output=None)
+        self.assertEqual(calls,[])
+        self.assertIn('NOT_A_WEEKDAY',o['candidates'][0]['blockers'])
     def test_data_failure(self):
         def bad(s,t):raise RuntimeError('network')
         r=run(['AAPL'],now_utc=self.now.astimezone(timezone.utc),fetch=bad,output=None)

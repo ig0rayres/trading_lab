@@ -156,10 +156,53 @@ def _ny_session_today() -> str:
     return datetime.now(ZoneInfo('America/New_York')).date().isoformat()
 
 
+def _report_session(day_report: dict[str, Any]) -> str | None:
+    top = str(day_report.get('session') or '').strip()
+    if top:
+        return top
+    mtn = str(day_report.get('market_time_ny') or '')
+    if len(mtn) >= 10 and mtn[4:5] == '-' and mtn[7:8] == '-':
+        return mtn[:10]
+    sessions: set[str] = set()
+    for cand in day_report.get('candidates') or []:
+        if not isinstance(cand, dict):
+            continue
+        cs = str(cand.get('session') or '').strip()
+        if cs:
+            sessions.add(cs)
+    if len(sessions) == 1:
+        return next(iter(sessions))
+    return None
+
+
+def _orb_na_blockers(blockers: list[Any]) -> bool:
+    names = {str(b) for b in blockers if b is not None}
+    if 'OUTSIDE_ORB_WINDOW' in names or 'NOT_A_WEEKDAY' in names:
+        return True
+    return 'MARKET_DATA_UNAVAILABLE' in names
+
+
+def _orb_setup_for_side(cand: dict[str, Any], want: str) -> Any:
+    setups = cand.get('research_setups')
+    if isinstance(setups, dict):
+        setup = setups.get(want)
+        if setup:
+            return setup
+    directions = cand.get('directions')
+    if isinstance(directions, dict):
+        leg = directions.get(want)
+        if isinstance(leg, dict) and leg.get('research_setup'):
+            return leg['research_setup']
+    if want == 'LONG':
+        return cand.get('research_setup')
+    return None
+
+
 def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> str:
     if not day_report:
         return 'na'
-    if str(day_report.get('session') or '') != _ny_session_today():
+    report_session = _report_session(day_report)
+    if not report_session or report_session != _ny_session_today():
         return 'na'
     sym = str(signal.get('symbol') or '').upper()
     side_long = _signal_side_long(signal)
@@ -169,9 +212,9 @@ def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> st
             continue
         if str(cand.get('symbol') or '').upper() != sym:
             continue
-        setup = cand.get('research_setup')
-        if not setup and isinstance(cand.get('research_setups'), dict):
-            setup = cand['research_setups'].get(want)
+        if _orb_na_blockers(list(cand.get('blockers') or [])):
+            return 'na'
+        setup = _orb_setup_for_side(cand, want)
         if setup:
             return 'pass'
         return 'fail'

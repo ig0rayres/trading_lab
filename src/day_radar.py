@@ -10,6 +10,15 @@ from zoneinfo import ZoneInfo
 
 NY = ZoneInfo('America/New_York')
 DEFAULT = 'AAPL,MSFT,NVDA,AMD,TSLA,PLTR,SPY,QQQ'
+_RUN_OUTPUT_DEFAULT = object()
+
+
+def _ny_orb_clock_open(now_ny):
+    return (9, 50) <= (now_ny.hour, now_ny.minute) < (16, 0)
+
+
+def _quotes_due(now_ny):
+    return now_ny.weekday() < 5 and _ny_orb_clock_open(now_ny)
 
 
 def bars_from_yahoo(payload, symbol, now_utc):
@@ -48,7 +57,7 @@ def assess(symbol, bars, now_ny):
         for direction in result['directions'].values():direction['blockers'].append(reason)
         return result
     if now_ny.weekday()>=5:return reject_all('NOT_A_WEEKDAY')
-    if not (9,50)<=(now_ny.hour,now_ny.minute)<(16,0):return reject_all('OUTSIDE_ORB_WINDOW')
+    if not _ny_orb_clock_open(now_ny):return reject_all('OUTSIDE_ORB_WINDOW')
     opening=[b for b in today if b['time'] in ('09:30','09:35','09:40')]
     if len(opening)!=3:return reject_all('OPENING_BARS_MISSING')
     if len(set(b['time'] for b in opening))!=3:return reject_all('OPENING_BARS_DUPLICATED')
@@ -75,6 +84,11 @@ def assess(symbol, bars, now_ny):
     return result
 
 
+def _default_output_path():
+    root = os.getenv('DASHBOARD_ROOT', '/app/reports').rstrip('/')
+    return f'{root}/day/latest.json'
+
+
 def fetch_live(symbol, now_utc):
     url='https://query1.finance.yahoo.com/v8/finance/chart/'+urllib.parse.quote(symbol,safe='')+'?range=5d&interval=5m'
     req=urllib.request.Request(url,headers={'User-Agent':os.getenv('MARKET_USER_AGENT','TradingLabResearch read-only'),
@@ -83,16 +97,20 @@ def fetch_live(symbol, now_utc):
         return bars_from_yahoo(json.load(r),symbol,now_utc)
 
 
-def run(symbols=None,now_utc=None,fetch=fetch_live,output='/app/reports/day/latest.json'):
+def run(symbols=None,now_utc=None,fetch=fetch_live,output=_RUN_OUTPUT_DEFAULT):
     if os.getenv('LIVE_TRADING_ENABLED','false').lower()!='false':raise ValueError('Live trading prohibited')
     if os.getenv('ALPACA_PAPER_TRADE','true').lower()!='true':raise ValueError('Paper mode required')
     now_utc=now_utc or datetime.now(timezone.utc)
     now_ny=now_utc.astimezone(NY)
+    if output is _RUN_OUTPUT_DEFAULT:
+        output=_default_output_path()
     universe=list(dict.fromkeys((symbols or DEFAULT.split(','))))
     if not universe or len(universe)>25 or any(not (s.isascii() and s.isalnum() and 1<=len(s)<=5) for s in universe):
         raise ValueError('Invalid universe')
+    session_day=now_ny.date().isoformat()
+    quotes_due=_quotes_due(now_ny)
     report={'mode':'DAY_RESEARCH_ONLY_NO_ORDERS','generated_at_utc':now_utc.isoformat(),
-            'market_time_ny':now_ny.isoformat(),'broker_orders_sent':0,'trades_simulated':0,
+            'session':session_day,'market_time_ny':now_ny.isoformat(),'broker_orders_sent':0,'trades_simulated':0,
             'capital_ceiling_brl':5000,'risk_limit_brl_per_trade':50,'max_combined_positions':3,
             'strategy':'15m_ORB_LONG_SHORT_diagnostic_only','candidates':[],'errors':[],
             'limitations':['Not a verified alpha strategy','Yahoo unofficial/delayed data',
@@ -102,7 +120,9 @@ def run(symbols=None,now_utc=None,fetch=fetch_live,output='/app/reports/day/late
                            'Opposite-direction setups may occur at different times; not simultaneous authorization',
                            'Yahoo 5m timestamps are bar START; signal is known only after the bar closes']}
     for symbol in universe:
-        try:report['candidates'].append(assess(symbol,fetch(symbol,now_utc),now_ny))
+        try:
+            bars=fetch(symbol,now_utc) if quotes_due else []
+            report['candidates'].append(assess(symbol,bars,now_ny))
         except Exception as e:
             report['errors'].append({'symbol':symbol,'kind':type(e).__name__})
             report['candidates'].append({'symbol':symbol,'signal':'NO_TRADE',
@@ -116,7 +136,7 @@ def run(symbols=None,now_utc=None,fetch=fetch_live,output='/app/reports/day/late
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--symbols',default=os.getenv('DAY_SYMBOLS',DEFAULT))
-    p.add_argument('--output',default='/app/reports/day/latest.json')
+    p.add_argument('--output',default=_default_output_path())
     args=p.parse_args();result=run([s.strip().upper() for s in args.symbols.split(',') if s.strip()],output=args.output)
     print(json.dumps({'health':result['health'],'candidates':len(result['candidates']),
                       'setups':sum(bool(v) for c in result['candidates'] for v in c.get('research_setups',{}).values()),

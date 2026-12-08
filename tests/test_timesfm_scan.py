@@ -13,6 +13,7 @@ from timesfm_context import forecast_many
 from timesfm_scan import (
     annotate,
     candidates,
+    enqueue_manual_ticket,
     enqueue_once,
     format_stop_pct,
     load_settings,
@@ -358,6 +359,92 @@ class TimesFmEnqueueTests(unittest.TestCase):
                 result = enqueue_once(root, dry_run=False, queue_dir=root / 'q')
             self.assertEqual(result['status'], 'BLOCKED')
             self.assertEqual(result['reject_code'], 'DEMO_OPERATION_OFF')
+
+    def test_enqueue_below_min_criteria_skips_pending(self):
+        secret = 'm' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 20.0,
+                    'max_symbols': None,
+                    'stop_pct': 1.0,
+                    'min_criteria': 5,
+                    'criteria_mode': 'contagem',
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            q = root / 'queue'
+            q.mkdir()
+
+            def _size(_row, *, fx, load=None):
+                return 1, None
+
+            with patch.dict(os.environ, env, clear=False):
+                with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+                    result = enqueue_once(
+                        root,
+                        dry_run=False,
+                        queue_dir=q,
+                        size_fn=_size,
+                    )
+            self.assertEqual(result['enqueued'], 0)
+            self.assertEqual(result['orders_sent'], 0)
+            self.assertEqual(list(q.glob('*.json')), [])
+            reasons = {s.get('reason') for s in result.get('skipped') or []}
+            self.assertIn('TIMESFM_CRITERIA_BELOW_MIN', reasons)
+
+    def test_manual_ticket_not_gated_by_min_criteria(self):
+        secret = 'n' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': False,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 20.0,
+                    'max_symbols': None,
+                    'stop_pct': 1.0,
+                    'min_criteria': 5,
+                    'criteria_mode': 'contagem',
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(
+                json.dumps(self._snapshot()),
+                encoding='utf-8',
+            )
+            (intel / 'operation_settings.json').write_text(
+                json.dumps({'stop_pct': 1.0, 'target_r': 2.0, 'min_reward_risk': 2.0}),
+                encoding='utf-8',
+            )
+            q = root / 'queue'
+            q.mkdir()
+            with patch.dict(os.environ, env, clear=False):
+                with patch('timesfm_scan.size_with_upstream', return_value=(1, None)):
+                    out = enqueue_manual_ticket(root, 'AAPL', queue_dir=q)
+            self.assertEqual(out.get('status'), 'queued')
+            self.assertEqual(len(list(q.glob('*.json'))), 1)
 
     def test_enqueue_one_valid_ticket(self):
         secret = 'x' * 32

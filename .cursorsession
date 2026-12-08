@@ -127,53 +127,102 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N95.0",
-      "title": "Merge origin/main af46d24",
+      "id": "N96.0",
+      "title": "Confirmar a main e registrar o reuso",
       "size": "P",
       "status": "done",
       "depends_on": [],
-      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+      "plan": "Registrar SHA da main e do vendor, conferir o inventário de reuso, não subir o pino e não editar produto."
     },
     {
-      "id": "N95.1",
-      "title": "Suggestion tables: side, entry, SL, TP, R:R, qty, motivo; drop Candidatos table",
+      "id": "N96.1",
+      "title": "Ligar o radar do dia no serviço do painel",
       "size": "M",
       "status": "done",
       "depends_on": [
-        "N95.0"
+        "N96.0"
       ],
-      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+      "plan": "Laço day-radar no v4_ops_main.sh, saída em $DASHBOARD_ROOT/day/latest.json, DAY_SYMBOLS apenas, sem fetch fora da janela já existente, session no topo, intervalo default 900 já usado no arquivo."
     },
     {
-      "id": "N95.2",
-      "title": "POST /api/timesfm/execute: session fail-closed, same-host, server recompute, idempotent enqueue",
+      "id": "N96.2",
+      "title": "Fazer o critério de abertura ler o relatório real",
       "size": "M",
       "status": "done",
       "depends_on": [
-        "N95.1"
+        "N96.1"
       ],
-      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+      "plan": "Ler session real ou market_time_ny; OUTSIDE_ORB_WINDOW e NOT_A_WEEKDAY viram na; testes de ORB, momentum e percentual 1/2 com relógio fixo."
     },
     {
-      "id": "N95.3",
-      "title": "Execute button + confirmation dialog + status",
+      "id": "N96.3",
+      "title": "Entregar o roteiro da sprint anterior",
+      "size": "P",
+      "status": "done",
+      "depends_on": [],
+      "plan": "Checklist pós-deploy da N95 neste plano. Sem código e sem acesso a produção."
+    },
+    {
+      "id": "N96.4",
+      "title": "Limpar a situação quando a ordem adiada de fechamento sai",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N96.0"
+      ],
+      "plan": "Tratar DEFERRED_CLOSE_RELEASED como DEFERRED_RELEASED em build_timesfm_execute_situation_index."
+    },
+    {
+      "id": "N96.5",
+      "title": "Recusar número inválido ao salvar a operação",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N96.0"
+      ],
+      "plan": "HTTP 400 para NaN, infinito, negativo, zero e null de alvo/relação. Null de stop e de risk_pct continua vazio. Sem teto percentual novo."
+    },
+    {
+      "id": "N96.6",
+      "title": "Traduzir os motivos que ainda saem em inglês e atualizar a tela ao salvar",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N96.0"
+      ],
+      "plan": "Estender _criteria_reason_pt e a direção up/down/flat. location.reload no salvar de operação e de critérios."
+    },
+    {
+      "id": "N96.7",
+      "title": "Impedir a fila automática abaixo do mínimo",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N96.0"
+      ],
+      "plan": "Chamar evaluate_minimum antes de enqueue_pending na fonte automática. Não travar o botão manual. Não reimplementar a conta."
+    },
+    {
+      "id": "N96.8",
+      "title": "Diagnosticar os alarmes falsos do framework",
+      "size": "P",
+      "status": "done",
+      "depends_on": [],
+      "plan": "Escrever docs/.briefs/N96-D-hook-diagnosis.md com causa, repro e correção proposta. Não editar ~/.cursor/hooks."
+    },
+    {
+      "id": "N96.9",
+      "title": "Atualizar o achado com o que esta sprint cobriu",
       "size": "P",
       "status": "done",
       "depends_on": [
-        "N95.2"
+        "N96.2",
+        "N96.4",
+        "N96.5",
+        "N96.6",
+        "N96.7"
       ],
-      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
-    },
-    {
-      "id": "N95.4",
-      "title": "Tests: auth/CSRF, recompute, idempotency, E2E Gate B, defer, fail-closed phase",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N95.2",
-        "N95.3"
-      ],
-      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+      "plan": "Ajustar F-032. Manter aberto por causa do teto de risk_pct, que segue decisão do operador."
     }
   ],
   "checkpoint": {
@@ -211,7 +260,7 @@
     },
     "sprint_delivery": "deployed",
     "sprint_delivery_sprint": "N76",
-    "sprint": "N95",
+    "sprint": "N96",
     "phase": "implementation",
     "branch": "front/sinais-raw-path",
     "merge_sha": "d5b6e07",
@@ -301,7 +350,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N94",
+  "previous_sprint": "N95",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -616,15 +665,15 @@
   "rock_mandate": "full",
   "active_automation": null,
   "journal": [],
-  "sprint_tasks_sha256": "6708cfe8e39fe86d25930f25db5f4e180d51688d8069d0182d7b8f1a8f67cbaf",
+  "sprint_tasks_sha256": "8a781f334187d9b69a5876aead8897463c25f2a6bc0690c8ca192f9cfcc5b620",
   "operator_notes": [
     "2026-11-17: brake UX renumbered N37→N38/ISS-015 because main took N37 for platform_health",
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N95",
+  "sprint_atual": "N96",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N95 — suggestion levels + execute order button",
+  "sprint_nome": "Radar do dia no painel e fechamento N95/F-032",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

@@ -113,6 +113,71 @@ class N95ExecutePanelHtmlTests(unittest.TestCase):
     def tearDown(self):
         self._ledger.stop()
 
+    def test_criteria_reason_pt_covers_known_codes(self):
+        cases = {
+            'NOT_DIRECTIONAL': 'direção indefinida',
+            'MARKET_NOT_PAPER': 'mercado fora do paper',
+            'BELOW_MIN_MOVE': 'movimento abaixo do mínimo',
+            'BAND_TOO_WIDE': 'faixa larga demais',
+            'EXIT_COMPUTE_FAILED': 'não foi possível calcular a saída',
+            'OK': 'elegível',
+            'UNKNOWN_CODE_X': 'UNKNOWN_CODE_X',
+        }
+        for code, expected in cases.items():
+            with self.subTest(code=code):
+                self.assertEqual(_criteria_reason_pt(code), expected)
+
+    def test_analise_google_translations_and_reload_script(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _seed_disk(root)
+            snap_path = root / 'intelligence' / 'timesfm_forecasts_latest.json'
+            snap = json.loads(snap_path.read_text(encoding='utf-8'))
+            snap['forecasts'].append(
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'FLAT',
+                    'direction': 'flat',
+                    'expected_move_pct': 1.0,
+                    'band_pct': 2.0,
+                    'last_close': 50.0,
+                },
+            )
+            snap_path.write_text(json.dumps(snap), encoding='utf-8')
+            html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
+            self.assertIn('direção indefinida', html)
+            self.assertNotIn('>NOT_DIRECTIONAL<', html)
+            self.assertIn('<td class="mono">AAPL</td>', html)
+            self.assertIn('<td>alta</td>', html)
+            self.assertNotIn('<td>up</td>', html)
+            script = html
+            op_save = re.search(
+                r'async function saveOperationSettings\(ev\)\{(.*?)\}\nasync function saveTimesfmCriteria',
+                script,
+                re.DOTALL,
+            )
+            crit_save = re.search(
+                r'async function saveTimesfmCriteria\(ev\)\{(.*?)\}\nasync function saveTimesfmSettings',
+                script,
+                re.DOTALL,
+            )
+            self.assertIsNotNone(op_save)
+            self.assertIsNotNone(crit_save)
+            for body_fn in (op_save, crit_save):
+                body = body_fn.group(1)
+                self.assertRegex(
+                    body,
+                    r'if\(!res\.ok\)\{[^}]*return;\s*\}\s*location\.reload\(\);',
+                )
+
+    def test_eligible_ok_motivo_not_duplicated(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            _seed_disk(root)
+            html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
+            self.assertNotIn('elegível · elegível', html)
+            self.assertRegex(html, r'elegível(?! · elegível)')
+
     def test_suggestion_tables_show_ticket_columns_and_motivo(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -246,6 +311,125 @@ class N95ExecuteEndpointHttpTests(unittest.TestCase):
                             self.assertEqual(err.exception.code, code)
                             after = len(list((root / 'webhooks' / 'pending').glob('*.json')))
                             self.assertEqual(before, after)
+                        finally:
+                            self._shutdown(server, thread)
+
+    def test_operation_settings_invalid_number_returns_400(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            op_path = intel / 'operation_settings.json'
+            baseline = json.dumps(
+                {'stop_pct': 1.25, 'target_r': 2.0, 'min_reward_risk': 2.0, 'risk_pct': None},
+                indent=2,
+            )
+            op_path.write_text(baseline, encoding='utf-8')
+            env = {
+                'PYTHONPATH': os.environ.get('PYTHONPATH', ''),
+                'PATH': os.environ.get('PATH', ''),
+                'DASHBOARD_ROOT': str(root),
+                'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            }
+            with patch.dict(os.environ, env, clear=True):
+                server, thread, base, origin = self._server(root)
+                try:
+                    req = Request(
+                        base + '/api/operation/settings',
+                        data=json.dumps({'target_r': None}).encode('utf-8'),
+                        headers={
+                            'Content-Type': 'application/json',
+                            'Cookie': 'trading_lab_session=panel-secret',
+                            'Origin': origin,
+                        },
+                        method='POST',
+                    )
+                    with self.assertRaises(HTTPError) as err:
+                        urlopen(req, timeout=5)
+                    self.assertEqual(err.exception.code, 400)
+                    self.assertEqual(op_path.read_text(encoding='utf-8'), baseline)
+                finally:
+                    self._shutdown(server, thread)
+
+    def test_operation_settings_invalid_utf8_returns_422(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            op_path = intel / 'operation_settings.json'
+            baseline = json.dumps(
+                {'stop_pct': 1.25, 'target_r': 2.0, 'min_reward_risk': 2.0, 'risk_pct': None},
+                indent=2,
+            )
+            op_path.write_text(baseline, encoding='utf-8')
+            env = {
+                'PYTHONPATH': os.environ.get('PYTHONPATH', ''),
+                'PATH': os.environ.get('PATH', ''),
+                'DASHBOARD_ROOT': str(root),
+                'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            }
+            with patch.dict(os.environ, env, clear=True):
+                server, thread, base, origin = self._server(root)
+                try:
+                    req = Request(
+                        base + '/api/operation/settings',
+                        data=b'\xff\xfe{"target_r": 2}',
+                        headers={
+                            'Content-Type': 'application/json',
+                            'Cookie': 'trading_lab_session=panel-secret',
+                            'Origin': origin,
+                        },
+                        method='POST',
+                    )
+                    with self.assertRaises(HTTPError) as err:
+                        urlopen(req, timeout=5)
+                    self.assertEqual(err.exception.code, 422)
+                    self.assertEqual(op_path.read_text(encoding='utf-8'), baseline)
+                finally:
+                    self._shutdown(server, thread)
+
+    def test_operation_settings_json_nan_and_infinity_return_400(self):
+        cases = [b'{"target_r": NaN}', b'{"target_r": Infinity}']
+        for raw in cases:
+            with self.subTest(raw=raw):
+                with tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    intel = root / 'intelligence'
+                    intel.mkdir(parents=True, exist_ok=True)
+                    op_path = intel / 'operation_settings.json'
+                    baseline = json.dumps(
+                        {
+                            'stop_pct': 1.25,
+                            'target_r': 2.0,
+                            'min_reward_risk': 2.0,
+                            'risk_pct': None,
+                        },
+                        indent=2,
+                    )
+                    op_path.write_text(baseline, encoding='utf-8')
+                    env = {
+                        'PYTHONPATH': os.environ.get('PYTHONPATH', ''),
+                        'PATH': os.environ.get('PATH', ''),
+                        'DASHBOARD_ROOT': str(root),
+                        'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+                    }
+                    with patch.dict(os.environ, env, clear=True):
+                        server, thread, base, origin = self._server(root)
+                        try:
+                            req = Request(
+                                base + '/api/operation/settings',
+                                data=raw,
+                                headers={
+                                    'Content-Type': 'application/json',
+                                    'Cookie': 'trading_lab_session=panel-secret',
+                                    'Origin': origin,
+                                },
+                                method='POST',
+                            )
+                            with self.assertRaises(HTTPError) as err:
+                                urlopen(req, timeout=5)
+                            self.assertEqual(err.exception.code, 400)
+                            self.assertEqual(op_path.read_text(encoding='utf-8'), baseline)
                         finally:
                             self._shutdown(server, thread)
 

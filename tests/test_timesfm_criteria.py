@@ -237,6 +237,267 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
         by_id = {it['id']: it['status'] for it in scored['items']}
         self.assertEqual(by_id.get('orb'), 'na')
 
+    def test_orb_outside_window_blocker_is_na(self):
+        mod = crit
+        fixed = '2026-10-27'
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'blockers': ['OUTSIDE_ORB_WINDOW'],
+                    'research_setup': None,
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'na')
+
+    def test_orb_inside_window_no_setup_fails(self):
+        mod = crit
+        fixed = '2026-10-27'
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'blockers': ['NO_ORB_BREAKOUT'],
+                    'research_setup': None,
+                    'research_setups': {'LONG': None, 'SHORT': None},
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'fail')
+
+    def test_orb_long_only_legacy_setup_short_fails_long_passes(self):
+        mod = crit
+        fixed = '2026-10-27'
+        setup = {'kind': 'ORB_15M_BREAKOUT', 'side': 'LONG'}
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'research_setup': setup,
+                    'research_setups': {'LONG': setup, 'SHORT': None},
+                }
+            ],
+        }
+        base = dict(
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            long_scored = mod.score_context(mod.build_context(signal=_base_signal(side='buy'), **base))
+            short_scored = mod.score_context(
+                mod.build_context(
+                    signal=_base_signal(side='sell'),
+                    scan_rows=[_forecast(direction='down')],
+                    annotation=base['annotation'],
+                    settings=base['settings'],
+                    operation=base['operation'],
+                    day_report=day,
+                )
+            )
+        long_by = {it['id']: it['status'] for it in long_scored['items']}
+        short_by = {it['id']: it['status'] for it in short_scored['items']}
+        self.assertEqual(long_by.get('orb'), 'pass')
+        self.assertEqual(short_by.get('orb'), 'fail')
+
+    def test_orb_market_data_unavailable_is_na(self):
+        mod = crit
+        fixed = '2026-10-27'
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'blockers': ['MARKET_DATA_UNAVAILABLE'],
+                    'research_setup': None,
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'na')
+
+    def test_orb_short_side_uses_research_setups(self):
+        mod = crit
+        fixed = '2026-10-27'
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'research_setup': None,
+                    'research_setups': {
+                        'LONG': None,
+                        'SHORT': {'kind': 'ORB_15M_BREAKDOWN'},
+                    },
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(side='sell'),
+            scan_rows=[_forecast(direction='down')],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'pass')
+
+    def test_orb_session_from_market_time_ny(self):
+        mod = crit
+        fixed = '2026-10-27'
+        day = {
+            'market_time_ny': f'{fixed}T11:00:00-04:00',
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'research_setup': {'kind': 'ORB_15M_BREAKOUT'},
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value=fixed):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'pass')
+
+    def test_orb_wrong_session_date_is_na(self):
+        mod = crit
+        day = {
+            'session': '2026-01-01',
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'research_setup': {'kind': 'ORB_15M_BREAKOUT'},
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_session_today', return_value='2026-10-27'):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'na')
+
+    def test_momentum_on_lab_signal_pass_and_fail(self):
+        mod = crit
+        bars = [{'close': float(i)} for i in range(8)]
+        ctx_pass = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': True},
+            operation={'min_reward_risk': 2.0},
+            momentum_bars=bars,
+        )
+        with patch('lab.signal', return_value=True):
+            scored = mod.score_context(ctx_pass)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('momentum'), 'pass')
+        with patch('lab.signal', return_value=False):
+            scored = mod.score_context(ctx_pass)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('momentum'), 'fail')
+
+    def test_momentum_sell_side_stays_na_without_lab(self):
+        mod = crit
+        bars = [{'close': float(i)} for i in range(8)]
+        ctx = mod.build_context(
+            signal=_base_signal(side='sell'),
+            scan_rows=[_forecast(direction='down')],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': True},
+            operation={'min_reward_risk': 2.0},
+            momentum_bars=bars,
+        )
+        with patch('lab.signal') as lab_sig:
+            scored = mod.score_context(ctx)
+            lab_sig.assert_not_called()
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('momentum'), 'na')
+
+    def test_percent_mode_one_of_two_at_fifty_passes_fifty_one_fails(self):
+        mod = crit
+        base = {
+            'x': 1,
+            'y': 2,
+            'items': [
+                {'id': 'timesfm_agreement', 'status': 'pass'},
+                {'id': 'strength', 'status': 'fail'},
+                {'id': 'reward_risk', 'status': 'na'},
+                {'id': 'orb', 'status': 'na'},
+                {'id': 'momentum', 'status': 'na'},
+            ],
+        }
+        ok = mod.evaluate_minimum(
+            {**base, 'settings': {'min_criteria': 50, 'criteria_mode': 'percentual'}}
+        )
+        self.assertTrue(ok['pass'])
+        bad = mod.evaluate_minimum(
+            {**base, 'settings': {'min_criteria': 51, 'criteria_mode': 'percentual'}}
+        )
+        self.assertFalse(bad['pass'])
+        self.assertEqual(bad['reject_code'], 'TIMESFM_CRITERIA_BELOW_MIN')
+
     def test_orb_today_session_matching_side_passes(self):
         mod = crit
         ny_today = datetime.now(ZoneInfo('America/New_York')).date().isoformat()
@@ -300,6 +561,73 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
             closes_for.assert_not_called()
         by_id = {it['id']: it['status'] for it in scored['items']}
         self.assertEqual(by_id.get('momentum'), 'na')
+
+
+class TimesFmCriteriaDayRadarIntegrationTests(unittest.TestCase):
+    def test_orb_reads_run_output_breakout_and_outside_window(self):
+        from day_radar import run
+
+        mod = crit
+        fixed = '2026-10-27'
+        now = datetime(2026, 10, 27, 11, 0, tzinfo=ZoneInfo('America/New_York'))
+        opening = [
+            {'day': fixed, 'time': t, 'open': 100, 'high': 101, 'low': 99, 'close': 100, 'volume': 1000}
+            for t in ('09:30', '09:35', '09:40')
+        ]
+        breakout = opening + [
+            {
+                'day': fixed,
+                'time': '09:45',
+                'open': 100,
+                'high': 103,
+                'low': 100,
+                'close': 102,
+                'volume': 3000,
+            }
+        ]
+        early = datetime(2026, 10, 27, 9, 40, tzinfo=ZoneInfo('America/New_York'))
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            out = root / 'day' / 'latest.json'
+            run(
+                ['AAPL'],
+                now_utc=now.astimezone(timezone.utc),
+                fetch=lambda _s, _t: breakout,
+                output=str(out),
+            )
+            base_kwargs = dict(
+                scan_rows=[_forecast()],
+                annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+                settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+                operation={'min_reward_risk': 2.0},
+                dashboard_root=root,
+            )
+            with patch.object(mod, '_ny_session_today', return_value=fixed):
+                long_scored = mod.score_context(mod.build_context(signal=_base_signal(side='buy'), **base_kwargs))
+                short_scored = mod.score_context(
+                    mod.build_context(
+                        signal=_base_signal(side='sell'),
+                        scan_rows=[_forecast(direction='down')],
+                        annotation=base_kwargs['annotation'],
+                        settings=base_kwargs['settings'],
+                        operation=base_kwargs['operation'],
+                        dashboard_root=root,
+                    )
+                )
+            long_by = {it['id']: it['status'] for it in long_scored['items']}
+            short_by = {it['id']: it['status'] for it in short_scored['items']}
+            self.assertEqual(long_by.get('orb'), 'pass')
+            self.assertEqual(short_by.get('orb'), 'fail')
+            run(
+                ['AAPL'],
+                now_utc=early.astimezone(timezone.utc),
+                fetch=lambda _s, _t: breakout,
+                output=str(out),
+            )
+            with patch.object(mod, '_ny_session_today', return_value=fixed):
+                early_scored = mod.score_context(mod.build_context(signal=_base_signal(), **base_kwargs))
+            early_by = {it['id']: it['status'] for it in early_scored['items']}
+            self.assertEqual(early_by.get('orb'), 'na')
 
 
 class TimesFmSettingsCriteriaValidationTests(unittest.TestCase):

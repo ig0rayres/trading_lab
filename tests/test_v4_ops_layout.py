@@ -60,6 +60,22 @@ class V4OpsLayoutTests(unittest.TestCase):
         evolution_lines = [ln for ln in lines if 'evolution-daily' in ln]
         self.assertTrue(any('|| true' in ln for ln in evolution_lines))
 
+    def test_day_radar_supervisor_wiring(self):
+        ops = _REPO / 'scripts' / 'v4_ops_main.sh'
+        if not ops.is_file():
+            self.skipTest('v4_ops_main.sh missing')
+        body = ops.read_text(encoding='utf-8')
+        self.assertIn('day-radar', body)
+        self.assertIn('DAY_RADAR_AUTOSTART', body)
+        self.assertIn('DAY_RADAR_INTERVAL_SEC', body)
+        self.assertIn('day/latest.json', body)
+        lines = body.splitlines()
+        radar_lines = [ln for ln in lines if 'day-radar' in ln]
+        self.assertTrue(any('|| true' in ln for ln in radar_lines))
+        exec_lines = [ln for ln in lines if ln.startswith('exec ')]
+        self.assertEqual(len(exec_lines), 1)
+        self.assertIn('v4-scheduler', exec_lines[0])
+
     def test_dockerfile_default_is_v4_ops(self):
         dockerfile = _REPO / 'Dockerfile'
         if not dockerfile.is_file():

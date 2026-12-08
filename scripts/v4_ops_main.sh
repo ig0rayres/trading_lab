@@ -51,6 +51,16 @@ _timesfm_scan_supervisor() {
   done
 }
 
+_day_radar_supervisor() {
+  interval="${DAY_RADAR_INTERVAL_SEC:-900}"
+  root="${DASHBOARD_ROOT:-/app/reports}"
+  while true; do
+    echo "v4-ops: day-radar (interval ${interval}s)" >&2
+    /app/scripts/run.sh day-radar --output "${root}/day/latest.json" || true
+    sleep "${interval}"
+  done
+}
+
 _tv_worker_supervisor() {
   interval="${TV_WORKER_INTERVAL_SEC:-30}"
   while true; do
@@ -94,6 +104,10 @@ _timesfm_enabled() {
 
 if _timesfm_enabled; then
   _timesfm_scan_supervisor &
+fi
+
+if [ "$(printf '%s' "${DAY_RADAR_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then
+  _day_radar_supervisor &
 fi
 
 if [ "$(printf '%s' "${TV_WORKER_AUTOSTART:-true}" | tr '[:upper:]' '[:lower:]')" != "false" ]; then

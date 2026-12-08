@@ -651,6 +651,26 @@ def read_json_body(handler):
     return json.loads(raw.decode('utf-8'))
 
 
+def _reject_json_non_finite(const: str) -> None:
+    raise ValueError('INVALID_BODY')
+
+
+def read_operation_settings_body(handler):
+    length = int(handler.headers.get('Content-Length') or 0)
+    if length <= 0:
+        return {}
+    raw = handler.rfile.read(length)
+    text = raw.decode('utf-8')
+    try:
+        return json.loads(text, parse_constant=_reject_json_non_finite)
+    except json.JSONDecodeError:
+        raise
+    except ValueError as exc:
+        if str(exc) == 'INVALID_BODY':
+            raise
+        raise ValueError('INVALID_BODY') from None
+
+
 def respond_mutation(handler, kind, code, payload):
     if kind == 'missing':
         send_empty_response(handler, 404)
@@ -1812,16 +1832,19 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                     send_empty_response(self, 401)
                     return
                 try:
-                    body = read_json_body(self)
-                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    body = read_operation_settings_body(self)
+                except (json.JSONDecodeError, UnicodeDecodeError):
                     send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
+                    return
+                except ValueError:
+                    send_json_response(self, 400, {'reject_code': 'INVALID_BODY'})
                     return
                 try:
                     from operation_params import save_settings as save_operation
 
                     saved = save_operation(root, body if isinstance(body, dict) else {})
                 except ValueError as exc:
-                    send_json_response(self, 422, {'reject_code': str(exc)})
+                    send_json_response(self, 400, {'reject_code': str(exc)})
                     return
                 send_json_response(self, 200, {'settings': saved})
                 return

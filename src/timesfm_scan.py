@@ -923,6 +923,13 @@ def _enqueue_eligible(
         if signal_id in dedupe or pending_path_for_signal(body, queue_dir).is_file():
             skipped.append({'symbol': row['symbol'], 'reason': 'ALREADY_QUEUED'})
             continue
+        from timesfm_criteria import evaluate_signal_criteria  # noqa: PLC0415
+
+        crit = evaluate_signal_criteria(body, root)
+        if not crit.get('pass'):
+            code = str(crit.get('reject_code') or 'TIMESFM_CRITERIA_BELOW_MIN')
+            skipped.append({'symbol': row['symbol'], 'reason': code})
+            continue
         body['provider_signature'] = sign(body, secret)
         if dry_run:
             skipped.append({'symbol': row['symbol'], 'reason': 'DRY_RUN'})

@@ -51,6 +51,55 @@ class OperationParamsDefaultsTests(unittest.TestCase):
             self.assertEqual(second.get('stop_pct'), 1.25)
 
 
+class OperationParamsInvalidNumberTests(unittest.TestCase):
+    def test_null_stop_and_risk_remain_unset(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            saved = mod.save_settings(
+                root,
+                {'stop_pct': None, 'risk_pct': None, 'target_r': 2.0, 'min_reward_risk': 2.0},
+            )
+            self.assertIsNone(saved['stop_pct'])
+            self.assertIsNone(saved['risk_pct'])
+
+    def test_null_target_fields_rejected(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(ValueError):
+                mod.save_settings(root, {'target_r': None})
+            with self.assertRaises(ValueError):
+                mod.save_settings(root, {'min_reward_risk': None})
+
+    def test_non_finite_and_invalid_types_rejected(self):
+        mod = op
+        bad_values = [
+            float('nan'),
+            float('inf'),
+            float('-inf'),
+            -1.0,
+            0,
+            True,
+            'abc',
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / 'intelligence' / 'operation_settings.json'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            baseline = json.dumps(
+                {'stop_pct': 1.25, 'target_r': 2.0, 'min_reward_risk': 2.0, 'risk_pct': None},
+                indent=2,
+            )
+            path.write_text(baseline, encoding='utf-8')
+            for val in bad_values:
+                for field in ('stop_pct', 'target_r', 'min_reward_risk', 'risk_pct'):
+                    with self.subTest(field=field, val=val):
+                        with self.assertRaises(ValueError):
+                            mod.save_settings(root, {field: val})
+                        self.assertEqual(path.read_text(encoding='utf-8'), baseline)
+
+
 class OperationParamsValidationTests(unittest.TestCase):
     def test_stop_pct_invalid_ranges(self):
         mod = op

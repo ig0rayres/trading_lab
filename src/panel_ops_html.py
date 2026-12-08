@@ -1071,9 +1071,11 @@ def _suggestion_motivo_cell(block: dict[str, Any], symbol: Any) -> tuple[str, st
     cand = _candidate_by_symbol(block).get(str(symbol).upper())
     if not cand:
         return '—', '—'
-    prefix = 'elegível' if cand.get('eligible') else 'não elegível'
     reason = _criteria_reason_pt(cand.get('reason'))
-    text = f'{prefix} · {reason}'
+    if cand.get('eligible'):
+        text = 'elegível' if reason == 'elegível' else f'elegível · {reason}'
+    else:
+        text = f'não elegível · {reason}'
     return text, text
 
 
@@ -1347,6 +1349,7 @@ async function saveOperationSettings(ev){
     body:JSON.stringify(payload)});
   if(res.status===401){location.href='/login';return;}
   if(!res.ok){alert('Não foi possível salvar operação.');return;}
+  location.reload();
 }
 async function saveTimesfmCriteria(ev){
   ev.preventDefault();
@@ -1361,6 +1364,7 @@ async function saveTimesfmCriteria(ev){
     body:JSON.stringify(payload)});
   if(res.status===401){location.href='/login';return;}
   if(!res.ok){alert('Não foi possível salvar critérios.');return;}
+  location.reload();
 }
 async function saveTimesfmSettings(ev){
   ev.preventDefault();
@@ -1421,13 +1425,39 @@ document.querySelectorAll('.btn-timesfm-execute').forEach(function(btn){
 '''
 
 
+_CRITERIA_REASON_PT: dict[str, str] = {
+    'CRITERIA_NOT_SET': 'critérios vazios: só sugestão',
+    'STOP_NOT_SET': 'stop vazio: só sugestão',
+    'NOT_DIRECTIONAL': 'direção indefinida',
+    'MARKET_NOT_PAPER': 'mercado fora do paper',
+    'BELOW_MIN_MOVE': 'movimento abaixo do mínimo',
+    'BAND_TOO_WIDE': 'faixa larga demais',
+    'EXIT_COMPUTE_FAILED': 'não foi possível calcular a saída',
+    'OK': 'elegível',
+}
+
+_DIRECTION_PT = {'up': 'alta', 'down': 'baixa', 'flat': 'lateral'}
+
+_JOURNAL_STATUS_PT = {
+    'QUEUED': 'na fila',
+    'BLOCKED': 'recusada',
+    'DEFERRED_UNTIL_OPEN': 'adiada para abertura',
+}
+
+
 def _criteria_reason_pt(reason: Any) -> str:
     raw = str(reason or '')
-    if raw == 'CRITERIA_NOT_SET':
-        return 'critérios vazios: só sugestão'
-    if raw == 'STOP_NOT_SET':
-        return 'stop vazio: só sugestão'
-    return raw
+    return _CRITERIA_REASON_PT.get(raw, raw)
+
+
+def _direction_label_pt(direction: Any) -> str:
+    raw = str(direction or '')
+    return _DIRECTION_PT.get(raw, raw)
+
+
+def _journal_status_pt(status: Any) -> str:
+    raw = str(status or '')
+    return _JOURNAL_STATUS_PT.get(raw, raw)
 
 
 def _timesfm_forecasts_table(block: dict[str, Any]) -> str:
@@ -1440,7 +1470,7 @@ def _timesfm_forecasts_table(block: dict[str, Any]) -> str:
         f'<tr><td class="mono">{esc(r.get("symbol"))}</td><td>{esc(r.get("market"))}</td>'
         f'<td class="mono">{esc(r.get("last_close"))}</td><td class="mono">{esc(r.get("point_end"))}</td>'
         f'<td>{esc(r.get("expected_move_pct"))}</td><td>{esc(r.get("band_pct"))}</td>'
-        f'<td>{esc(r.get("direction"))}</td><td class="mono">{as_of}</td></tr>'
+        f'<td>{esc(_direction_label_pt(r.get("direction")))}</td><td class="mono">{as_of}</td></tr>'
         for r in rows_raw
         if isinstance(r, dict)
     )
@@ -1495,7 +1525,7 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
     )
     rows = ''.join(
         f'<tr><td class="mono">{esc(a.get("at"))}</td><td class="mono">{esc(a.get("file_id"))}</td>'
-        f'<td>{esc(a.get("status"))}</td><td>{esc(a.get("agreement"))}</td>'
+        f'<td>{esc(_journal_status_pt(a.get("status")))}</td><td>{esc(a.get("agreement"))}</td>'
         f'<td>{esc(a.get("criteria_met") or "—")}</td></tr>'
         for a in ann
         if isinstance(a, dict)

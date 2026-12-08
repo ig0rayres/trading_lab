@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from decimal import Decimal
@@ -73,19 +74,34 @@ def load_settings(root: Path) -> dict[str, Any]:
     return _maybe_copy_timesfm_stop(root, out)
 
 
+def _reject_non_number(val: Any, code: str) -> float:
+    if val is None:
+        raise ValueError(code)
+    if isinstance(val, bool):
+        raise ValueError(code)
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        raise ValueError(code) from None
+    if math.isnan(num) or math.isinf(num):
+        raise ValueError(code)
+    return num
+
+
 def _validate_stop_pct(val: Any) -> float | None:
     if val is None:
         return None
-    num = float(val)
+    num = _reject_non_number(val, 'INVALID_STOP_PCT')
     if num <= 0 or num >= 100:
         raise ValueError('INVALID_STOP_PCT')
     return num
 
 
 def _validate_positive(val: Any, field: str) -> float:
-    num = float(val)
+    code = f'INVALID_{field.upper()}'
+    num = _reject_non_number(val, code)
     if num <= 0:
-        raise ValueError(f'INVALID_{field.upper()}')
+        raise ValueError(code)
     return num
 
 

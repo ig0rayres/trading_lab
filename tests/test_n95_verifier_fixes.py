@@ -132,6 +132,38 @@ class N95SituationJournalTests(unittest.TestCase):
                 'recusada: KILL_SWITCH',
             )
 
+    def test_deferred_close_released_clears_adiada(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            fid = 'tfmm-AAPL-B-close-rel'
+            wh = _situation_journal_wh(root, fid)
+            lines = [
+                {
+                    'at': '2026-12-08T09:00:00+00:00',
+                    'file_id': fid,
+                    'event': 'DEFERRED_UNTIL_OPEN',
+                    'defer_reason': 'MARKET_CLOSED',
+                    'kind': 'entry',
+                    'symbol': 'AAPL',
+                    'side': 'buy',
+                },
+                {
+                    'at': '2026-12-08T10:00:00+00:00',
+                    'event': 'DEFERRED_CLOSE_RELEASED',
+                    'file_id': fid,
+                    'symbol': 'AAPL',
+                    'new_signal_id': 'c2-close-x',
+                },
+            ]
+            _write_situation_journal(wh, lines)
+            label = timesfm_execute_situation_from_index(
+                build_timesfm_execute_situation_index(root),
+                symbol='AAPL',
+                side='buy',
+            )
+            self.assertNotEqual(label, 'adiada para abertura')
+            self.assertEqual(label, '—')
+
     def test_defer_event_then_worker_then_released_clears_adiada(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

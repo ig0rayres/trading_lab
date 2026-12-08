@@ -32,11 +32,16 @@ def _min_reward_risk() -> float:
         return 2.0
 
 
-def _trade_caps(fx: Decimal) -> tuple[Decimal, Decimal]:
+def _trade_caps(
+    fx: Decimal,
+    dashboard_root: Path | None = None,
+) -> tuple[Decimal, Decimal]:
     try:
-        from operation_params import dashboard_root, trade_caps_decimal  # noqa: PLC0415
+        from operation_params import dashboard_root as default_root  # noqa: PLC0415
+        from operation_params import trade_caps_decimal  # noqa: PLC0415
 
-        return trade_caps_decimal(dashboard_root(), fx, env=os.environ)[:2]
+        root = dashboard_root if dashboard_root is not None else default_root()
+        return trade_caps_decimal(root, fx, env=os.environ)[:2]
     except Exception:
         return Decimal('50') / fx, Decimal('5000') / fx
 
@@ -51,8 +56,63 @@ def fingerprint(ticket):
     packed=json.dumps(ticket,sort_keys=True,separators=(',',':'))
     return hashlib.sha256(packed.encode()).hexdigest()[:24]
 
-def ticket_gate(t, fx, now=None):
+def _operation_bracket_caps_gate(
+    t: dict,
+    fx: Decimal,
+    *,
+    dashboard_root: Path | None = None,
+) -> list[str]:
+    reasons: list[str] = []
+    side = str(t.get('side') or 'buy').lower()
+    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
+        reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
+    if normalize_us_symbol(str(t.get('symbol', ''))) is None:
+        reasons.append('INVALID_SYMBOL')
+    try:
+        entry = amount(t['entry'])
+        stop = amount(t['stop'])
+        target = amount(t['target'])
+        qty = t['quantity']
+        if type(qty) != int or qty < 1 or qty > 10000:
+            reasons.append('INVALID_INTEGER_QUANTITY')
+            return reasons
+        min_rr = Decimal(str(_min_reward_risk()))
+        if side == 'sell':
+            if not (
+                stop > entry > 0
+                and entry > target
+                and entry - target >= min_rr * (stop - entry)
+            ):
+                reasons.append('INVALID_BRACKET_OR_REWARD')
+                return reasons
+            risk = qty * (stop - entry)
+        elif not (
+            entry > stop > 0
+            and target > entry
+            and target - entry >= min_rr * (entry - stop)
+        ):
+            reasons.append('INVALID_BRACKET_OR_REWARD')
+            return reasons
+        else:
+            risk = qty * (entry - stop)
+        risk_cap, notional_cap = _trade_caps(fx, dashboard_root=dashboard_root)
+        notional = qty * entry
+        if risk > risk_cap or notional > notional_cap:
+            reasons.append('CAPITAL_OR_ONE_PERCENT_RISK_EXCEEDED')
+    except (KeyError, ValueError, TypeError):
+        reasons.append('INVALID_NUMERIC_OR_TIME_FIELD')
+    return reasons
+
+
+def ticket_gate(t, fx, now=None, dashboard_root: Path | None = None):
     now=now or datetime.now(timezone.utc)
+    if (
+        isinstance(t, dict)
+        and 'event_id' not in t
+        and t.get('news_first') is not True
+        and {'entry', 'stop', 'target', 'quantity'} <= set(t)
+    ):
+        return _operation_bracket_caps_gate(t, fx, dashboard_root=dashboard_root)
     reasons=[]
     if not isinstance(t,dict) or set(t)-ALLOWED_KEYS:
         return ['INVALID_TICKET_SCHEMA']
@@ -85,7 +145,7 @@ def ticket_gate(t, fx, now=None):
             ):
                 reasons.append('INVALID_BRACKET_OR_REWARD')
             else:
-                risk_cap, notional_cap = _trade_caps(fx)
+                risk_cap, notional_cap = _trade_caps(fx, dashboard_root=dashboard_root)
                 notional = qty * entry
                 risk = qty * (stop - entry)
                 if risk > risk_cap or notional > notional_cap:
@@ -97,7 +157,7 @@ def ticket_gate(t, fx, now=None):
         ):
             reasons.append('INVALID_BRACKET_OR_REWARD')
         elif side == 'buy':
-            risk_cap, notional_cap = _trade_caps(fx)
+            risk_cap, notional_cap = _trade_caps(fx, dashboard_root=dashboard_root)
             notional=qty*entry
             risk=qty*(entry-stop)
             if risk>risk_cap or notional>notional_cap:

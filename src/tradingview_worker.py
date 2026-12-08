@@ -3,8 +3,9 @@ import argparse
 import fcntl
 import json
 import os
-from pathlib import Path
 from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
 
 from gate_b_risk import broker_open_positions, evaluate_signed_signal
 from market_defer import (
@@ -51,12 +52,16 @@ def _timesfm_annotation(obj, crit_result: dict | None):
     if not crit_result:
         return base
     out = dict(base)
+    out['x'] = crit_result.get('x')
+    out['y'] = crit_result.get('y')
     out['criteria_x'] = crit_result.get('x')
     out['criteria_y'] = crit_result.get('y')
     out['criteria'] = crit_result.get('items') or []
     out['criteria_mode'] = (crit_result.get('settings') or {}).get('criteria_mode')
-    if crit_result.get('count_label'):
-        out['criteria_met'] = crit_result.get('count_label')
+    out['as_of'] = crit_result.get('as_of') or base.get('as_of')
+    label = crit_result.get('count_label') or crit_result.get('criteria_met')
+    if label:
+        out['criteria_met'] = label
     return out
 
 
@@ -78,8 +83,9 @@ def process_one(path):
         begin_order_risk_scope(path.stem)
         obj=json.loads(claimed.read_text())
         root = _dashboard_root()
-        fx=validate_env(os.environ)
-        errs=validate(obj,os.environ.get('SIGNAL_COPY_SECRET',''),fx)
+        fx_raw = validate_env(os.environ)
+        fx = fx_raw if isinstance(fx_raw, Decimal) else Decimal(str(fx_raw))
+        errs = validate(obj, os.environ.get('SIGNAL_COPY_SECRET', ''), fx)
         if errs:
             result={'status':'BLOCKED','reasons':errs,'orders_sent':0}
         elif is_deferrable_us_signal(obj) and not is_us_market_open(
@@ -131,6 +137,7 @@ def process_one(path):
                 )
                 if principal_notes and isinstance(result, dict):
                     result['principal_fallback'] = True
+                    result['principal_fallback_notes'] = principal_notes
     except Exception as e:
         result={'status':'BLOCKED','reasons':[type(e).__name__],'orders_sent':0}
     finally:

@@ -218,6 +218,87 @@ def score_context(ctx: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _suggestion_items(scored: dict[str, Any]) -> list[dict[str, str]]:
+    items: list[dict[str, str]] = []
+    saw_agreement = False
+    for it in scored.get('items') or []:
+        if not isinstance(it, dict):
+            continue
+        if it.get('id') == 'timesfm_agreement':
+            items.append({'id': 'timesfm_agreement', 'status': 'na'})
+            saw_agreement = True
+        else:
+            items.append({'id': str(it['id']), 'status': str(it['status'])})
+    if not saw_agreement:
+        items.insert(0, {'id': 'timesfm_agreement', 'status': 'na'})
+    return items
+
+
+def _rescored(items: list[dict[str, str]], scored: dict[str, Any]) -> dict[str, Any]:
+    applicable = [it for it in items if it['status'] != 'na']
+    x = sum(1 for it in applicable if it['status'] == 'pass')
+    y = len(applicable)
+    return {
+        **scored,
+        'items': items,
+        'x': x,
+        'y': y,
+        'count_label': f'{x}/{y}' if y else '0/0',
+    }
+
+
+def _suggestion_criteria_unavailable(*, as_of: str | None = None) -> dict[str, Any]:
+    return {
+        'items': [],
+        'x': 0,
+        'y': 0,
+        'count_label': '—',
+        'as_of': as_of,
+    }
+
+
+def score_timesfm_suggestion(
+    row: dict[str, Any],
+    *,
+    scan_rows: list[dict[str, Any]],
+    settings: dict[str, Any],
+    operation: dict[str, Any],
+    as_of: str | None = None,
+    dashboard_root: Path | None = None,
+) -> dict[str, Any]:
+    try:
+        direction = str(row.get('direction') or 'up')
+        side = 'buy' if direction == 'up' else 'sell'
+        entry_f = float(row.get('last_close') or 0)
+        op = dict(operation or {'min_reward_risk': 2.0})
+        signal: dict[str, Any] = {
+            'symbol': row.get('symbol'),
+            'side': side,
+            'entry': str(entry_f),
+            'strategy_key': 'signal_copy',
+        }
+        stop_pct = op.get('stop_pct')
+        if stop_pct is not None:
+            from timesfm_scan import ticket_levels_for_side  # noqa: PLC0415
+
+            stop, target, _rr = ticket_levels_for_side(entry_f, float(stop_pct), side)
+            signal['stop'] = str(stop)
+            signal['target'] = str(target)
+        annotation = {'agreement': 'sem_previsao', 'as_of': as_of}
+        ctx = build_context(
+            signal=signal,
+            scan_rows=scan_rows,
+            annotation=annotation,
+            settings=settings,
+            operation=op,
+            dashboard_root=dashboard_root,
+        )
+        scored = score_context(ctx)
+        return _rescored(_suggestion_items(scored), scored)
+    except Exception:
+        return _suggestion_criteria_unavailable(as_of=as_of)
+
+
 def evaluate_minimum(ctx: dict[str, Any]) -> dict[str, Any]:
     scored = ctx if 'x' in ctx and 'y' in ctx else score_context(ctx)
     y = int(scored.get('y') or 0)

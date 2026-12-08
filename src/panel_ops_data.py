@@ -894,11 +894,13 @@ def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[d
         bucket = by_status['PAPER_SUBMITTED'] if result.get('status') == 'PAPER_SUBMITTED' else by_status['other']
         if agreement in bucket:
             bucket[agreement] += 1
+        criteria_met = tfm.get('criteria_met') or tfm.get('count_label')
         rows.append({
-            'at': _panel_json_value(row.get('at')),
+            'at': _panel_json_value(row.get('at') or row.get('received_at')),
             'file_id': _panel_json_value(row.get('file_id')),
             'status': _panel_json_value(result.get('status')),
             'agreement': _panel_json_value(agreement),
+            'criteria_met': _panel_json_value(criteria_met),
         })
         if len(rows) >= limit:
             break

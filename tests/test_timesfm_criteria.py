@@ -370,5 +370,27 @@ class TimesFmEnqueueStaleRegressionTests(unittest.TestCase):
             self.assertEqual(result.get('enqueued', 0), 0)
 
 
+class ScoreTimesFmSuggestionResilienceTests(unittest.TestCase):
+    def test_bad_last_close_returns_unavailable_label(self):
+        row = {
+            'symbol': 'AAPL',
+            'market': 'US_EQUITY',
+            'direction': 'up',
+            'expected_move_pct': 4.0,
+            'band_pct': 2.0,
+            'last_close': 'not-a-number',
+        }
+        scored = crit.score_timesfm_suggestion(
+            row,
+            scan_rows=[row],
+            settings={'min_criteria': None, 'criteria_mode': 'contagem'},
+            operation={'min_reward_risk': 2.0, 'stop_pct': 1.0},
+            as_of='2026-01-01T00:00:00+00:00',
+        )
+        self.assertEqual(scored.get('count_label'), '—')
+        self.assertEqual(scored.get('x'), 0)
+        self.assertEqual(scored.get('y'), 0)
+
+
 if __name__ == '__main__':
     unittest.main()

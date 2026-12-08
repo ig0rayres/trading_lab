@@ -995,35 +995,19 @@ def _rank_forecast_suggestions(block: dict[str, Any]) -> list[dict[str, Any]]:
     if raw_dash:
         dash_root = Path(str(raw_dash))
     try:
-        from timesfm_criteria import build_context, score_context  # noqa: PLC0415
+        from timesfm_criteria import score_timesfm_suggestion  # noqa: PLC0415
     except ImportError:
         return []
     ranked: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
     for row in rows:
-        direction = str(row.get('direction') or 'up')
-        side = 'buy' if direction == 'up' else 'sell'
-        signal = {
-            'symbol': row.get('symbol'),
-            'side': side,
-            'entry': str(row.get('last_close') or ''),
-        }
-        annotation = {
-            'agreement': 'concorda' if direction == side.replace('buy', 'up').replace('sell', 'down') else 'neutro',
-        }
-        if side == 'buy':
-            annotation['agreement'] = 'concorda' if direction == 'up' else ('discorda' if direction == 'down' else 'neutro')
-        else:
-            annotation['agreement'] = 'concorda' if direction == 'down' else ('discorda' if direction == 'up' else 'neutro')
-        annotation['as_of'] = scan.get('as_of')
-        ctx = build_context(
-            signal=signal,
+        scored = score_timesfm_suggestion(
+            row,
             scan_rows=rows,
-            annotation=annotation,
             settings=settings,
             operation=operation or {'min_reward_risk': 2.0},
+            as_of=scan.get('as_of'),
             dashboard_root=dash_root,
         )
-        scored = score_context(ctx)
         ranked.append((int(scored.get('x') or 0), _suggestion_strength(row), row, scored))
     ranked.sort(key=lambda item: (-item[0], -item[1]))
     return [
@@ -1055,7 +1039,8 @@ def _suggestion_table_html(
             if isinstance(it, dict)
         )
         body_rows.append(
-            f'<tr><td class="mono">{esc(item.get("symbol"))}</td>'
+            f'<tr data-symbol="{esc(item.get("symbol"))}" data-criteria-x="{int(scored.get("x") or 0)}">'
+            f'<td class="mono">{esc(item.get("symbol"))}</td>'
             f'<td>{esc(item.get("market"))}</td>'
             f'<td>{esc(label)}</td>'
             f'<td>{esc(round(float(item.get("strength") or 0), 4))}</td>'
@@ -1080,7 +1065,7 @@ def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
     ]
     if rest:
         parts.append(
-            _suggestion_table_html(rest, table_attr='rest', title='Demais sugestões'),
+            _suggestion_table_html(rest, table_attr='secondary', title='Demais sugestões'),
         )
     else:
         skipped = _symbols_without_forecast_count(block)
@@ -1217,14 +1202,16 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
     )
     rows = ''.join(
         f'<tr><td class="mono">{esc(a.get("at"))}</td><td class="mono">{esc(a.get("file_id"))}</td>'
-        f'<td>{esc(a.get("status"))}</td><td>{esc(a.get("agreement"))}</td></tr>'
+        f'<td>{esc(a.get("status"))}</td><td>{esc(a.get("agreement"))}</td>'
+        f'<td>{esc(a.get("criteria_met") or "—")}</td></tr>'
         for a in ann
         if isinstance(a, dict)
-    ) or '<tr><td colspan="4">Nenhuma anotação recente.</td></tr>'
+    ) or '<tr><td colspan="5">Nenhuma anotação recente.</td></tr>'
     return (
         '<h2>Anotações nas ordens</h2>'
         f'<p class="muted">{esc(summary)}</p>'
         '<table><thead><tr><th>Hora</th><th>Arquivo</th><th>Status</th><th>Concordância</th>'
+        '<th>Critérios (X/Y)</th>'
         f'</tr></thead><tbody>{rows}</tbody></table>'
     )
 
@@ -2026,6 +2013,8 @@ def render_signals_page(
     adoption_body = _signals_adoption_html(copy.get('adoption') or {})
     audit_body = _signals_audit_section_html(signals)
     deferred_body = _deferred_signals_section_html(bundle.get('deferred_signals'))
+    timesfm_block = bundle.get('timesfm') if isinstance(bundle.get('timesfm'), dict) else {}
+    order_annotations_body = _timesfm_annotations_section(timesfm_block)
     footer = f'<p class="muted">{esc(_N48_FOOTER)}</p>'
     more = _signals_more_details_group([
         ('Em operação (cópia paper)', operating_body),
@@ -2044,6 +2033,7 @@ def render_signals_page(
         f'{epic_line}'
         f'{op_banner}'
         f'{preapproval_body}'
+        f'{order_annotations_body}'
         f'{deferred_body}'
         f'{more}'
         f'{footer}'

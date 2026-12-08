@@ -189,30 +189,36 @@
   ],
   "checkpoint": {
     "validation_gate": {
-      "produced_by": "validation-stamp.py",
+      "sprint": "N93",
       "result": "APROVADA",
-      "validation_mode": "full",
-      "gates": [
-        {
-          "name": "cmd_0",
-          "cmd": "PYTHONPATH=src /usr/bin/python3 -m pytest tests/test_panel_ops.py -q",
-          "exit_code": 0
-        }
+      "validated_sha": "18e9196",
+      "validation_round": 2,
+      "tests": "879 OK, 22 skipped (local)",
+      "coverage": "not measured (coverage module not installed)",
+      "findings_registered": [
+        "F-027",
+        "F-028",
+        "F-029",
+        "F-030",
+        "F-031",
+        "F-032"
       ],
-      "dirty_production_paths": [
-        ".beesy/stamp-gate-logs/",
-        ".cursorsession.bak",
-        ".cursorsession.lock"
+      "critical": 0,
+      "high": 0,
+      "medium": 5,
+      "low": 1,
+      "auditor": "auditor-qa e5f2f137",
+      "timestamp": "2026-12-08T13:30:00-03:00",
+      "findings_resolved": [
+        "F-027",
+        "F-028",
+        "F-029",
+        "F-030",
+        "F-031"
       ],
-      "missing_backends": [],
-      "last_validated_sha": "94e924da60ba1eefb35b135e99b8e1d1fe2a807f",
-      "stamped_at": "2026-12-03T16:50:46Z",
-      "validation_gate_keys": [
-        "cmd_0"
-      ],
-      "content_hash": "4279215795e8298b222216f6766b11644c85ae78f54d8004e8b3aa3f9975bb38",
-      "patch_id": "25798ce7db97a4d70beaa3f2a313f2fe274d85e7",
-      "patch_id_version": 2
+      "findings_open": [
+        "F-032 (LOW debt)"
+      ]
     },
     "sprint_delivery": "stamped",
     "sprint_delivery_sprint": "N76",

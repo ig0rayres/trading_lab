@@ -602,6 +602,28 @@ def size_with_upstream(
         return None, f'SIZE_ERROR:{type(exc).__name__}'
 
 
+def _row_ticket_levels(
+    row: dict[str, Any],
+    *,
+    entry: float,
+    side: str,
+) -> tuple[float, float] | None:
+    stop_raw = row.get('ticket_stop')
+    target_raw = row.get('ticket_target')
+    if stop_raw is not None and target_raw is not None:
+        return float(stop_raw), float(target_raw)
+    try:
+        from operation_params import dashboard_root, effective_stop_pct  # noqa: PLC0415
+
+        stop_pct = effective_stop_pct(dashboard_root())
+    except Exception:
+        return None
+    if stop_pct is None:
+        return None
+    stop, target, _rr = ticket_levels_for_side(entry, float(stop_pct), side)
+    return stop, target
+
+
 def _size_upstream_inner(
     row: dict[str, Any],
     *,
@@ -609,28 +631,32 @@ def _size_upstream_inner(
     load: Callable[..., Any] | None,
 ) -> tuple[int | None, str | None]:
     direction = str(row.get('direction') or 'up').lower()
+    side = 'sell' if direction == 'down' else 'buy'
+    entry = float(row.get('ticket_entry') or row['last_close'])
+    levels = _row_ticket_levels(row, entry=entry, side=side)
+    if levels is None:
+        return None, 'STOP_NOT_SET'
+    stop_f, target_f = levels
     if direction == 'down':
         from short_size import size_short_trade  # noqa: PLC0415
 
-        entry = float(row.get('ticket_entry') or row['last_close'])
         plan = {
             'symbol': row['symbol'],
             'side': 'sell',
             'entry': entry,
-            'stop': float(row['ticket_stop']),
-            'target': float(row['ticket_target']),
+            'stop': stop_f,
+            'target': target_f,
         }
         return size_short_trade(plan, Decimal(str(fx)))
     if load is None:
         from original import load_original as load  # noqa: PLC0415
     orig = load()
-    entry = float(row.get('ticket_entry') or row['last_close'])
     plan = {
         'symbol': row['symbol'],
         'side': 'buy',
         'entry': entry,
-        'stop': float(row['ticket_stop']),
-        'target': float(row['ticket_target']),
+        'stop': stop_f,
+        'target': target_f,
     }
     try:
         from operation_params import dashboard_root, trade_caps_usd  # noqa: PLC0415

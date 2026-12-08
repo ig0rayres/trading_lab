@@ -1,0 +1,339 @@
+"""Central operation parameters (stop %, target R, min R:R, risk %) for all signal sources."""
+from __future__ import annotations
+
+import json
+import os
+import time
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+_EQUITY_CACHE: dict[str, tuple[float, Decimal | None, str | None]] = {}
+_EQUITY_CACHE_TTL_SEC = 30.0
+_order_risk_scope: str | None = None
+
+_SETTINGS_NAME = 'operation_settings.json'
+_DEFAULT_RISK_BRL = Decimal('50')
+_DEFAULT_NOTIONAL_BRL = Decimal('5000')
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    'stop_pct': None,
+    'target_r': 2.0,
+    'min_reward_risk': 2.0,
+    'risk_pct': None,
+}
+_KNOWN_KEYS = frozenset(DEFAULT_SETTINGS)
+
+
+def _intel_dir(root: Path) -> Path:
+    return Path(root) / 'intelligence'
+
+
+def _settings_path(root: Path) -> Path:
+    return _intel_dir(root) / _SETTINGS_NAME
+
+
+def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
+    if out.get('stop_pct') is not None:
+        return out
+    try:
+        from timesfm_scan import load_settings as load_tf  # noqa: PLC0415
+
+        raw = load_tf(root).get('stop_pct')
+        if raw is None:
+            return out
+        stop = float(raw)
+    except (ImportError, TypeError, ValueError):
+        return out
+    if stop <= 0 or stop >= 100:
+        return out
+    out = dict(out)
+    out['stop_pct'] = stop
+    path = _settings_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {k: out[k] for k in DEFAULT_SETTINGS}
+    path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
+    return out
+
+
+def load_settings(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    out = dict(DEFAULT_SETTINGS)
+    path = _settings_path(root)
+    if path.is_file():
+        try:
+            raw = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            return out
+        if isinstance(raw, dict):
+            for key, val in raw.items():
+                if key in _KNOWN_KEYS:
+                    out[key] = val
+        return out
+    return _maybe_copy_timesfm_stop(root, out)
+
+
+def _validate_stop_pct(val: Any) -> float | None:
+    if val is None:
+        return None
+    num = float(val)
+    if num <= 0 or num >= 100:
+        raise ValueError('INVALID_STOP_PCT')
+    return num
+
+
+def _validate_positive(val: Any, field: str) -> float:
+    num = float(val)
+    if num <= 0:
+        raise ValueError(f'INVALID_{field.upper()}')
+    return num
+
+
+def _validate_risk_pct(val: Any) -> float | None:
+    if val is None:
+        return None
+    return _validate_positive(val, 'risk_pct')
+
+
+def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise ValueError('INVALID_BODY')
+    for key in body:
+        if key not in _KNOWN_KEYS:
+            raise ValueError('UNKNOWN_FIELD')
+    current = load_settings(root)
+    merged = dict(current)
+    for key, val in body.items():
+        merged[key] = val
+    saved = {
+        'stop_pct': _validate_stop_pct(merged.get('stop_pct')),
+        'target_r': _validate_positive(merged.get('target_r', 2.0), 'target_r'),
+        'min_reward_risk': _validate_positive(merged.get('min_reward_risk', 2.0), 'min_reward_risk'),
+        'risk_pct': _validate_risk_pct(merged.get('risk_pct')),
+    }
+    path = _settings_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(saved, indent=2), encoding='utf-8')
+    return saved
+
+
+def dashboard_root(env: dict[str, str] | None = None) -> Path:
+    env = env or os.environ
+    return Path(env.get('DASHBOARD_ROOT', '/app/reports'))
+
+
+def effective_stop_pct(root: Path) -> float | None:
+    raw = load_settings(root).get('stop_pct')
+    if raw is not None:
+        return float(raw)
+    try:
+        from timesfm_scan import load_settings as load_tf  # noqa: PLC0415
+
+        legacy = load_tf(root).get('stop_pct')
+        return float(legacy) if legacy is not None else None
+    except (ImportError, TypeError, ValueError):
+        return None
+
+
+def sign_platform_ticket(body: dict[str, Any], secret: str, root: Path) -> dict[str, Any]:
+    from signal_copy import sign  # noqa: PLC0415
+
+    raw = dict(body)
+    filled = fill_missing_prices(raw, root)
+    if not _has_price(raw.get('target')) and _has_price(filled.get('target')):
+        filled['levels_source'] = 'operation_defaults'
+    signed = dict(filled)
+    signed['provider_signature'] = sign(signed, secret)
+    return signed
+
+
+def begin_order_risk_scope(scope_id: str) -> None:
+    global _order_risk_scope
+    _order_risk_scope = str(scope_id)
+
+
+def end_order_risk_scope() -> None:
+    global _order_risk_scope
+    _order_risk_scope = None
+
+
+def _equity_cache_key(env: dict[str, str]) -> str:
+    scope = _order_risk_scope or 'global'
+    fx = str(env.get('USD_BRL_REFERENCE', '5'))
+    return f'{scope}:{fx}'
+
+
+def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+    try:
+        from paper_audit import amount, get_json  # noqa: PLC0415
+
+        account = get_json('/v2/account', env)
+        equity_usd = amount(account.get('equity', '0'))
+        if equity_usd <= 0:
+            return None, 'ACCOUNT_ERROR'
+        fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+        return equity_usd * fx, None
+    except Exception:
+        return None, 'ACCOUNT_ERROR'
+
+
+def read_paper_equity_brl(
+    env: dict[str, str] | None = None,
+    *,
+    use_cache: bool = True,
+) -> tuple[Decimal | None, str | None]:
+    env = env or os.environ
+    if not use_cache:
+        return _fetch_paper_equity_brl(env)
+    key = _equity_cache_key(env)
+    now = time.monotonic()
+    cached = _EQUITY_CACHE.get(key)
+    if cached is not None and (now - cached[0]) < _EQUITY_CACHE_TTL_SEC:
+        return cached[1], cached[2]
+    equity, err = _fetch_paper_equity_brl(env)
+    _EQUITY_CACHE[key] = (now, equity, err)
+    return equity, err
+
+
+def resolve_max_loss_usd(
+    root: Path,
+    env: dict[str, str] | None = None,
+) -> tuple[float, dict[str, Any]]:
+    env = env or os.environ
+    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+    fixed = float(_DEFAULT_RISK_BRL / fx)
+    settings = load_settings(root)
+    risk_pct = settings.get('risk_pct')
+    if risk_pct is None:
+        return fixed, {}
+    equity_brl, err = read_paper_equity_brl(env, use_cache=True)
+    if equity_brl is None or err:
+        return fixed, {'notes': ['PRINCIPAL_FALLBACK'], 'fallback_codes': ['PRINCIPAL_FALLBACK']}
+    risk_brl = float(equity_brl) * float(risk_pct) / 100.0
+    return float(Decimal(str(risk_brl)) / fx), {}
+
+
+def resolve_notional_cap_usd(
+    root: Path,
+    env: dict[str, str] | None = None,
+) -> float:
+    env = env or os.environ
+    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+    return float(_DEFAULT_NOTIONAL_BRL / fx)
+
+
+def trade_caps_usd(
+    root: Path,
+    fx: Decimal | float,
+    env: dict[str, str] | None = None,
+) -> tuple[float, float, dict[str, Any]]:
+    env = env or os.environ
+    meta: dict[str, Any] = {}
+    risk_usd, risk_meta = resolve_max_loss_usd(root, env=env)
+    meta.update(risk_meta)
+    notional_usd = resolve_notional_cap_usd(root, env=env)
+    return risk_usd, notional_usd, meta
+
+
+def trade_caps_decimal(
+    root: Path,
+    fx: Decimal | float,
+    env: dict[str, str] | None = None,
+) -> tuple[Decimal, Decimal, dict[str, Any]]:
+    risk_usd, notional_usd, meta = trade_caps_usd(root, fx, env=env)
+    return Decimal(str(risk_usd)), Decimal(str(notional_usd)), meta
+
+
+def _skip_fill(signal: dict[str, Any]) -> bool:
+    sid = str(signal.get('signal_id') or '')
+    return sid.startswith('c2-close-')
+
+
+def _has_price(val: Any) -> bool:
+    if val is None:
+        return False
+    text = str(val).strip()
+    return bool(text)
+
+
+def _long_fill(
+    signal: dict[str, Any],
+    settings: dict[str, Any],
+    load: Any,
+) -> dict[str, Any]:
+    orig = load()
+    entry = float(signal['entry'])
+    target_r = float(settings.get('target_r') or 2.0)
+    out = dict(signal)
+    if not _has_price(out.get('stop')):
+        stop_pct = settings.get('stop_pct')
+        if stop_pct is None:
+            return out
+        from timesfm_scan import format_stop_pct  # noqa: PLC0415
+
+        token = 'pct:' + format_stop_pct(float(stop_pct))
+        sr, sp = orig.exit.parse_stop(token)
+        tr, tp = orig.exit.parse_target(f'{target_r:g}R')
+        plan = orig.exit.compute(entry, sr, sp, tr, tp)
+        out['stop'] = str(plan['stop'])
+        if not _has_price(out.get('target')):
+            out['target'] = str(plan['target'])
+        return out
+    if not _has_price(out.get('target')):
+        stop = float(out['stop'])
+        sr, sp = orig.exit.parse_stop('price:' + str(stop))
+        tr, tp = orig.exit.parse_target(f'{target_r:g}R')
+        plan = orig.exit.compute(entry, sr, sp, tr, tp)
+        out['target'] = str(plan['target'])
+    return out
+
+
+def _short_target_from_stop(entry: float, stop: float, target_r: float) -> str:
+    from short_size import cent_reward_risk  # noqa: PLC0415
+    from short_size import _floor_cent  # noqa: PLC0415
+
+    risk = stop - entry
+    if risk <= 0:
+        raise ValueError('INVALID_SHORT_PLAN')
+    target = _floor_cent(entry - target_r * risk)
+    while cent_reward_risk(entry, stop, target) + 1e-9 < target_r:
+        target = _floor_cent(target - 0.01)
+        if target <= 0:
+            raise ValueError('INVALID_SHORT_PLAN')
+    return str(target)
+
+
+def _short_fill(signal: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    from short_size import short_exit_levels  # noqa: PLC0415
+
+    entry = float(signal['entry'])
+    target_r = float(settings.get('target_r') or 2.0)
+    min_rr = float(settings.get('min_reward_risk') or 2.0)
+    out = dict(signal)
+    if not _has_price(out.get('stop')):
+        stop_pct = settings.get('stop_pct')
+        if stop_pct is None:
+            return out
+        stop, target, _rr = short_exit_levels(entry, float(stop_pct), target_r=target_r, min_rr=min_rr)
+        out['stop'] = str(stop)
+        if not _has_price(out.get('target')):
+            out['target'] = str(target)
+        return out
+    if not _has_price(out.get('target')):
+        stop = float(out['stop'])
+        out['target'] = _short_target_from_stop(entry, stop, target_r)
+    return out
+
+
+def fill_missing_prices(signal: dict[str, Any], root: Path) -> dict[str, Any]:
+    if _skip_fill(signal):
+        return dict(signal)
+    if not _has_price(signal.get('entry')):
+        return dict(signal)
+    settings = load_settings(root)
+    side = str(signal.get('side') or 'buy').lower()
+    if side == 'sell':
+        return _short_fill(dict(signal), settings)
+    from original import load_original  # noqa: PLC0415
+
+    return _long_fill(dict(signal), settings, load_original)

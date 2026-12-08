@@ -120,6 +120,40 @@ class MarketDeferTests(unittest.TestCase):
             self.assertEqual(outcomes[0]['status'], 'discarded')
             self.assertEqual(outcomes[0]['reason'], 'RR_BELOW_MIN')
 
+    def test_timesfm_stop_pct_prefers_operation_over_timesfm_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True)
+            (intel / 'operation_settings.json').write_text(
+                json.dumps({'stop_pct': 2.0, 'target_r': 2.0, 'min_reward_risk': 2.0}),
+                encoding='utf-8',
+            )
+            (intel / 'timesfm_settings.json').write_text(
+                json.dumps({'stop_pct': 0.5}),
+                encoding='utf-8',
+            )
+            from market_defer import _timesfm_stop_pct_from_dashboard
+
+            with patch.dict(os.environ, {'DASHBOARD_ROOT': str(root)}, clear=False):
+                pct = _timesfm_stop_pct_from_dashboard()
+            self.assertAlmostEqual(float(pct), 2.0)
+
+    def test_timesfm_stop_falls_back_to_timesfm_when_operation_empty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True)
+            (intel / 'timesfm_settings.json').write_text(
+                json.dumps({'stop_pct': 1.3}),
+                encoding='utf-8',
+            )
+            from market_defer import _timesfm_stop_pct_from_dashboard
+
+            with patch.dict(os.environ, {'DASHBOARD_ROOT': str(root)}, clear=False):
+                pct = _timesfm_stop_pct_from_dashboard()
+            self.assertAlmostEqual(float(pct), 1.3)
+
     def test_timesfm_recomputes_levels_at_open(self):
         secret = 'z' * 32
         env = {

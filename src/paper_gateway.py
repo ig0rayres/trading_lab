@@ -22,6 +22,25 @@ ALLOWED_KEYS = {'symbol','side','asset_class','event_id','primary_source_url',
                 'quantity','event_verified','reaction_confirmed','news_first'}
 LOG = Path('/app/reports/paper/submissions.jsonl')
 
+
+def _min_reward_risk() -> float:
+    try:
+        from operation_params import dashboard_root, load_settings  # noqa: PLC0415
+
+        return float(load_settings(dashboard_root()).get('min_reward_risk') or 2.0)
+    except Exception:
+        return 2.0
+
+
+def _trade_caps(fx: Decimal) -> tuple[Decimal, Decimal]:
+    try:
+        from operation_params import dashboard_root, trade_caps_decimal  # noqa: PLC0415
+
+        return trade_caps_decimal(dashboard_root(), fx, env=os.environ)[:2]
+    except Exception:
+        return Decimal('50') / fx, Decimal('5000') / fx
+
+
 def parse_time(x):
     d = datetime.fromisoformat(str(x).replace('Z','+00:00'))
     if d.tzinfo is None:
@@ -58,19 +77,30 @@ def ticket_gate(t, fx, now=None):
         if type(qty)!=int or qty<1 or qty>10000:
             reasons.append('INVALID_INTEGER_QUANTITY')
         elif side == 'sell':
-            if not (stop > entry > 0 and entry > target and entry - target >= 2 * (stop - entry)):
+            min_rr = Decimal(str(_min_reward_risk()))
+            if not (
+                stop > entry > 0
+                and entry > target
+                and entry - target >= min_rr * (stop - entry)
+            ):
                 reasons.append('INVALID_BRACKET_OR_REWARD')
             else:
+                risk_cap, notional_cap = _trade_caps(fx)
                 notional = qty * entry
                 risk = qty * (stop - entry)
-                if risk > Decimal('50') / fx or notional > Decimal('5000') / fx:
+                if risk > risk_cap or notional > notional_cap:
                     reasons.append('CAPITAL_OR_ONE_PERCENT_RISK_EXCEEDED')
-        elif not (entry>stop>0 and target>entry and target-entry>=2*(entry-stop)):
+        elif not (
+            entry > stop > 0
+            and target > entry
+            and target - entry >= Decimal(str(_min_reward_risk())) * (entry - stop)
+        ):
             reasons.append('INVALID_BRACKET_OR_REWARD')
         elif side == 'buy':
+            risk_cap, notional_cap = _trade_caps(fx)
             notional=qty*entry
             risk=qty*(entry-stop)
-            if risk>Decimal('50')/fx or notional>Decimal('5000')/fx:
+            if risk>risk_cap or notional>notional_cap:
                 reasons.append('CAPITAL_OR_ONE_PERCENT_RISK_EXCEEDED')
     except (KeyError,ValueError,TypeError):
         reasons.append('INVALID_NUMERIC_OR_TIME_FIELD')
@@ -88,7 +118,8 @@ def account_gate(account,positions,orders,t,fx):
         reasons.append('DUPLICATE_SYMBOL_POSITION')
     exposure=sum((abs(amount(x.get('market_value',0))) for x in positions),Decimal(0))
     requested=amount(t['entry'])*t['quantity']
-    if exposure+requested>Decimal('5000')/fx:
+    _risk_cap, notional_cap = _trade_caps(fx)
+    if exposure+requested>notional_cap:
         reasons.append('PORTFOLIO_CAPITAL_LIMIT')
     side = str(t.get('side') or 'buy').lower()
     if side == 'sell':

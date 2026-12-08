@@ -85,6 +85,39 @@ class TradingviewWorkerDeferTests(unittest.TestCase):
                 process_one(path)
         gate.assert_called_once()
 
+    def test_criteria_exception_fail_open_without_minimum(self):
+        path = self._signed()
+        with patch('tradingview_worker.is_us_market_open', return_value=True):
+            with patch(
+                'timesfm_scan.load_snapshot',
+                side_effect=RuntimeError('criteria-boom'),
+            ):
+                with patch(
+                    'tradingview_worker.process_after_gate_b',
+                    return_value={'status': 'QUEUED', 'orders_sent': 0},
+                ) as gate:
+                    result = process_one(path)
+        gate.assert_called_once()
+        self.assertNotEqual(result.get('reasons'), ['TIMESFM_CRITERIA_UNAVAILABLE'])
+
+    def test_criteria_exception_rejects_when_minimum_armed(self):
+        import timesfm_scan as scan
+
+        path = self._signed()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            scan.save_settings(root, {'min_criteria': 2, 'criteria_mode': 'contagem'})
+            with patch.dict(os.environ, {'DASHBOARD_ROOT': str(root)}, clear=False):
+                with patch('tradingview_worker.is_us_market_open', return_value=True):
+                    with patch(
+                        'timesfm_criteria.evaluate_signal_criteria',
+                        side_effect=RuntimeError('criteria-boom'),
+                    ):
+                        with patch('tradingview_worker.process_after_gate_b') as gate:
+                            result = process_one(path)
+        gate.assert_not_called()
+        self.assertEqual(result.get('reasons'), ['TIMESFM_CRITERIA_UNAVAILABLE'])
+
     def test_main_continues_when_deferred_release_raises(self):
         import io
         import contextlib

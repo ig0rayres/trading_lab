@@ -969,15 +969,24 @@ def _timesfm_scan_extras(root: Path) -> dict[str, Any]:
         }
     settings = load_settings(root)
     scan = load_snapshot(root)
-    cand = tfm_candidates(scan, settings) if isinstance(scan, dict) else []
+    cand = tfm_candidates(scan, settings, dashboard_root=root) if isinstance(scan, dict) else []
     annotations, agreement_counts = _timesfm_journal_annotations(root)
+    operation = None
+    try:
+        from operation_params import load_settings as load_operation  # noqa: PLC0415
+
+        operation = load_operation(root)
+    except ImportError:
+        operation = None
     return {
         'scan': scan,
         'settings': settings,
+        'operation': operation,
         'candidates': cand,
         'enqueue_last': load_enqueue_latest(root),
         'annotations': annotations,
         'agreement_counts': agreement_counts,
+        'dashboard_root': str(root),
     }
 
 

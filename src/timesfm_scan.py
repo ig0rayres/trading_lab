@@ -25,6 +25,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     'max_band_pct': None,
     'max_symbols': None,
     'stop_pct': None,
+    'min_criteria': None,
+    'criteria_mode': 'contagem',
+    'momentum_vote_on': False,
 }
 _KNOWN_SETTINGS = frozenset(DEFAULT_SETTINGS)
 
@@ -62,6 +65,10 @@ def load_settings(root: Path) -> dict[str, Any]:
         for key, val in raw.items():
             if key in _KNOWN_SETTINGS:
                 out[key] = val
+    if out.get('criteria_mode') is None:
+        out['criteria_mode'] = 'contagem'
+    if out.get('momentum_vote_on') is None:
+        out['momentum_vote_on'] = False
     return out
 
 
@@ -98,18 +105,30 @@ def format_stop_pct(val: float) -> str:
     return text
 
 
+def _operation_target_r() -> float:
+    try:
+        root = Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+        from operation_params import load_settings  # noqa: PLC0415
+
+        return float(load_settings(root).get('target_r') or 2.0)
+    except Exception:
+        return 2.0
+
+
 def _long_ticket_levels(
     entry: float,
     stop_pct: float,
     *,
     load: Callable[..., Any] | None = None,
+    target_r: float | None = None,
 ) -> tuple[float, float, float]:
     if load is None:
         from original import load_original as load  # noqa: PLC0415
     orig = load()
+    multiple = target_r if target_r is not None else _operation_target_r()
     pct_token = 'pct:' + format_stop_pct(stop_pct)
     sr, sp = orig.exit.parse_stop(pct_token)
-    tr, tp = orig.exit.parse_target('2R')
+    tr, tp = orig.exit.parse_target(f'{multiple:g}R')
     plan = orig.exit.compute(float(entry), sr, sp, tr, tp)
     return float(plan['stop']), float(plan['target']), float(plan['reward_risk'])
 
@@ -125,7 +144,7 @@ def ticket_levels_for_side(
     if side == 'sell':
         from short_size import short_exit_levels  # noqa: PLC0415
 
-        return short_exit_levels(entry, stop_pct)
+        return short_exit_levels(entry, stop_pct, target_r=_operation_target_r())
     return _long_ticket_levels(entry, stop_pct, load=load)
 
 
@@ -141,24 +160,57 @@ def _validate_optional_max_symbols(val: Any) -> int | None:
     return num
 
 
+def _validate_criteria_mode(val: Any) -> str:
+    mode = str(val or 'contagem').strip().lower()
+    if mode not in ('contagem', 'percentual'):
+        raise ValueError('INVALID_CRITERIA_MODE')
+    return mode
+
+
+def _validate_min_criteria(val: Any, mode: str) -> int | None:
+    if val is None or val == '':
+        return None
+    try:
+        num = int(val)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('INVALID_MIN_CRITERIA') from exc
+    if mode == 'percentual':
+        if num < 1 or num > 100:
+            raise ValueError('INVALID_MIN_CRITERIA')
+    elif num < 1 or num > 5:
+        raise ValueError('INVALID_MIN_CRITERIA')
+    return num
+
+
 def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise ValueError('INVALID_BODY')
     for key in body:
         if key not in _KNOWN_SETTINGS:
             raise ValueError('UNKNOWN_FIELD')
+    current = load_settings(root)
+    merged = dict(current)
+    for key, val in body.items():
+        merged[key] = val
+    mode = _validate_criteria_mode(merged.get('criteria_mode'))
     saved = {
         'signal_source_on': _validate_bool(
-            body.get('signal_source_on', DEFAULT_SETTINGS['signal_source_on']),
+            merged.get('signal_source_on', DEFAULT_SETTINGS['signal_source_on']),
             'signal_source_on',
         ),
         'min_expected_move_pct': _validate_optional_float(
-            body.get('min_expected_move_pct'),
+            merged.get('min_expected_move_pct'),
             'min_expected_move_pct',
         ),
-        'max_band_pct': _validate_optional_float(body.get('max_band_pct'), 'max_band_pct'),
-        'max_symbols': _validate_optional_max_symbols(body.get('max_symbols')),
-        'stop_pct': _validate_stop_pct(body.get('stop_pct')),
+        'max_band_pct': _validate_optional_float(merged.get('max_band_pct'), 'max_band_pct'),
+        'max_symbols': _validate_optional_max_symbols(merged.get('max_symbols')),
+        'stop_pct': _validate_stop_pct(merged.get('stop_pct')),
+        'min_criteria': _validate_min_criteria(merged.get('min_criteria'), mode),
+        'criteria_mode': mode,
+        'momentum_vote_on': _validate_bool(
+            merged.get('momentum_vote_on', False),
+            'momentum_vote_on',
+        ),
     }
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -420,7 +472,12 @@ def load_snapshot(root: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def candidates(snapshot: dict[str, Any], settings: dict[str, Any]) -> list[dict[str, Any]]:
+def candidates(
+    snapshot: dict[str, Any],
+    settings: dict[str, Any],
+    *,
+    dashboard_root: Path | None = None,
+) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for row in snapshot.get('forecasts') or []:
         if not isinstance(row, dict):
@@ -449,10 +506,18 @@ def candidates(snapshot: dict[str, Any], settings: dict[str, Any]) -> list[dict[
             enriched['reason'] = 'BELOW_MIN_MOVE'
         elif band > float(max_band):
             enriched['reason'] = 'BAND_TOO_WIDE'
-        elif settings.get('stop_pct') is None:
-            enriched['reason'] = 'STOP_NOT_SET'
         else:
-            _attach_ticket_geometry(enriched, row, float(settings['stop_pct']))
+            from operation_params import dashboard_root as _dash_root  # noqa: PLC0415
+            from operation_params import effective_stop_pct  # noqa: PLC0415
+
+            root = dashboard_root if dashboard_root is not None else _dash_root()
+            stop_pct = effective_stop_pct(root)
+            if stop_pct is None and settings.get('stop_pct') is not None:
+                stop_pct = float(settings['stop_pct'])
+            if stop_pct is None:
+                enriched['reason'] = 'STOP_NOT_SET'
+            else:
+                _attach_ticket_geometry(enriched, row, float(stop_pct))
         rows.append(enriched)
     return rows
 
@@ -567,10 +632,16 @@ def _size_upstream_inner(
         'stop': float(row['ticket_stop']),
         'target': float(row['ticket_target']),
     }
-    # Mirrors signal_copy.validate caps: risk 50 and notional 5000 (BRL) divided by fx.
+    try:
+        from operation_params import dashboard_root, trade_caps_usd  # noqa: PLC0415
+
+        risk_usd, notional_usd, _meta = trade_caps_usd(dashboard_root(), fx, env=os.environ)
+    except Exception:
+        risk_usd = float(Decimal('50') / Decimal(str(fx)))
+        notional_usd = float(Decimal('5000') / Decimal(str(fx)))
     cfg = {
-        'budget': float(Decimal('5000') / Decimal(str(fx))),
-        'max_loss_per_trade_usd': float(Decimal('50') / Decimal(str(fx))),
+        'budget': notional_usd,
+        'max_loss_per_trade_usd': risk_usd,
         'cash_buffer_pct': 0,
         'max_position_pct': 100,
         'paper': True,
@@ -801,7 +872,7 @@ def _enqueue_eligible(
     dedupe = load_dedupe_ids(root)
     skipped: list[dict[str, str]] = []
     enqueued = 0
-    for row in candidates(snapshot, settings):
+    for row in candidates(snapshot, settings, dashboard_root=root):
         if not row.get('eligible'):
             continue
         qty, err = size_fn(row, fx=fx)

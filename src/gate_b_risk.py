@@ -52,23 +52,41 @@ def config_for_fx(
     flags: dict[str, Any] | None = None,
     *,
     allow_short: bool = False,
+    dashboard_root: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
+    from pathlib import Path
+
     flags = flags or TIGHT_DEFAULTS
     cap_brl = brl_from_cents(int(flags['capital_cents']))
     risk_brl = brl_from_cents(int(flags['max_risk_per_trade_cents']))
     daily_brl = brl_from_cents(int(flags['max_daily_loss_cents']))
     max_trades = int(flags['max_open_positions'])
     cap_usd = float(cap_brl / fx)
+    min_rr = 2.0
+    max_loss_usd = float(risk_brl / fx)
+    root = dashboard_root
+    if root is None:
+        root = Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+    try:
+        from operation_params import load_settings, resolve_max_loss_usd  # noqa: PLC0415
+
+        op = load_settings(root)
+        min_rr = float(op.get('min_reward_risk') or 2.0)
+        if op.get('risk_pct') is not None:
+            max_loss_usd, _meta = resolve_max_loss_usd(root, env=env)
+    except Exception:
+        pass
     return {
         'budget': cap_usd,
-        'max_loss_per_trade_usd': float(risk_brl / fx),
+        'max_loss_per_trade_usd': max_loss_usd,
         'max_daily_loss_usd': float(daily_brl / fx),
         'max_trades_per_day': max_trades,
         'max_orders_per_day': max_trades,
         'max_order_usd': cap_usd,
         'paper': True,
         'require_stop': True,
-        'min_reward_risk': 2.0,
+        'min_reward_risk': min_rr,
         'allow_short': bool(allow_short),
         'allow_margin': False,
     }
@@ -121,6 +139,7 @@ def evaluate_signed_signal(
     open_positions=None,
     strategy_phase: str | None = None,
     conn_factory=None,
+    dashboard_root=None,
 ) -> dict[str, Any]:
     """Return decision dict: paper_allowed | rejected with reject_code."""
     if kill_switch_active(env):
@@ -165,7 +184,13 @@ def evaluate_signed_signal(
     price_times = {order['symbol']: now} if now is not None else None
     res = risk.check(
         [order],
-        config_for_fx(fx, flags, allow_short=short_entry),
+        config_for_fx(
+            fx,
+            flags,
+            allow_short=short_entry,
+            dashboard_root=dashboard_root,
+            env=env,
+        ),
         portfolio,
         prices,
         state,

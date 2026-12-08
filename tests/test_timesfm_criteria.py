@@ -1,0 +1,374 @@
+import inspect
+import json
+import os
+import sys
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+
+import timesfm_criteria as crit
+from timesfm_scan import enqueue_once, save_settings
+
+
+def _base_signal(**overrides):
+    body = {
+        'symbol': 'AAPL',
+        'side': 'buy',
+        'entry': '100',
+        'stop': '99',
+        'target': '104',
+        'strategy_key': 'signal_copy',
+    }
+    body.update(overrides)
+    return body
+
+
+def _forecast(symbol='AAPL', direction='up', move=4.0, band=2.0):
+    return {
+        'symbol': symbol,
+        'direction': direction,
+        'expected_move_pct': move,
+        'band_pct': band,
+        'last_close': 100.0,
+    }
+
+
+class TimesFmCriteriaModuleTests(unittest.TestCase):
+    def test_module_does_not_import_paper_gateway_queue(self):
+        src = inspect.getsource(crit)
+        self.assertNotIn('paper_gateway_queue', src)
+
+
+class TimesFmCriteriaMinimumTests(unittest.TestCase):
+    def test_null_minimum_annotate_only_contagem(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+        )
+        out = mod.evaluate_minimum(ctx)
+        self.assertTrue(out['pass'])
+        self.assertIsNone(out.get('reject_code'))
+
+    def test_contagem_below_minimum_rejects(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'discorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': 3, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        out = mod.evaluate_minimum(ctx)
+        self.assertFalse(out['pass'])
+        self.assertEqual(out['reject_code'], 'TIMESFM_CRITERIA_BELOW_MIN')
+
+    def test_contagem_equal_minimum_passes(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast(move=6.0, band=2.0), _forecast(symbol='MSFT', move=2.0, band=2.0)],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': 2, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=None,
+        )
+        scored = mod.score_context(ctx)
+        self.assertGreaterEqual(scored['x'], 2)
+        out = mod.evaluate_minimum({**ctx, **scored})
+        self.assertTrue(out['pass'])
+
+    def test_percent_mode_one_of_two_at_fifty_passes(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast(), _forecast(symbol='MSFT', move=8.0, band=2.0)],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': 50, 'criteria_mode': 'percentual', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        self.assertEqual(scored['y'], 3)
+        self.assertEqual(scored['x'], 2)
+        self.assertGreaterEqual(scored['x'] * 100, 50 * scored['y'])
+        out = mod.evaluate_minimum({**ctx, **scored})
+        self.assertTrue(out['pass'])
+
+    def test_percent_mode_one_of_three_at_thirty_four_fails(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(target='101'),
+            scan_rows=[_forecast(), _forecast(symbol='MSFT', move=8.0, band=2.0)],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': 34, 'criteria_mode': 'percentual', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        self.assertEqual(scored['y'], 3)
+        self.assertEqual(scored['x'], 1)
+        self.assertLess(scored['x'] * 100, 34 * scored['y'])
+        out = mod.evaluate_minimum({**ctx, **scored})
+        self.assertFalse(out['pass'])
+        self.assertEqual(out['reject_code'], 'TIMESFM_CRITERIA_BELOW_MIN')
+
+    def test_sem_previsao_forex_with_minimum_skips_filter(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(root, {'min_criteria': 2, 'criteria_mode': 'contagem', 'momentum_vote_on': False})
+            signal = {
+                'symbol': 'EUR_USD',
+                'side': 'buy',
+                'asset_class': 'forex',
+                'market': 'FOREX',
+                'entry': '1.10',
+                'stop': '1.09',
+                'target': '1.12',
+                'strategy_key': 'signal_copy',
+            }
+            out = crit.evaluate_signal_criteria(signal, root)
+        self.assertTrue(out['pass'])
+        self.assertIsNone(out.get('reject_code'))
+        self.assertTrue(out.get('sem_previsao'))
+
+    def test_snapshot_error_fail_open_when_minimum_empty(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(root, {'min_criteria': None, 'criteria_mode': 'contagem'})
+            with patch('timesfm_scan.load_snapshot', side_effect=RuntimeError('boom')):
+                out = crit.evaluate_signal_criteria(_base_signal(), root)
+        self.assertTrue(out['pass'])
+
+    def test_snapshot_error_rejects_when_minimum_armed(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(root, {'min_criteria': 2, 'criteria_mode': 'contagem'})
+            with patch('timesfm_scan.load_snapshot', side_effect=RuntimeError('boom')):
+                out = crit.evaluate_signal_criteria(_base_signal(), root)
+        self.assertFalse(out['pass'])
+        self.assertEqual(out['reject_code'], 'TIMESFM_CRITERIA_UNAVAILABLE')
+
+    def test_y_zero_including_sem_previsao_passes(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal={'symbol': 'EURUSD', 'side': 'buy', 'strategy_key': 'signal_copy'},
+            scan_rows=[],
+            annotation={'agreement': 'sem_previsao'},
+            settings={'min_criteria': 5, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+        )
+        scored = mod.score_context(ctx)
+        self.assertEqual(scored['y'], 0)
+        out = mod.evaluate_minimum({**ctx, **scored})
+        self.assertTrue(out['pass'])
+
+    def test_contagem_minimum_larger_than_y_blocks_even_when_x_equals_y(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': 4, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        self.assertEqual(scored['x'], scored['y'])
+        self.assertLess(scored['y'], 4)
+        out = mod.evaluate_minimum({**ctx, **scored})
+        self.assertFalse(out['pass'])
+
+
+class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
+    def test_strength_uses_scan_median_not_hardcoded(self):
+        mod = crit
+        rows = [
+            _forecast(move=4.0, band=2.0),
+            _forecast(symbol='MSFT', move=2.0, band=2.0),
+            _forecast(symbol='NVDA', move=1.0, band=2.0),
+        ]
+        ctx = mod.build_context(
+            signal=_base_signal(symbol='MSFT'),
+            scan_rows=rows,
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('strength'), 'pass')
+
+    def test_strength_below_median_fails(self):
+        mod = crit
+        rows = [
+            _forecast(move=6.0, band=2.0),
+            _forecast(symbol='MSFT', move=1.0, band=2.0),
+        ]
+        ctx = mod.build_context(
+            signal=_base_signal(symbol='MSFT'),
+            scan_rows=rows,
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('strength'), 'fail')
+
+    def test_orb_missing_day_file_is_na_without_urlopen(self):
+        mod = crit
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            ctx = mod.build_context(
+                signal=_base_signal(),
+                scan_rows=[_forecast()],
+                annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+                settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+                operation={'min_reward_risk': 2.0},
+                dashboard_root=root,
+            )
+            with patch('urllib.request.urlopen') as net:
+                scored = mod.score_context(ctx)
+                net.assert_not_called()
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'na')
+
+    def test_orb_today_session_matching_side_passes(self):
+        mod = crit
+        ny_today = datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+        day = {
+            'session': ny_today,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'research_setup': {'kind': 'ORB_15M_BREAKOUT'},
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            day_dir = root / 'day'
+            day_dir.mkdir(parents=True)
+            (day_dir / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
+            ctx = mod.build_context(
+                signal=_base_signal(),
+                scan_rows=[_forecast()],
+                annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+                settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+                operation={'min_reward_risk': 2.0},
+                dashboard_root=root,
+            )
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'pass')
+
+    def test_momentum_off_excluded_from_y(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        ids = [it['id'] for it in scored['items']]
+        self.assertNotIn('momentum', ids)
+
+    def test_momentum_on_without_bars_is_na_and_skips_closes_for(self):
+        mod = crit
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': True},
+            operation={'min_reward_risk': 2.0},
+            momentum_bars=None,
+        )
+        with patch('timesfm_series.closes_for') as closes_for:
+            scored = mod.score_context(ctx)
+            closes_for.assert_not_called()
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('momentum'), 'na')
+
+
+class TimesFmSettingsCriteriaValidationTests(unittest.TestCase):
+    def test_invalid_min_criteria_keeps_previous_file(self):
+        mod = crit
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(root, {'signal_source_on': False, 'min_criteria': 2, 'criteria_mode': 'contagem'})
+            before = (root / 'intelligence' / 'timesfm_settings.json').read_text(encoding='utf-8')
+            with self.assertRaises(ValueError):
+                mod.save_timesfm_criteria_settings(root, {'min_criteria': 0, 'criteria_mode': 'contagem'})
+            after = (root / 'intelligence' / 'timesfm_settings.json').read_text(encoding='utf-8')
+            self.assertEqual(before, after)
+
+    def test_stale_snapshot_still_used_with_as_of(self):
+        mod = crit
+        old = (datetime.now(timezone.utc) - __import__('datetime').timedelta(days=30)).isoformat()
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': old},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+        )
+        scored = mod.score_context(ctx)
+        self.assertEqual(scored.get('as_of'), old)
+
+
+class TimesFmEnqueueStaleRegressionTests(unittest.TestCase):
+    def test_enqueue_stale_snapshot_still_forecast_stale(self):
+        secret = 'x' * 32
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'SIGNAL_COPY_SECRET': secret,
+            'USD_BRL_REFERENCE': '5.0',
+        }
+        stale = (datetime.now(timezone.utc) - __import__('datetime').timedelta(days=2)).isoformat()
+        snap = {
+            'status': 'OK',
+            'as_of': stale,
+            'horizon': 2,
+            'forecasts': [
+                {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'direction': 'up',
+                    'expected_move_pct': 5.0,
+                    'band_pct': 3.0,
+                    'last_close': 100.0,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(
+                root,
+                {
+                    'signal_source_on': True,
+                    'min_expected_move_pct': 1.0,
+                    'max_band_pct': 20.0,
+                    'max_symbols': None,
+                    'stop_pct': 1.0,
+                },
+            )
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True, exist_ok=True)
+            (intel / 'timesfm_forecasts_latest.json').write_text(json.dumps(snap), encoding='utf-8')
+            q = root / 'queue'
+            q.mkdir()
+            with patch.dict(os.environ, env, clear=False):
+                with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+                    result = enqueue_once(root, dry_run=False, queue_dir=q)
+            self.assertEqual(result.get('note'), 'FORECAST_STALE')
+            self.assertEqual(result.get('enqueued', 0), 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

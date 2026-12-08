@@ -1772,6 +1772,24 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                     return
                 respond_mutation(self, kind, code, payload)
                 return
+            if path == '/api/operation/settings':
+                if not operator_session_authorized(self.headers, operator_session):
+                    send_empty_response(self, 401)
+                    return
+                try:
+                    body = read_json_body(self)
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
+                    return
+                try:
+                    from operation_params import save_settings as save_operation
+
+                    saved = save_operation(root, body if isinstance(body, dict) else {})
+                except ValueError as exc:
+                    send_json_response(self, 422, {'reject_code': str(exc)})
+                    return
+                send_json_response(self, 200, {'settings': saved})
+                return
             if path == '/api/timesfm/settings':
                 if not operator_session_authorized(self.headers, operator_session):
                     send_empty_response(self, 401)

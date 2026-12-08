@@ -1,0 +1,316 @@
+"""Criteria met X/Y gate before Gate B (not a probability score)."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from gate_b_risk import reward_risk_ratio_cents
+
+KNOWN_CRITERIA_COUNT = 5
+
+
+def save_timesfm_criteria_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
+    from timesfm_scan import save_settings  # noqa: PLC0415
+
+    allowed = {'min_criteria', 'criteria_mode', 'momentum_vote_on'}
+    if not isinstance(body, dict):
+        raise ValueError('INVALID_BODY')
+    patch = {k: body[k] for k in body if k in allowed}
+    return save_settings(root, patch)
+
+
+def _strength_ratios(scan_rows: list[dict[str, Any]]) -> list[float]:
+    out: list[float] = []
+    for row in scan_rows:
+        if not isinstance(row, dict):
+            continue
+        band = row.get('band_pct')
+        move = row.get('expected_move_pct')
+        try:
+            band_f = float(band)
+            move_f = abs(float(move))
+        except (TypeError, ValueError):
+            continue
+        if band_f <= 0:
+            continue
+        out.append(move_f / band_f)
+    return out
+
+
+def _median(values: list[float]) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    mid = len(ordered) // 2
+    if len(ordered) % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _signal_side_long(signal: dict[str, Any]) -> bool:
+    return str(signal.get('side') or 'buy').lower() != 'sell'
+
+
+def _forecast_row(signal: dict[str, Any], scan_rows: list[dict[str, Any]]) -> dict[str, Any] | None:
+    sym = str(signal.get('symbol') or '').upper()
+    for row in scan_rows:
+        if isinstance(row, dict) and str(row.get('symbol') or '').upper() == sym:
+            return row
+    return None
+
+
+def _read_day_report(root: Path | None) -> dict[str, Any] | None:
+    if root is None:
+        return None
+    path = Path(root) / 'day' / 'latest.json'
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _ny_session_today() -> str:
+    return datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+
+
+def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> str:
+    if not day_report:
+        return 'na'
+    if str(day_report.get('session') or '') != _ny_session_today():
+        return 'na'
+    sym = str(signal.get('symbol') or '').upper()
+    side_long = _signal_side_long(signal)
+    want = 'LONG' if side_long else 'SHORT'
+    for cand in day_report.get('candidates') or []:
+        if not isinstance(cand, dict):
+            continue
+        if str(cand.get('symbol') or '').upper() != sym:
+            continue
+        setup = cand.get('research_setup')
+        if not setup and isinstance(cand.get('research_setups'), dict):
+            setup = cand['research_setups'].get(want)
+        if setup:
+            return 'pass'
+        return 'fail'
+    return 'na'
+
+
+def _momentum_status(
+    signal: dict[str, Any],
+    settings: dict[str, Any],
+    momentum_bars: list[dict[str, Any]] | None,
+) -> str | None:
+    if not settings.get('momentum_vote_on'):
+        return None
+    if not _signal_side_long(signal):
+        return 'na'
+    if not momentum_bars or len(momentum_bars) < 6:
+        return 'na'
+    import lab  # noqa: PLC0415
+
+    session = momentum_bars
+    i = len(session) - 1
+    try:
+        return 'pass' if lab.signal('momentum', session, i) else 'fail'
+    except Exception:
+        return 'na'
+
+
+def _timesfm_agreement_status(annotation: dict[str, Any]) -> str:
+    agree = str(annotation.get('agreement') or 'sem_previsao')
+    if agree == 'sem_previsao':
+        return 'na'
+    if agree == 'concorda':
+        return 'pass'
+    return 'fail'
+
+
+def _strength_status(row: dict[str, Any] | None, scan_rows: list[dict[str, Any]]) -> str:
+    if not row:
+        return 'na'
+    ratios = _strength_ratios(scan_rows)
+    median = _median(ratios)
+    if median is None:
+        return 'na'
+    try:
+        band_f = float(row.get('band_pct'))
+        move_f = abs(float(row.get('expected_move_pct')))
+    except (TypeError, ValueError):
+        return 'na'
+    if band_f <= 0:
+        return 'na'
+    ratio = move_f / band_f
+    return 'pass' if ratio >= median else 'fail'
+
+
+def _reward_risk_status(signal: dict[str, Any], operation: dict[str, Any]) -> str:
+    try:
+        entry = float(signal['entry'])
+        stop = float(signal['stop'])
+        target = float(signal['target'])
+    except (KeyError, TypeError, ValueError):
+        return 'na'
+    min_rr = float(operation.get('min_reward_risk') or 2.0)
+    rr = reward_risk_ratio_cents(entry, stop, target)
+    return 'pass' if rr + 1e-9 >= min_rr else 'fail'
+
+
+def build_context(
+    *,
+    signal: dict[str, Any],
+    scan_rows: list[dict[str, Any]],
+    annotation: dict[str, Any],
+    settings: dict[str, Any],
+    operation: dict[str, Any] | None = None,
+    dashboard_root: Path | None = None,
+    day_report: dict[str, Any] | None = None,
+    momentum_bars: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    if day_report is None and dashboard_root is not None:
+        day_report = _read_day_report(dashboard_root)
+    return {
+        'signal': signal,
+        'scan_rows': scan_rows,
+        'annotation': annotation,
+        'settings': settings,
+        'operation': operation or {'min_reward_risk': 2.0},
+        'day_report': day_report,
+        'momentum_bars': momentum_bars,
+    }
+
+
+def score_context(ctx: dict[str, Any]) -> dict[str, Any]:
+    signal = ctx['signal']
+    settings = ctx['settings']
+    annotation = ctx['annotation']
+    scan_rows = ctx.get('scan_rows') or []
+    row = _forecast_row(signal, scan_rows)
+    items: list[dict[str, str]] = []
+    agree = _timesfm_agreement_status(annotation)
+    if agree != 'na':
+        items.append({'id': 'timesfm_agreement', 'status': agree})
+    strength = _strength_status(row, scan_rows)
+    if strength != 'na':
+        items.append({'id': 'strength', 'status': strength})
+    rr = _reward_risk_status(signal, ctx.get('operation') or {})
+    if rr != 'na':
+        items.append({'id': 'reward_risk', 'status': rr})
+    orb = _orb_status(signal, ctx.get('day_report'))
+    items.append({'id': 'orb', 'status': orb})
+    momentum = _momentum_status(signal, settings, ctx.get('momentum_bars'))
+    if momentum is not None:
+        items.append({'id': 'momentum', 'status': momentum})
+    applicable = [it for it in items if it['status'] != 'na']
+    x = sum(1 for it in applicable if it['status'] == 'pass')
+    y = len(applicable)
+    return {
+        'items': items,
+        'x': x,
+        'y': y,
+        'as_of': annotation.get('as_of'),
+        'count_label': f'{x}/{y}' if y else '0/0',
+    }
+
+
+def evaluate_minimum(ctx: dict[str, Any]) -> dict[str, Any]:
+    scored = ctx if 'x' in ctx and 'y' in ctx else score_context(ctx)
+    y = int(scored.get('y') or 0)
+    x = int(scored.get('x') or 0)
+    if y == 0:
+        return {'pass': True, 'reject_code': None, **scored}
+    settings = ctx.get('settings') or {}
+    minimum = settings.get('min_criteria')
+    if minimum is None:
+        return {'pass': True, 'reject_code': None, **scored}
+    mode = str(settings.get('criteria_mode') or 'contagem')
+    try:
+        min_val = int(minimum)
+    except (TypeError, ValueError):
+        return {'pass': False, 'reject_code': 'TIMESFM_CRITERIA_UNAVAILABLE', **scored}
+    if mode == 'percentual':
+        ok = x * 100 >= min_val * y
+    else:
+        ok = y >= min_val and x >= min_val
+    if ok:
+        return {'pass': True, 'reject_code': None, **scored}
+    return {'pass': False, 'reject_code': 'TIMESFM_CRITERIA_BELOW_MIN', **scored}
+
+
+def _sem_previsao_verdict(annotation: dict[str, Any], settings: dict[str, Any]) -> dict[str, Any]:
+    return {
+        'pass': True,
+        'reject_code': None,
+        'sem_previsao': True,
+        'x': 0,
+        'y': 0,
+        'items': [],
+        'count_label': '0/0',
+        'as_of': annotation.get('as_of'),
+        'annotation': annotation,
+        'settings': settings,
+    }
+
+
+def _criteria_unavailable(settings: dict[str, Any], *, minimum_armed: bool) -> dict[str, Any]:
+    base = {'x': 0, 'y': 0, 'items': [], 'settings': settings, 'criteria_error': True}
+    if minimum_armed:
+        return {'pass': False, 'reject_code': 'TIMESFM_CRITERIA_UNAVAILABLE', **base}
+    return {'pass': True, 'reject_code': None, **base}
+
+
+def _load_criteria_context(
+    signal: dict[str, Any],
+    root: Path,
+    momentum_bars: list[dict[str, Any]] | None,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], list[dict[str, Any]], dict[str, Any]]:
+    from operation_params import load_settings as load_operation  # noqa: PLC0415
+    from timesfm_scan import annotate, load_settings, load_snapshot  # noqa: PLC0415
+
+    settings = load_settings(root)
+    operation = load_operation(root)
+    snap = load_snapshot(root)
+    rows = list(snap.get('forecasts') or []) if isinstance(snap, dict) else []
+    annotation = annotate(signal, snap if isinstance(snap, dict) else None)
+    ctx = build_context(
+        signal=signal,
+        scan_rows=rows,
+        annotation=annotation,
+        settings=settings,
+        operation=operation,
+        dashboard_root=root,
+        momentum_bars=momentum_bars,
+    )
+    return settings, operation, annotation, rows, ctx
+
+
+def evaluate_signal_criteria(
+    signal: dict[str, Any],
+    root: Path,
+    *,
+    momentum_bars: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    from timesfm_scan import load_settings  # noqa: PLC0415
+
+    settings = load_settings(root)
+    minimum = settings.get('min_criteria')
+    try:
+        settings, _op, annotation, rows, ctx = _load_criteria_context(signal, root, momentum_bars)
+    except Exception:
+        return _criteria_unavailable(settings, minimum_armed=minimum is not None)
+
+    if str(annotation.get('agreement') or '') == 'sem_previsao' or _forecast_row(signal, rows) is None:
+        return _sem_previsao_verdict(annotation, settings)
+
+    try:
+        scored = score_context(ctx)
+        verdict = evaluate_minimum({**ctx, **scored})
+        verdict['settings'] = settings
+        return verdict
+    except Exception:
+        return _criteria_unavailable(settings, minimum_armed=minimum is not None)

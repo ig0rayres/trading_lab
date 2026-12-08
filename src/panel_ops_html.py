@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import json
 import os
+from pathlib import Path
 from typing import Any
 
 try:
@@ -944,12 +945,182 @@ def _analise_google_body(block: dict[str, Any]) -> str:
     )
 
 
-_TIMESFM_DISCLAIMER = (
-    'TimesFM nunca recusa ordem; só opina. Fonte de sinal só enfileira com interruptor ligado '
-    'e critérios preenchidos, passando pelos mesmos portões.'
-)
+def _timesfm_disclaimer(settings: dict[str, Any]) -> str:
+    minimum = (settings or {}).get('min_criteria')
+    if minimum is None:
+        return (
+            'TimesFM anota critérios atendidos e não recusa ordem enquanto o mínimo estiver vazio. '
+            'Fonte de sinal só enfileira com interruptor ligado, passando pelos mesmos portões.'
+        )
+    return (
+        'Mínimo de critérios armado: ordens com contagem abaixo do mínimo não entram na fila paper. '
+        'Fonte de sinal usa os mesmos critérios e portões.'
+    )
+
+
+def _symbols_without_forecast_count(block: dict[str, Any]) -> int:
+    scan = block.get('scan') if isinstance(block.get('scan'), dict) else {}
+    skipped = scan.get('skipped')
+    if isinstance(skipped, list):
+        return len([s for s in skipped if s])
+    totals = {}
+    if isinstance(block.get('agreement_counts'), dict):
+        totals = block['agreement_counts'].get('totals') or {}
+    if isinstance(totals, dict):
+        try:
+            return int(totals.get('sem_previsao') or 0)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _suggestion_strength(row: dict[str, Any]) -> float:
+    try:
+        band = float(row.get('band_pct'))
+        move = abs(float(row.get('expected_move_pct')))
+        return move / band if band > 0 else 0.0
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _rank_forecast_suggestions(block: dict[str, Any]) -> list[dict[str, Any]]:
+    scan = block.get('scan') if isinstance(block.get('scan'), dict) else {}
+    rows = [r for r in (scan.get('forecasts') or []) if isinstance(r, dict)]
+    if not rows:
+        return []
+    settings = block.get('settings') if isinstance(block.get('settings'), dict) else {}
+    operation = block.get('operation') if isinstance(block.get('operation'), dict) else {}
+    dash_root = None
+    raw_dash = block.get('dashboard_root')
+    if raw_dash:
+        dash_root = Path(str(raw_dash))
+    try:
+        from timesfm_criteria import build_context, score_context  # noqa: PLC0415
+    except ImportError:
+        return []
+    ranked: list[tuple[int, float, dict[str, Any], dict[str, Any]]] = []
+    for row in rows:
+        direction = str(row.get('direction') or 'up')
+        side = 'buy' if direction == 'up' else 'sell'
+        signal = {
+            'symbol': row.get('symbol'),
+            'side': side,
+            'entry': str(row.get('last_close') or ''),
+        }
+        annotation = {
+            'agreement': 'concorda' if direction == side.replace('buy', 'up').replace('sell', 'down') else 'neutro',
+        }
+        if side == 'buy':
+            annotation['agreement'] = 'concorda' if direction == 'up' else ('discorda' if direction == 'down' else 'neutro')
+        else:
+            annotation['agreement'] = 'concorda' if direction == 'down' else ('discorda' if direction == 'up' else 'neutro')
+        annotation['as_of'] = scan.get('as_of')
+        ctx = build_context(
+            signal=signal,
+            scan_rows=rows,
+            annotation=annotation,
+            settings=settings,
+            operation=operation or {'min_reward_risk': 2.0},
+            dashboard_root=dash_root,
+        )
+        scored = score_context(ctx)
+        ranked.append((int(scored.get('x') or 0), _suggestion_strength(row), row, scored))
+    ranked.sort(key=lambda item: (-item[0], -item[1]))
+    return [
+        {
+            'symbol': row.get('symbol'),
+            'market': row.get('market'),
+            'scored': scored,
+            'strength': strength,
+        }
+        for _x, strength, row, scored in ranked
+    ]
+
+
+def _suggestion_table_html(
+    items: list[dict[str, Any]],
+    *,
+    table_attr: str,
+    title: str,
+) -> str:
+    if not items:
+        return ''
+    body_rows = []
+    for item in items:
+        scored = item.get('scored') or {}
+        label = scored.get('count_label') or '0/0'
+        crit = ', '.join(
+            f'{it.get("id")}:{it.get("status")}'
+            for it in (scored.get('items') or [])
+            if isinstance(it, dict)
+        )
+        body_rows.append(
+            f'<tr><td class="mono">{esc(item.get("symbol"))}</td>'
+            f'<td>{esc(item.get("market"))}</td>'
+            f'<td>{esc(label)}</td>'
+            f'<td>{esc(round(float(item.get("strength") or 0), 4))}</td>'
+            f'<td class="muted">{esc(crit or "—")}</td></tr>'
+        )
+    return (
+        f'<h2>{esc(title)}</h2>'
+        f'<table data-suggestion-table="{esc(table_attr)}"><thead><tr>'
+        '<th>Ativo</th><th>Mercado</th><th>Critérios atendidos</th><th>Força</th><th>Detalhe</th>'
+        f'</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'
+    )
+
+
+def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
+    ranked = _rank_forecast_suggestions(block)
+    if not ranked:
+        return '<p class="muted">Nenhuma sugestão com previsão na última varredura.</p>'
+    primary = ranked[:10]
+    rest = ranked[10:]
+    parts = [
+        _suggestion_table_html(primary, table_attr='primary', title='Sugestões — destaque (10)'),
+    ]
+    if rest:
+        parts.append(
+            _suggestion_table_html(rest, table_attr='rest', title='Demais sugestões'),
+        )
+    else:
+        skipped = _symbols_without_forecast_count(block)
+        if skipped:
+            parts.append(
+                f'<p class="muted">{skipped} símbolos sem previsão nesta varredura.</p>'
+            )
+    return ''.join(parts)
+
 
 _TIMESFM_SETTINGS_SCRIPT = '''
+async function saveOperationSettings(ev){
+  ev.preventDefault();
+  const form=document.getElementById('operation-settings-form');
+  if(!form)return;
+  const payload={
+    stop_pct:form.stop_pct.value===''?null:Number(form.stop_pct.value),
+    target_r:form.target_r.value===''?2:Number(form.target_r.value),
+    min_reward_risk:form.min_reward_risk.value===''?2:Number(form.min_reward_risk.value),
+    risk_pct:form.risk_pct.value===''?null:Number(form.risk_pct.value)};
+  const res=await fetch('/api/operation/settings',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+    body:JSON.stringify(payload)});
+  if(res.status===401){location.href='/login';return;}
+  if(!res.ok){alert('Não foi possível salvar operação.');return;}
+}
+async function saveTimesfmCriteria(ev){
+  ev.preventDefault();
+  const form=document.getElementById('criteria-settings-form');
+  if(!form)return;
+  const payload={
+    min_criteria:form.min_criteria.value===''?null:parseInt(form.min_criteria.value,10),
+    criteria_mode:form.criteria_mode.value,
+    momentum_vote_on:form.momentum_vote_on.checked};
+  const res=await fetch('/api/timesfm/settings',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+    body:JSON.stringify(payload)});
+  if(res.status===401){location.href='/login';return;}
+  if(!res.ok){alert('Não foi possível salvar critérios.');return;}
+}
 async function saveTimesfmSettings(ev){
   ev.preventDefault();
   const form=document.getElementById('timesfm-settings-form');
@@ -958,7 +1129,6 @@ async function saveTimesfmSettings(ev){
     signal_source_on:form.signal_source_on.checked,
     min_expected_move_pct:form.min_move.value===''?null:Number(form.min_move.value),
     max_band_pct:form.max_band.value===''?null:Number(form.max_band.value),
-    stop_pct:form.stop_pct.value===''?null:Number(form.stop_pct.value),
     max_symbols:form.max_symbols.value===''?null:parseInt(form.max_symbols.value,10)};
   const res=await fetch('/api/timesfm/settings',{
     method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
@@ -967,6 +1137,8 @@ async function saveTimesfmSettings(ev){
   if(!res.ok){alert('Não foi possível salvar.');return;}
   location.reload();
 }
+document.getElementById('operation-settings-form')?.addEventListener('submit',saveOperationSettings);
+document.getElementById('criteria-settings-form')?.addEventListener('submit',saveTimesfmCriteria);
 document.getElementById('timesfm-settings-form')?.addEventListener('submit',saveTimesfmSettings);
 '''
 
@@ -999,7 +1171,12 @@ def _timesfm_forecasts_table(block: dict[str, Any]) -> str:
         '<th>Previsão fim</th><th>Movimento %</th><th>Faixa %</th><th>Direção</th><th>as_of</th>'
         '</tr></thead><tbody>'
     )
-    return f'<h2>Previsões TimesFM</h2>{head}{rows}</tbody></table>'
+    table = f'{head}{rows}</tbody></table>'
+    return (
+        '<details class="timesfm-forecasts-dump">'
+        f'<summary>Previsões TimesFM ({len(rows_raw)} símbolos)</summary>'
+        f'{table}</details>'
+    )
 
 
 def _timesfm_candidates_table(block: dict[str, Any]) -> str:
@@ -1052,16 +1229,63 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
     )
 
 
+def _operation_settings_form(block: dict[str, Any]) -> str:
+    operation = block.get('operation') if isinstance(block.get('operation'), dict) else {}
+    stop_pct = '' if operation.get('stop_pct') is None else esc(operation.get('stop_pct'))
+    target_r = esc(operation.get('target_r') if operation.get('target_r') is not None else 2)
+    min_rr = esc(operation.get('min_reward_risk') if operation.get('min_reward_risk') is not None else 2)
+    risk_pct = '' if operation.get('risk_pct') is None else esc(operation.get('risk_pct'))
+    return (
+        '<h2>Operação</h2>'
+        '<form id="operation-settings-form">'
+        '<label>Stop (%) '
+        f'<input name="stop_pct" type="number" step="any" value="{stop_pct}"></label><br>'
+        '<label>Alvo (R) '
+        f'<input name="target_r" type="number" step="any" value="{target_r}"></label><br>'
+        '<label>Relação mínima '
+        f'<input name="min_reward_risk" type="number" step="any" value="{min_rr}"></label><br>'
+        '<label>Risco por operação (% equity paper) '
+        f'<input name="risk_pct" type="number" step="any" value="{risk_pct}"></label><br>'
+        '<button type="submit" class="btn btn-outline">Salvar operação</button>'
+        '</form>'
+    )
+
+
+def _criteria_settings_form(block: dict[str, Any]) -> str:
+    settings = block.get('settings') if isinstance(block.get('settings'), dict) else {}
+    min_crit = '' if settings.get('min_criteria') is None else esc(settings.get('min_criteria'))
+    mode_val = str(settings.get('criteria_mode') or 'contagem')
+    cont_sel = ' selected' if mode_val == 'contagem' else ''
+    pct_sel = ' selected' if mode_val == 'percentual' else ''
+    mom = '' if not settings.get('momentum_vote_on') else 'checked'
+    return (
+        '<h2>Critérios atendidos</h2>'
+        '<form id="criteria-settings-form">'
+        '<label>Mínimo '
+        f'<input name="min_criteria" type="number" step="1" value="{min_crit}"></label><br>'
+        '<label>Modo '
+        f'<select name="criteria_mode"><option value="contagem"{cont_sel}>'
+        'contagem</option>'
+        f'<option value="percentual"{pct_sel}>'
+        'percentual</option></select></label><br>'
+        f'<label><input type="checkbox" name="momentum_vote_on" {mom}> '
+        'Voto momentum (compra)</label><br>'
+        '<p class="muted">Futuros fora da contagem: news_first, ta_barato, prodigy_15d, mean_reversion.</p>'
+        '<button type="submit" class="btn btn-outline">Salvar critérios</button>'
+        '</form>'
+    )
+
+
 def _timesfm_settings_form(block: dict[str, Any]) -> str:
     settings = block.get('settings') if isinstance(block.get('settings'), dict) else {}
     on = 'checked' if settings.get('signal_source_on') else ''
     min_move = '' if settings.get('min_expected_move_pct') is None else esc(settings.get('min_expected_move_pct'))
     max_band = '' if settings.get('max_band_pct') is None else esc(settings.get('max_band_pct'))
     max_sym = '' if settings.get('max_symbols') is None else esc(settings.get('max_symbols'))
-    stop_pct = '' if settings.get('stop_pct') is None else esc(settings.get('stop_pct'))
     return (
         '<h2>Configuração TimesFM</h2>'
-        f'<p class="muted">{esc(_TIMESFM_DISCLAIMER)}</p>'
+        '<h3>Fonte TimesFM</h3>'
+        f'<p class="muted">{esc(_timesfm_disclaimer(settings))}</p>'
         '<form id="timesfm-settings-form">'
         f'<label><input type="checkbox" name="signal_source_on" {on}> '
         'Usar TimesFM como fonte de sinal (paper)</label><br>'
@@ -1069,11 +1293,9 @@ def _timesfm_settings_form(block: dict[str, Any]) -> str:
         f'<input name="min_move" type="number" step="any" value="{min_move}"></label><br>'
         '<label>Faixa máxima (%) '
         f'<input name="max_band" type="number" step="any" value="{max_band}"></label><br>'
-        '<label>Stop (%) '
-        f'<input name="stop_pct" type="number" step="any" value="{stop_pct}"></label><br>'
         '<label>Máx. ativos por varredura '
         f'<input name="max_symbols" type="number" step="1" value="{max_sym}"></label><br>'
-        '<button type="submit" class="btn btn-outline">Salvar</button>'
+        '<button type="submit" class="btn btn-outline">Salvar fonte</button>'
         '</form>'
     )
 
@@ -1082,9 +1304,12 @@ def render_analise_google_page(bundle: dict[str, Any]) -> str:
     block = bundle.get('timesfm') if isinstance(bundle.get('timesfm'), dict) else {}
     body = _analise_google_body(block)
     extra = ''.join([
-        _timesfm_forecasts_table(block),
+        _timesfm_suggestion_tables(block),
         _timesfm_candidates_table(block),
+        _timesfm_forecasts_table(block),
         _timesfm_annotations_section(block),
+        _operation_settings_form(block),
+        _criteria_settings_form(block),
         _timesfm_settings_form(block),
     ])
     page_body = f'{body}{extra}<p class="muted">{esc(_N43_FOOTER)}</p>'

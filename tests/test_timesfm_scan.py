@@ -72,6 +72,21 @@ class TimesFmScanSettingsTests(unittest.TestCase):
         self.assertEqual(format_stop_pct(1.0), '1')
         self.assertNotIn('e', format_stop_pct(0.0013))
 
+    def test_load_merges_criteria_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            loaded = load_settings(root)
+            self.assertIsNone(loaded.get('min_criteria'))
+            self.assertEqual(loaded.get('criteria_mode'), 'contagem')
+            self.assertFalse(loaded.get('momentum_vote_on'))
+
+    def test_save_rejects_percent_minimum_out_of_range(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            save_settings(root, {'min_criteria': 50, 'criteria_mode': 'percentual'})
+            with self.assertRaises(ValueError):
+                save_settings(root, {'min_criteria': 101, 'criteria_mode': 'percentual'})
+
 
 class TimesFmScanRunTests(unittest.TestCase):
     def test_scan_disabled_checkpoint(self):
@@ -472,6 +487,57 @@ class TimesFmForecastManyTests(unittest.TestCase):
 
 
 class TimesFmPanelRenderTests(unittest.TestCase):
+    def test_suggestion_ranking_orders_x_desc_then_strength(self):
+        from panel_ops_html import _rank_forecast_suggestions
+
+        block = {
+            'dashboard_root': '/tmp',
+            'operation': {'min_reward_risk': 2.0},
+            'settings': {
+                'min_criteria': None,
+                'criteria_mode': 'contagem',
+                'momentum_vote_on': False,
+            },
+            'scan': {
+                'as_of': '2026-01-01T00:00:00+00:00',
+                'forecasts': [
+                    {
+                        'symbol': 'LOWX',
+                        'market': 'US_EQUITY',
+                        'last_close': 100,
+                        'expected_move_pct': 1.0,
+                        'band_pct': 4.0,
+                        'direction': 'up',
+                    },
+                    {
+                        'symbol': 'HIGHX',
+                        'market': 'US_EQUITY',
+                        'last_close': 100,
+                        'expected_move_pct': 8.0,
+                        'band_pct': 2.0,
+                        'direction': 'up',
+                    },
+                    {
+                        'symbol': 'TIEDX',
+                        'market': 'US_EQUITY',
+                        'last_close': 100,
+                        'expected_move_pct': 6.0,
+                        'band_pct': 2.0,
+                        'direction': 'up',
+                    },
+                ],
+            },
+        }
+        ranked = _rank_forecast_suggestions(block)
+        symbols = [item['symbol'] for item in ranked]
+        self.assertEqual(symbols[0], 'HIGHX')
+        self.assertEqual(symbols[1], 'TIEDX')
+        self.assertEqual(symbols[2], 'LOWX')
+        self.assertGreater(
+            float(ranked[0].get('strength') or 0),
+            float(ranked[1].get('strength') or 0),
+        )
+
     def test_analise_google_renders_forecasts_and_settings(self):
         from panel_ops_html import render_analise_google_page
 
@@ -509,7 +575,7 @@ class TimesFmPanelRenderTests(unittest.TestCase):
             }
         }
         html = render_analise_google_page(bundle)
-        self.assertIn('Previsões TimesFM', html)
+        self.assertIn('<details class="timesfm-forecasts-dump">', html)
         self.assertIn('Configuração TimesFM', html)
         self.assertIn('timesfm-settings-form', html)
         self.assertIn('critérios vazios: só sugestão', html)

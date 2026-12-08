@@ -16,8 +16,21 @@ from paper_audit import amount
 from us_equity_symbol import normalize_us_symbol
 
 ALLOWED = {'provider','signal_id','symbol','side','asset_class','market','sent_at_utc','entry',
-           'stop','target','quantity','ttl_seconds','provider_signature','strategy_key'}
+           'stop','target','quantity','ttl_seconds','provider_signature','strategy_key','levels_source'}
 DEFAULT_MAX_AGE=30
+
+
+def _risk_notional_caps(fx: Decimal) -> tuple[Decimal, Decimal]:
+    try:
+        from operation_params import dashboard_root, trade_caps_decimal  # noqa: PLC0415
+
+        risk_cap, notional_cap, _meta = trade_caps_decimal(dashboard_root(), fx, env=os.environ)
+        return risk_cap, notional_cap
+    except Exception:
+        notional_cap = Decimal('5000') / fx
+        risk_cap = Decimal('50') / fx
+        return risk_cap, notional_cap
+
 
 def canonical_payload(signal):
     return json.dumps({k:v for k,v in signal.items() if k!='provider_signature'},sort_keys=True,separators=(',',':')).encode()
@@ -77,18 +90,16 @@ def validate(signal,secret,fx,now=None):
             if not (stop > entry > 0 and entry > target > 0):
                 errors.append('INVALID_PRICES')
             else:
-                risk_cap = Decimal('50') / fx
-                notional_cap = Decimal('5000') / fx
+                risk_cap, notional_cap = _risk_notional_caps(fx)
                 if qty * (stop - entry) > risk_cap or qty * entry > notional_cap:
                     errors.append('RISK_OR_NOTIONAL_LIMIT')
         elif not (entry>stop>0 and target>entry):
             errors.append('INVALID_PRICES')
         else:
-            risk_cap = Decimal('50')
-            notional_cap = Decimal('5000')
-            if market != 'B3_EQUITY':
-                risk_cap = risk_cap / fx
-                notional_cap = notional_cap / fx
+            risk_cap, notional_cap = _risk_notional_caps(fx)
+            if market == 'B3_EQUITY':
+                risk_cap = risk_cap * fx
+                notional_cap = notional_cap * fx
             if qty * (entry - stop) > risk_cap or qty * entry > notional_cap:
                 errors.append('RISK_OR_NOTIONAL_LIMIT')
     except (KeyError,TypeError,ValueError): errors.append('INVALID_PRICE_OR_QTY')

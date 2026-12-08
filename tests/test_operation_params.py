@@ -1,0 +1,271 @@
+import json
+import os
+import sys
+import tempfile
+import unittest
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+
+import gate_b_risk as gb
+import operation_params as op
+
+
+class OperationParamsDefaultsTests(unittest.TestCase):
+    def test_missing_file_preserves_today_defaults(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            loaded = mod.load_settings(root)
+        self.assertIsNone(loaded.get('stop_pct'))
+        self.assertAlmostEqual(float(loaded.get('target_r', 0)), 2.0)
+        self.assertAlmostEqual(float(loaded.get('min_reward_risk', 0)), 2.0)
+        self.assertIsNone(loaded.get('risk_pct'))
+        self.assertNotAlmostEqual(float(loaded.get('risk_pct') or 0), 1.0)
+
+    def test_unknown_key_rejected(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError):
+                mod.save_settings(Path(d), {'stop_pct': 1.0, 'extra': 1})
+
+    def test_one_shot_copy_timesfm_stop_when_operation_empty(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True)
+            (intel / 'timesfm_settings.json').write_text(
+                json.dumps({'stop_pct': 1.25}),
+                encoding='utf-8',
+            )
+            first = mod.load_settings(root)
+            self.assertEqual(first.get('stop_pct'), 1.25)
+            (intel / 'operation_settings.json').write_text(
+                json.dumps({'stop_pct': 1.25, 'target_r': 2.0, 'min_reward_risk': 2.0}),
+                encoding='utf-8',
+            )
+            second = mod.load_settings(root)
+            self.assertEqual(second.get('stop_pct'), 1.25)
+
+
+class OperationParamsValidationTests(unittest.TestCase):
+    def test_stop_pct_invalid_ranges(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(ValueError):
+                mod.save_settings(root, {'stop_pct': 0})
+            with self.assertRaises(ValueError):
+                mod.save_settings(root, {'stop_pct': 100})
+
+    def test_empty_stop_does_not_synthesize_price(self):
+        mod = op
+        signal = {
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'entry': '100',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            filled = mod.fill_missing_prices(dict(signal), Path(d))
+        self.assertTrue(filled.get('stop') in (None, ''))
+
+
+class OperationGeometryTests(unittest.TestCase):
+    def test_present_stop_and_target_unchanged(self):
+        mod = op
+        signal = {
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'entry': '100',
+            'stop': '99',
+            'target': '110',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            out = mod.fill_missing_prices(dict(signal), Path(d))
+        self.assertEqual(out['stop'], '99')
+        self.assertEqual(out['target'], '110')
+
+    @unittest.skipUnless(
+        Path(
+            os.environ.get(
+                'UPSTREAM_DIR',
+                '/home/igor/cursor/trading-lab/vendor/day-trader-skill',
+            ),
+        ).joinpath('trader-exit', 'exit.py').is_file(),
+        'vendor trader-exit missing',
+    )
+    def test_long_target_from_operation_multiple_matches_upstream_rr(self):
+        mod = op
+        from original import load_original
+
+        upstream = load_original()
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            filled = mod.fill_missing_prices(
+                {'symbol': 'AAPL', 'side': 'buy', 'entry': '100', 'stop': '99'},
+                root,
+            )
+        entry = float(filled['entry'])
+        stop = float(filled['stop'])
+        target = float(filled['target'])
+        lab_rr = gb.reward_risk_ratio_cents(entry, stop, target)
+        cfg = {'min_reward_risk': 2.0, 'budget': 1000.0, 'max_loss_per_trade_usd': 10.0}
+        order = gb.signal_to_bracket_order(
+            {
+                'symbol': 'AAPL',
+                'side': 'buy',
+                'entry': filled['entry'],
+                'stop': filled['stop'],
+                'target': filled['target'],
+                'quantity': 1,
+            }
+        )
+        res = upstream.risk.check(
+            [order],
+            cfg,
+            None,
+            None,
+            now=upstream.risk.parse_now('2026-10-28 10:15'),
+        )
+        ok = res['results'][0]['verdict'] == 'PASS'
+        self.assertTrue(ok)
+        self.assertGreaterEqual(lab_rr, 2.0)
+
+    def test_short_geometry_uses_operation_target_r(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'target_r': 2.0, 'stop_pct': 1.0})
+            filled = mod.fill_missing_prices(
+                {'symbol': 'AAPL', 'side': 'sell', 'entry': '100', 'stop': '102'},
+                root,
+            )
+        self.assertGreater(float(filled['target']), 0)
+        rr = gb.reward_risk_ratio_cents(
+            float(filled['entry']),
+            float(filled['stop']),
+            float(filled['target']),
+        )
+        self.assertGreaterEqual(rr, 2.0)
+
+
+class OperationRiskBudgetTests(unittest.TestCase):
+    def test_empty_risk_pct_keeps_fixed_fifty_brl_cap(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            usd, meta = mod.resolve_max_loss_usd(Path(d), env={'USD_BRL_REFERENCE': '5'})
+        self.assertAlmostEqual(usd, 10.0)
+        self.assertNotIn('PRINCIPAL_FALLBACK', (meta or {}).get('notes', []))
+
+    def test_equity_failure_uses_fixed_caps_and_fallback(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'risk_pct': 1.0})
+            with patch.object(mod, 'read_paper_equity_brl', return_value=(None, 'ACCOUNT_ERROR')):
+                usd, meta = mod.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+        self.assertAlmostEqual(usd, 10.0)
+        notes = meta.get('notes') or meta.get('fallback_codes') or []
+        joined = ' '.join(notes) if isinstance(notes, list) else str(notes)
+        self.assertIn('PRINCIPAL_FALLBACK', joined)
+
+    def test_risk_pct_with_equity_sizes_gate_b_config(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'risk_pct': 1.0, 'min_reward_risk': 2.0})
+            with patch.object(mod, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
+                cfg = gb.config_for_fx(Decimal('5'), {}, dashboard_root=root)
+        self.assertGreater(cfg['max_loss_per_trade_usd'], 10.0)
+
+
+class OperationGateARiskCapTests(unittest.TestCase):
+    def test_risk_pct_raises_gate_a_cap_above_fifty_brl_fixed(self):
+        from datetime import datetime, timezone
+        from signal_copy import sign, validate
+
+        mod = op
+        secret = 'r' * 32
+        now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'risk_pct': 1.0})
+            env = {
+                'DASHBOARD_ROOT': str(root),
+                'USD_BRL_REFERENCE': '5',
+            }
+            with patch.object(mod, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
+                with patch.dict(os.environ, env, clear=False):
+                    body = {
+                        'provider': 'tv',
+                        'signal_id': 'risk-cap-15',
+                        'symbol': 'AAPL',
+                        'side': 'buy',
+                        'asset_class': 'us_equity',
+                        'market': 'US_EQUITY',
+                        'sent_at_utc': now.isoformat(),
+                        'entry': '50',
+                        'stop': '49',
+                        'target': '52',
+                        'quantity': 15,
+                        'ttl_seconds': 30,
+                    }
+                    body['provider_signature'] = sign(body, secret)
+                    self.assertEqual(validate(body, secret, Decimal('5'), now), [])
+                    body['quantity'] = 22
+                    body['signal_id'] = 'risk-cap-22'
+                    body['provider_signature'] = sign(body, secret)
+                    self.assertIn('RISK_OR_NOTIONAL_LIMIT', validate(body, secret, Decimal('5'), now))
+
+
+class GateBOperationIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        from original import load_original
+
+        self.risk = load_original().risk
+        self.now = self.risk.parse_now('2026-10-28 10:15')
+        self.fx = Decimal('5')
+
+    def test_default_min_reward_risk_rejects_one_r(self):
+        mod = op
+        sig = {
+            'provider': 'tradingview',
+            'signal_id': 'N93-RR-1R',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'entry': '100',
+            'stop': '99',
+            'target': '100.5',
+            'quantity': 1,
+            'strategy_key': 'signal_copy',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'min_reward_risk': 2.0})
+            env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
+            with patch.dict(os.environ, env, clear=True):
+                decision = gb.evaluate_signed_signal(
+                    sig,
+                    fx=self.fx,
+                    now=self.now,
+                    strategy_phase='paper_limited',
+                    dashboard_root=root,
+                )
+        self.assertEqual(decision['decision'], 'rejected')
+
+    def test_config_for_fx_reads_operation_min_reward_risk(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            mod.save_settings(root, {'min_reward_risk': 2.5})
+            cfg = gb.config_for_fx(self.fx, {}, dashboard_root=root)
+        self.assertAlmostEqual(cfg['min_reward_risk'], 2.5)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -80,11 +80,9 @@ def is_close_signal(signal: dict[str, Any]) -> bool:
 
 def _timesfm_stop_pct_from_dashboard() -> float | None:
     try:
-        root = Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
-        from timesfm_scan import load_settings  # noqa: PLC0415
+        from operation_params import dashboard_root, effective_stop_pct  # noqa: PLC0415
 
-        raw = load_settings(root).get('stop_pct')
-        return float(raw) if raw is not None else None
+        return effective_stop_pct(dashboard_root())
     except (ImportError, TypeError, ValueError):
         return None
 
@@ -192,9 +190,16 @@ def _resize_qty(
     from original import load_original  # noqa: PLC0415
 
     orig = load_original()
+    try:
+        from operation_params import dashboard_root, trade_caps_usd  # noqa: PLC0415
+
+        risk_usd, notional_usd, _meta = trade_caps_usd(dashboard_root(), fx, env=os.environ)
+    except Exception:
+        risk_usd = float(Decimal('50') / fx)
+        notional_usd = float(Decimal('5000') / fx)
     cfg = {
-        'budget': float(Decimal('5000') / fx),
-        'max_loss_per_trade_usd': float(Decimal('50') / fx),
+        'budget': notional_usd,
+        'max_loss_per_trade_usd': risk_usd,
         'cash_buffer_pct': 0,
         'max_position_pct': 100,
         'paper': True,

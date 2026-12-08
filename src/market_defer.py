@@ -78,6 +78,17 @@ def is_close_signal(signal: dict[str, Any]) -> bool:
         return False
 
 
+def _timesfm_stop_pct_from_dashboard() -> float | None:
+    try:
+        root = Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+        from timesfm_scan import load_settings  # noqa: PLC0415
+
+        raw = load_settings(root).get('stop_pct')
+        return float(raw) if raw is not None else None
+    except (ImportError, TypeError, ValueError):
+        return None
+
+
 def defer_signal_record(
     queue_dir: Path,
     file_id: str,
@@ -85,12 +96,13 @@ def defer_signal_record(
     *,
     reason: str = 'MARKET_CLOSED',
     now: datetime | None = None,
+    stop_pct: float | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     out_dir = deferred_dir(queue_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     kind = 'close' if is_close_signal(signal) else 'entry'
-    record = {
+    record: dict[str, Any] = {
         'signal': signal,
         'file_id': file_id,
         'deferred_at': now.astimezone(timezone.utc).isoformat(),
@@ -98,6 +110,10 @@ def defer_signal_record(
         'kind': kind,
         'outcome': 'pending',
     }
+    if str(signal.get('provider') or '') == 'timesfm' and kind == 'entry':
+        pct = stop_pct if stop_pct is not None else _timesfm_stop_pct_from_dashboard()
+        if pct is not None:
+            record['stop_pct'] = float(pct)
     path = out_dir / f'{file_id}.json'
     path.write_text(json.dumps(record, indent=2), encoding='utf-8')
     _append_journal(
@@ -215,6 +231,8 @@ def _reissue_body(
     fresh: float | None,
     qty: int | None,
     now: datetime,
+    stop: float | None = None,
+    target: float | None = None,
 ) -> dict[str, Any]:
     out = {k: v for k, v in signal.items() if k != 'provider_signature'}
     stamp = int(now.timestamp())
@@ -224,9 +242,40 @@ def _reissue_body(
     out['ttl_seconds'] = int(signal.get('ttl_seconds') or 30)
     if fresh is not None:
         out['entry'] = str(round(fresh, 4))
+    if stop is not None:
+        out['stop'] = str(round(stop, 4))
+    if target is not None:
+        out['target'] = str(round(target, 4))
     if qty is not None:
         out['quantity'] = int(qty)
     return out
+
+
+def _release_rr_below_min(fresh: float, signal: dict[str, Any], fx: Decimal) -> bool:
+    from gate_b_risk import min_reward_risk_default, reward_risk_ratio_cents  # noqa: PLC0415
+
+    try:
+        stop = float(amount(signal['stop']))
+        target = float(amount(signal['target']))
+    except (KeyError, TypeError, ValueError):
+        return True
+    min_rr = min_reward_risk_default(fx)
+    return reward_risk_ratio_cents(fresh, stop, target) + 1e-9 < min_rr
+
+
+def _timesfm_levels_at_entry(
+    fresh: float,
+    stop_pct: float,
+    signal: dict[str, Any],
+) -> tuple[float, float] | None:
+    from timesfm_scan import ticket_levels_for_side  # noqa: PLC0415
+
+    side = str(signal.get('side') or 'buy').lower()
+    try:
+        stop, target, _rr = ticket_levels_for_side(fresh, stop_pct, side)
+    except Exception:
+        return None
+    return stop, target
 
 
 def _discard_record(
@@ -371,15 +420,48 @@ def _release_one_deferred(
     if fresh is None:
         _discard_record(queue_dir, record, path, reason=price_err or 'PRICE_UNAVAILABLE', now=now)
         return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': price_err}
-    geom_err = entry_still_valid(signal, fresh)
+    release_stop: float | None = None
+    release_target: float | None = None
+    sizing_signal = signal
+    provider = str(signal.get('provider') or '')
+    if provider == 'timesfm':
+        stop_pct = record.get('stop_pct')
+        if stop_pct is None:
+            stop_pct = _timesfm_stop_pct_from_dashboard()
+        if stop_pct is None:
+            _discard_record(queue_dir, record, path, reason='STOP_NOT_SET', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'STOP_NOT_SET'}
+        levels = _timesfm_levels_at_entry(fresh, float(stop_pct), signal)
+        if levels is None:
+            _discard_record(queue_dir, record, path, reason='EXIT_COMPUTE_FAILED', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'EXIT_COMPUTE_FAILED'}
+        release_stop, release_target = levels
+        sizing_signal = {
+            **signal,
+            'entry': str(round(fresh, 4)),
+            'stop': str(round(release_stop, 4)),
+            'target': str(round(release_target, 4)),
+        }
+    else:
+        if _release_rr_below_min(fresh, signal, fx):
+            _discard_record(queue_dir, record, path, reason='RR_BELOW_MIN', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'RR_BELOW_MIN'}
+    geom_err = entry_still_valid(sizing_signal, fresh)
     if geom_err:
         _discard_record(queue_dir, record, path, reason=geom_err, now=now)
         return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': geom_err}
-    qty, err = _resize_qty(signal, fx, fresh)
+    qty, err = _resize_qty(sizing_signal, fx, fresh)
     if qty is None:
         _discard_record(queue_dir, record, path, reason=err or 'NO_SIZE', now=now)
         return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': err}
-    body = _reissue_body(signal, fresh=fresh, qty=int(qty), now=now)
+    body = _reissue_body(
+        signal,
+        fresh=fresh,
+        qty=int(qty),
+        now=now,
+        stop=release_stop,
+        target=release_target,
+    )
     from signal_copy import sign  # noqa: PLC0415
 
     body['provider_signature'] = sign(body, secret)

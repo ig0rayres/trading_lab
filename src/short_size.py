@@ -1,11 +1,46 @@
 """Lab short sizing — mirrors signal_copy BRL caps without patching upstream vendor."""
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_DOWN
+from decimal import Decimal, ROUND_CEILING, ROUND_DOWN, ROUND_FLOOR
 from typing import Any
 
 _RISK_BRL = Decimal('50')
 _NOTIONAL_BRL = Decimal('5000')
+_CENT = Decimal('0.01')
+
+
+def cent_reward_risk(entry: float, stop: float, target: float) -> float:
+    risk_c = int(round(abs(entry - stop) * 100))
+    if risk_c <= 0:
+        return 0.0
+    reward_c = int(round(abs(target - entry) * 100))
+    return round(reward_c / float(risk_c), 2)
+
+
+def _ceil_cent(value: float) -> float:
+    return float(Decimal(str(value)).quantize(_CENT, rounding=ROUND_CEILING))
+
+
+def _floor_cent(value: float) -> float:
+    return float(Decimal(str(value)).quantize(_CENT, rounding=ROUND_FLOOR))
+
+
+def short_exit_levels(entry: float, stop_pct: float) -> tuple[float, float, float]:
+    """Documented-gap short mirror of trader-exit 2R (long-only vendor)."""
+    if entry <= 0 or stop_pct <= 0:
+        raise ValueError('INVALID_SHORT_PLAN')
+    stop = _ceil_cent(entry * (1 + stop_pct / 100))
+    risk = stop - entry
+    if risk <= 0:
+        raise ValueError('INVALID_SHORT_PLAN')
+    target = _floor_cent(entry - 2 * risk)
+    min_rr = 2.0
+    while cent_reward_risk(entry, stop, target) + 1e-9 < min_rr:
+        target = _floor_cent(target - 0.01)
+        if target <= 0 or target >= entry:
+            raise ValueError('INVALID_SHORT_PLAN')
+    rr = cent_reward_risk(entry, stop, target)
+    return stop, target, rr
 
 
 def _plan_float(plan: dict[str, Any], key: str) -> float | None:

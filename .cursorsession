@@ -130,7 +130,7 @@
       "id": "N92.0",
       "title": "Git First: vendor exit signatures, ancestry",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [],
       "plan": "docs/.briefs/N92-TIMESFM-EXIT-GEOMETRY.plan.md"
     },
@@ -138,7 +138,7 @@
       "id": "N92.1",
       "title": "stop_pct setting; long via trader-exit 2R; short mirror; open re-check R:R",
       "size": "M",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N92.0"
       ],
@@ -148,7 +148,7 @@
       "id": "N92.2",
       "title": "Panel Stop (%) field + stop/target/R:R columns",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N92.1"
       ],
@@ -158,7 +158,7 @@
       "id": "N92.3",
       "title": "Tests: R:R>=2 cents, Gate B integration, defer R:R",
       "size": "P",
-      "status": "pending",
+      "status": "done",
       "depends_on": [
         "N92.1"
       ],

@@ -958,6 +958,7 @@ async function saveTimesfmSettings(ev){
     signal_source_on:form.signal_source_on.checked,
     min_expected_move_pct:form.min_move.value===''?null:Number(form.min_move.value),
     max_band_pct:form.max_band.value===''?null:Number(form.max_band.value),
+    stop_pct:form.stop_pct.value===''?null:Number(form.stop_pct.value),
     max_symbols:form.max_symbols.value===''?null:parseInt(form.max_symbols.value,10)};
   const res=await fetch('/api/timesfm/settings',{
     method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
@@ -974,6 +975,8 @@ def _criteria_reason_pt(reason: Any) -> str:
     raw = str(reason or '')
     if raw == 'CRITERIA_NOT_SET':
         return 'critérios vazios: só sugestão'
+    if raw == 'STOP_NOT_SET':
+        return 'stop vazio: só sugestão'
     return raw
 
 
@@ -1003,17 +1006,24 @@ def _timesfm_candidates_table(block: dict[str, Any]) -> str:
     cand = block.get('candidates') or []
     if not cand:
         return '<h2>Candidatos de entrada</h2><p class="muted">Nenhum candidato na última varredura.</p>'
+    def _price_cell(val: Any) -> str:
+        return '—' if val is None else esc(val)
+
     rows = ''.join(
         f'<tr><td class="mono">{esc(c.get("symbol"))}</td><td>{esc(c.get("market"))}</td>'
         f'<td>{esc(_trade_side_label(c.get("intent_side")))}</td>'
         f'<td>{"sim" if c.get("eligible") else "não"}</td>'
+        f'<td>{_price_cell(c.get("ticket_stop"))}</td>'
+        f'<td>{_price_cell(c.get("ticket_target"))}</td>'
+        f'<td>{_price_cell(c.get("reward_risk"))}</td>'
         f'<td>{esc(_criteria_reason_pt(c.get("reason")))}</td></tr>'
         for c in cand
         if isinstance(c, dict)
     )
     return (
         '<h2>Candidatos de entrada</h2>'
-        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Lado</th><th>Elegível</th><th>Motivo</th>'
+        '<table><thead><tr><th>Ativo</th><th>Mercado</th><th>Lado</th><th>Elegível</th>'
+        '<th>Stop</th><th>Alvo</th><th>R:R</th><th>Motivo</th>'
         f'</tr></thead><tbody>{rows}</tbody></table>'
     )
 
@@ -1048,6 +1058,7 @@ def _timesfm_settings_form(block: dict[str, Any]) -> str:
     min_move = '' if settings.get('min_expected_move_pct') is None else esc(settings.get('min_expected_move_pct'))
     max_band = '' if settings.get('max_band_pct') is None else esc(settings.get('max_band_pct'))
     max_sym = '' if settings.get('max_symbols') is None else esc(settings.get('max_symbols'))
+    stop_pct = '' if settings.get('stop_pct') is None else esc(settings.get('stop_pct'))
     return (
         '<h2>Configuração TimesFM</h2>'
         f'<p class="muted">{esc(_TIMESFM_DISCLAIMER)}</p>'
@@ -1058,6 +1069,8 @@ def _timesfm_settings_form(block: dict[str, Any]) -> str:
         f'<input name="min_move" type="number" step="any" value="{min_move}"></label><br>'
         '<label>Faixa máxima (%) '
         f'<input name="max_band" type="number" step="any" value="{max_band}"></label><br>'
+        '<label>Stop (%) '
+        f'<input name="stop_pct" type="number" step="any" value="{stop_pct}"></label><br>'
         '<label>Máx. ativos por varredura '
         f'<input name="max_symbols" type="number" step="1" value="{max_sym}"></label><br>'
         '<button type="submit" class="btn btn-outline">Salvar</button>'

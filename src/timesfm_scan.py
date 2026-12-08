@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 from datetime import datetime, timezone
@@ -595,9 +596,10 @@ def size_with_upstream(
     *,
     fx: float,
     load: Callable[..., Any] | None = None,
+    dashboard_root: Path | None = None,
 ) -> tuple[int | None, str | None]:
     try:
-        return _size_upstream_inner(row, fx=fx, load=load)
+        return _size_upstream_inner(row, fx=fx, load=load, dashboard_root=dashboard_root)
     except Exception as exc:
         return None, f'SIZE_ERROR:{type(exc).__name__}'
 
@@ -607,15 +609,19 @@ def _row_ticket_levels(
     *,
     entry: float,
     side: str,
+    dashboard_root: Path | None = None,
 ) -> tuple[float, float] | None:
     stop_raw = row.get('ticket_stop')
     target_raw = row.get('ticket_target')
     if stop_raw is not None and target_raw is not None:
         return float(stop_raw), float(target_raw)
     try:
-        from operation_params import dashboard_root, effective_stop_pct  # noqa: PLC0415
+        from operation_params import effective_stop_pct  # noqa: PLC0415
 
-        stop_pct = effective_stop_pct(dashboard_root())
+        caps_root = dashboard_root if dashboard_root is not None else Path(
+            os.environ.get('DASHBOARD_ROOT', '/app/reports'),
+        )
+        stop_pct = effective_stop_pct(caps_root)
     except Exception:
         return None
     if stop_pct is None:
@@ -629,11 +635,12 @@ def _size_upstream_inner(
     *,
     fx: float,
     load: Callable[..., Any] | None,
+    dashboard_root: Path | None,
 ) -> tuple[int | None, str | None]:
     direction = str(row.get('direction') or 'up').lower()
     side = 'sell' if direction == 'down' else 'buy'
     entry = float(row.get('ticket_entry') or row['last_close'])
-    levels = _row_ticket_levels(row, entry=entry, side=side)
+    levels = _row_ticket_levels(row, entry=entry, side=side, dashboard_root=dashboard_root)
     if levels is None:
         return None, 'STOP_NOT_SET'
     stop_f, target_f = levels
@@ -659,9 +666,12 @@ def _size_upstream_inner(
         'target': target_f,
     }
     try:
-        from operation_params import dashboard_root, trade_caps_usd  # noqa: PLC0415
+        from operation_params import trade_caps_usd  # noqa: PLC0415
 
-        risk_usd, notional_usd, _meta = trade_caps_usd(dashboard_root(), fx, env=os.environ)
+        caps_root = dashboard_root if dashboard_root is not None else Path(
+            os.environ.get('DASHBOARD_ROOT', '/app/reports'),
+        )
+        risk_usd, notional_usd, _meta = trade_caps_usd(caps_root, fx, env=os.environ)
     except Exception:
         risk_usd = float(Decimal('50') / Decimal(str(fx)))
         notional_usd = float(Decimal('5000') / Decimal(str(fx)))
@@ -953,6 +963,207 @@ def load_enqueue_latest(root: Path) -> dict[str, Any] | None:
     except (OSError, ValueError, TypeError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+_TIMESFM_QUEUE_PROVIDERS = frozenset({'timesfm', 'timesfm_manual'})
+
+
+def _manual_trade_side(direction: str) -> str | None:
+    d = str(direction or 'flat').lower()
+    if d == 'down':
+        return 'sell'
+    if d == 'up':
+        return 'buy'
+    return None
+
+
+def _manual_side_tag(side: str) -> str:
+    return 'S' if str(side).lower() == 'sell' else 'B'
+
+
+def _signal_side_norm(side: Any) -> str:
+    return 'sell' if str(side or '').lower() in ('sell', 'short') else 'buy'
+
+
+def _waiting_timesfm_ticket(
+    queue_dir: Path,
+    *,
+    symbol: str,
+    side: str,
+) -> tuple[dict[str, Any] | None, bool]:
+    from market_defer import deferred_dir  # noqa: PLC0415
+
+    sym = str(symbol).upper()
+    side_n = _signal_side_norm(side)
+    defer_hit = False
+    queue_dir = Path(queue_dir)
+    for folder in (queue_dir, queue_dir.parent / 'processing'):
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob('*.json')):
+            body = _read_signal_json(path)
+            if _ticket_matches_timesfm_wait(body, sym=sym, side_n=side_n):
+                return body, False
+    for path in sorted(deferred_dir(queue_dir).glob('*.json')):
+        record = _read_signal_json(path)
+        if not isinstance(record, dict):
+            continue
+        body = record.get('signal') if isinstance(record.get('signal'), dict) else None
+        if _ticket_matches_timesfm_wait(body, sym=sym, side_n=side_n):
+            defer_hit = True
+            return body, True
+    return None, defer_hit
+
+
+def _read_signal_json(path: Path) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _ticket_matches_timesfm_wait(
+    body: dict[str, Any] | None,
+    *,
+    sym: str,
+    side_n: str,
+) -> bool:
+    if not body:
+        return False
+    if str(body.get('provider') or '') not in _TIMESFM_QUEUE_PROVIDERS:
+        return False
+    if str(body.get('symbol') or '').upper() != sym:
+        return False
+    return _signal_side_norm(body.get('side')) == side_n
+
+
+def _manual_signal_id(symbol: str, side: str, as_of: str) -> str:
+    digest = hashlib.sha256(str(as_of).encode('utf-8')).hexdigest()[:16]
+    return f'tfmm-{symbol.upper()}-{_manual_side_tag(side)}-{digest}'
+
+
+def _snapshot_forecast_row(snapshot: dict[str, Any], symbol: str) -> dict[str, Any] | None:
+    sym = str(symbol).upper()
+    for row in snapshot.get('forecasts') or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get('symbol') or '').upper() == sym:
+            return row
+    return None
+
+
+def _build_manual_ticket_body(
+    row: dict[str, Any],
+    *,
+    side: str,
+    entry: float,
+    stop: float,
+    target: float,
+    qty: int,
+    signal_id: str,
+    now: datetime,
+) -> dict[str, Any]:
+    return {
+        'provider': 'timesfm_manual',
+        'levels_source': 'timesfm_manual',
+        'strategy_key': 'signal_copy',
+        'signal_id': signal_id,
+        'symbol': str(row['symbol']).upper(),
+        'side': side,
+        'asset_class': 'us_equity',
+        'market': 'US_EQUITY',
+        'sent_at_utc': now.astimezone(timezone.utc).isoformat(),
+        'entry': str(round(entry, 2)),
+        'stop': str(round(stop, 2)),
+        'target': str(round(target, 2)),
+        'quantity': int(qty),
+        'ttl_seconds': 30,
+    }
+
+
+def _secret_ready() -> tuple[str | None, str | None]:
+    secret = os.environ.get('SIGNAL_COPY_SECRET', '')
+    if not secret or len(secret) < 24:
+        return None, 'SIGNAL_COPY_SECRET_MISSING'
+    return secret, None
+
+
+def enqueue_manual_ticket(
+    root: Path,
+    symbol: str,
+    *,
+    queue_dir: Path | None = None,
+    now: datetime | None = None,
+    ignored_client: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    _ = ignored_client
+    root = Path(root)
+    qdir = Path(queue_dir) if queue_dir is not None else root / 'webhooks' / 'pending'
+    now = now or datetime.now(timezone.utc)
+    snapshot = load_snapshot(root)
+    if not snapshot or snapshot.get('status') != 'OK' or _snapshot_stale(snapshot, now):
+        return {'reject_code': 'FORECAST_STALE'}
+    row = _snapshot_forecast_row(snapshot, symbol)
+    if row is None:
+        return {'reject_code': 'NOT_IN_SCAN'}
+    side = _manual_trade_side(str(row.get('direction') or 'flat'))
+    if side is None:
+        return {'reject_code': 'NOT_IN_SCAN'}
+    if row.get('market') != 'US_EQUITY':
+        return {'reject_code': 'MARKET_NOT_PAPER'}
+    from operation_params import effective_stop_pct  # noqa: PLC0415
+
+    stop_pct = effective_stop_pct(root)
+    if stop_pct is None:
+        return {'reject_code': 'STOP_NOT_SET'}
+    secret, sec_err = _secret_ready()
+    if secret is None:
+        return {'reject_code': sec_err}
+    try:
+        entry = float(row['last_close'])
+        stop, target, _rr = ticket_levels_for_side(entry, float(stop_pct), side)
+    except Exception:
+        return {'reject_code': 'NO_LEVELS'}
+    fx, fx_err = _fx_from_env()
+    if fx is None:
+        return {'reject_code': fx_err or 'FX_MISSING'}
+    qty, size_err = size_with_upstream(row, fx=fx, dashboard_root=root)
+    if qty is None:
+        return {'reject_code': size_err or 'NO_SIZE'}
+    waiting, deferred = _waiting_timesfm_ticket(qdir, symbol=str(row['symbol']), side=side)
+    if waiting is not None:
+        label = 'adiada para abertura' if deferred else 'na fila'
+        return {
+            'status': 'already_queued',
+            'signal_id': str(waiting.get('signal_id') or ''),
+            'label': label,
+            'orders_sent': 0,
+        }
+    as_of = str(snapshot.get('as_of') or '')
+    signal_id = _manual_signal_id(str(row['symbol']), side, as_of)
+    body = _build_manual_ticket_body(
+        row,
+        side=side,
+        entry=entry,
+        stop=stop,
+        target=target,
+        qty=int(qty),
+        signal_id=signal_id,
+        now=now,
+    )
+    from c2_demo_ingest import enqueue_pending  # noqa: PLC0415
+    from operation_params import sign_platform_ticket  # noqa: PLC0415
+
+    signed = sign_platform_ticket(body, secret, root)
+    qdir.mkdir(parents=True, exist_ok=True)
+    enqueue_pending(signed, qdir)
+    return {
+        'status': 'queued',
+        'signal_id': signal_id,
+        'label': 'na fila',
+        'orders_sent': 0,
+    }
 
 
 def _cmd_scan(root: Path) -> int:

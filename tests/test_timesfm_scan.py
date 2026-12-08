@@ -580,7 +580,9 @@ class TimesFmPanelRenderTests(unittest.TestCase):
         self.assertIn('timesfm-settings-form', html)
         self.assertIn('critérios vazios: só sugestão', html)
         self.assertIn('name="stop_pct"', html)
-        self.assertIn('<th>Stop</th>', html)
+        self.assertIn('<th>SL</th>', html)
+        self.assertIn('<th>TP</th>', html)
+        self.assertIn('<th>Entrada</th>', html)
 
 
 class TimesFmInferTimeoutTests(unittest.TestCase):

@@ -925,6 +925,156 @@ def _timesfm_journal_annotations(root: Path, *, limit: int = 20) -> tuple[list[d
     return rows, {'totals': counts, 'by_result_status': by_status}
 
 
+def _timesfm_family_provider(provider: Any) -> bool:
+    return str(provider or '') in ('timesfm', 'timesfm_manual')
+
+
+def _execute_side_norm(side: Any) -> str:
+    return 'sell' if str(side or '').lower() in ('sell', 'short') else 'buy'
+
+
+def _ticket_key(body: dict[str, Any] | None) -> tuple[str, str] | None:
+    if not body or not _timesfm_family_provider(body.get('provider')):
+        return None
+    sym = str(body.get('symbol') or '').upper()
+    if not sym:
+        return None
+    return sym, _execute_side_norm(body.get('side'))
+
+
+def _ticket_from_webhooks_file(wh: Path, file_id: str) -> dict[str, Any] | None:
+    if not file_id:
+        return None
+    for sub in ('pending', 'processing', 'processed'):
+        body = _panel_read_json(wh / sub / f'{file_id}.json')
+        if body:
+            return body
+    record = _panel_read_json(wh / 'deferred' / f'{file_id}.json')
+    if isinstance(record, dict):
+        sig = record.get('signal')
+        if isinstance(sig, dict):
+            return sig
+    return None
+
+
+def _label_from_worker_result(result: dict[str, Any]) -> str | None:
+    if not isinstance(result, dict):
+        return None
+    status = str(result.get('status') or '')
+    if status == 'DEFERRED_UNTIL_OPEN':
+        return 'adiada para abertura'
+    if status == 'QUEUED' or result.get('mode') == 'PAPER_GATEWAY_QUEUE_ONLY':
+        return 'na fila'
+    if result.get('gate_b') == 'paper_allowed':
+        return 'na fila'
+    if status == 'BLOCKED':
+        reasons = result.get('reasons') or []
+        code = result.get('reject_code') or (reasons[0] if reasons else 'BLOCKED')
+        return f'recusada: {code}'
+    return None
+
+
+def _apply_timesfm_ticket_label(
+    index: dict[tuple[str, str], str],
+    body: dict[str, Any] | None,
+    label: str,
+) -> None:
+    key = _ticket_key(body)
+    if key:
+        index[key] = label
+
+
+def build_timesfm_execute_situation_index(root: Path) -> dict[tuple[str, str], str]:
+    root = Path(root)
+    wh = root / 'webhooks'
+    journal_rows = list(read_jsonl(wh / 'journal.jsonl'))
+    journal_index: dict[tuple[str, str], str] = {}
+    released_file_ids: set[str] = set()
+    deferred_keys: dict[str, tuple[str, str]] = {}
+
+    for row in journal_rows:
+        event = str(row.get('event') or '')
+        file_id = str(row.get('file_id') or '')
+        if event in ('DEFERRED_RELEASED', 'DEFERRED_DISCARDED'):
+            if file_id:
+                released_file_ids.add(file_id)
+                key = deferred_keys.pop(file_id, None)
+                if key and journal_index.get(key) == 'adiada para abertura':
+                    if event == 'DEFERRED_DISCARDED':
+                        journal_index[key] = f"recusada: {row.get('reason') or 'DEFERRED_DISCARDED'}"
+                    else:
+                        del journal_index[key]
+            continue
+        if event == 'DEFERRED_UNTIL_OPEN':
+            sym = str(row.get('symbol') or '').upper()
+            if sym and file_id not in released_file_ids:
+                key = (sym, _execute_side_norm(row.get('side')))
+                journal_index[key] = 'adiada para abertura'
+                if file_id:
+                    deferred_keys[file_id] = key
+            continue
+        result = row.get('result')
+        if not isinstance(result, dict):
+            continue
+        ticket = _ticket_from_webhooks_file(wh, file_id)
+        key = _ticket_key(ticket)
+        if not key or file_id in released_file_ids:
+            continue
+        label = _label_from_worker_result(result)
+        if label:
+            journal_index[key] = label
+            if label == 'adiada para abertura' and file_id:
+                deferred_keys[file_id] = key
+        else:
+            journal_index.pop(key, None)
+
+    index = dict(journal_index)
+    defer = wh / 'deferred'
+    if defer.is_dir():
+        for path in defer.glob('*.json'):
+            if path.stem in released_file_ids:
+                continue
+            record = _panel_read_json(path)
+            sig = record.get('signal') if isinstance(record, dict) else None
+            _apply_timesfm_ticket_label(index, sig, 'adiada para abertura')
+    for sub in ('pending', 'processing'):
+        folder = wh / sub
+        if folder.is_dir():
+            for path in folder.glob('*.json'):
+                _apply_timesfm_ticket_label(index, _panel_read_json(path), 'na fila')
+    return index
+
+
+def timesfm_execute_situation_from_index(
+    index: dict[tuple[str, str], str],
+    *,
+    symbol: str,
+    side: str,
+) -> str:
+    return index.get((str(symbol).upper(), _execute_side_norm(side)), '—')
+
+
+def timesfm_execute_situation(
+    root: Path,
+    *,
+    symbol: str,
+    side: str,
+) -> str:
+    return timesfm_execute_situation_from_index(
+        build_timesfm_execute_situation_index(root),
+        symbol=symbol,
+        side=side,
+    )
+
+
+def _panel_read_json(path: Path) -> dict[str, Any] | None:
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
 def load_deferred_signals(root: Path) -> dict[str, Any]:
     root = Path(root)
     defer = root / 'webhooks' / 'deferred'

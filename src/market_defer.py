@@ -78,6 +78,10 @@ def is_close_signal(signal: dict[str, Any]) -> bool:
         return False
 
 
+def _timesfm_family_provider(provider: str) -> bool:
+    return str(provider or '') in ('timesfm', 'timesfm_manual')
+
+
 def _timesfm_stop_pct_from_dashboard() -> float | None:
     try:
         from operation_params import dashboard_root, effective_stop_pct  # noqa: PLC0415
@@ -103,12 +107,13 @@ def defer_signal_record(
     record: dict[str, Any] = {
         'signal': signal,
         'file_id': file_id,
+        'provider': signal.get('provider'),
         'deferred_at': now.astimezone(timezone.utc).isoformat(),
         'defer_reason': reason,
         'kind': kind,
         'outcome': 'pending',
     }
-    if str(signal.get('provider') or '') == 'timesfm' and kind == 'entry':
+    if _timesfm_family_provider(str(signal.get('provider') or '')) and kind == 'entry':
         pct = stop_pct if stop_pct is not None else _timesfm_stop_pct_from_dashboard()
         if pct is not None:
             record['stop_pct'] = float(pct)
@@ -429,7 +434,7 @@ def _release_one_deferred(
     release_target: float | None = None
     sizing_signal = signal
     provider = str(signal.get('provider') or '')
-    if provider == 'timesfm':
+    if _timesfm_family_provider(provider):
         stop_pct = record.get('stop_pct')
         if stop_pct is None:
             stop_pct = _timesfm_stop_pct_from_dashboard()

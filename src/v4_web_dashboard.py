@@ -19,6 +19,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit, unquote
 
@@ -298,6 +299,40 @@ def operator_session_authorized(headers, operator_session):
     if raw is None:
         return False
     return hmac.compare_digest(raw, operator_session)
+
+
+def post_same_host_authorized(headers) -> bool:
+    host = str(headers.get('Host') or '').strip().lower()
+    if not host:
+        return False
+    origin = headers.get('Origin')
+    if origin is not None:
+        if str(origin).strip().lower() == 'null':
+            return False
+        return urlsplit(str(origin)).netloc.lower() == host
+    referer = headers.get('Referer')
+    if referer:
+        return urlsplit(str(referer)).netloc.lower() == host
+    return False
+
+
+def serve_timesfm_execute(handler, root: Path, body: dict[str, Any] | None) -> None:
+    if not isinstance(body, dict):
+        send_json_response(handler, 422, {'reject_code': 'INVALID_BODY'})
+        return
+    symbol = body.get('symbol')
+    if not symbol or not str(symbol).strip():
+        send_json_response(handler, 422, {'reject_code': 'INVALID_BODY'})
+        return
+    from timesfm_scan import enqueue_manual_ticket  # noqa: PLC0415
+
+    queue_dir = Path(root) / 'webhooks' / 'pending'
+    result = enqueue_manual_ticket(root, str(symbol).strip(), queue_dir=queue_dir)
+    reject = result.get('reject_code')
+    if reject:
+        send_json_response(handler, 422, result)
+        return
+    send_json_response(handler, 200, result)
 
 
 def bearer_authorized(headers, token):
@@ -1821,6 +1856,23 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                     send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
                     return
                 serve_signals_candidates_refresh(self, root, db_connect, body)
+                return
+            if path == '/api/timesfm/execute':
+                if not operator_session or not operator_session_authorized(
+                    self.headers,
+                    operator_session,
+                ):
+                    send_empty_response(self, 401)
+                    return
+                if not post_same_host_authorized(self.headers):
+                    send_empty_response(self, 403)
+                    return
+                try:
+                    body = read_json_body(self)
+                except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+                    send_json_response(self, 422, {'reject_code': 'INVALID_BODY'})
+                    return
+                serve_timesfm_execute(self, root, body)
                 return
             if path == '/api/backtest/run':
                 if not operator_session or not operator_session_authorized(

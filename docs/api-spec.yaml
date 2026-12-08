@@ -179,6 +179,51 @@ paths:
                 $ref: '#/components/schemas/ErrorBody'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/timesfm/execute:
+    post:
+      tags: [panel-sinais]
+      summary: Enfileirar ticket TimesFM manual (N95)
+      description: >
+        Sessao fail-closed (401 sem cookie valido; bearer sozinho rejeitado).
+        Exige mesmo host via Origin ou Referer (403 se ausentes ou host diferente).
+        Corpo aceito apenas symbol; precos e quantidade sao recalculados no servidor.
+        Enfileira em webhooks/pending; orders_sent permanece 0 — nao e fill na corretora.
+        LIVE_TRADING_ENABLED permanece false.
+      operationId: postTimesfmManualExecute
+      security:
+        - operatorSession: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [symbol]
+              properties:
+                symbol:
+                  type: string
+      responses:
+        '200':
+          description: Ticket na fila ou ja aguardando (orders_sent 0).
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  signal_id:
+                    type: string
+                  label:
+                    type: string
+                  orders_sent:
+                    type: integer
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/Unprocessable'
   /api/signals/providers:
     post:
       tags: [panel-sinais]

@@ -1041,49 +1041,270 @@ def _criteria_detail_pt(scored: dict[str, Any]) -> str:
         return '—'
 
 
+def _suggestion_side_label_pt(direction: Any) -> str:
+    d = str(direction or 'flat').lower()
+    if d == 'down':
+        return 'Venda (SHORT)'
+    if d == 'up':
+        return 'Compra (LONG)'
+    return '—'
+
+
+def _forecast_rows_by_symbol(block: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    scan = block.get('scan') if isinstance(block.get('scan'), dict) else {}
+    out: dict[str, dict[str, Any]] = {}
+    for row in scan.get('forecasts') or []:
+        if isinstance(row, dict) and row.get('symbol'):
+            out[str(row['symbol']).upper()] = row
+    return out
+
+
+def _candidate_by_symbol(block: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for row in block.get('candidates') or []:
+        if isinstance(row, dict) and row.get('symbol'):
+            out[str(row['symbol']).upper()] = row
+    return out
+
+
+def _suggestion_motivo_cell(block: dict[str, Any], symbol: Any) -> tuple[str, str]:
+    cand = _candidate_by_symbol(block).get(str(symbol).upper())
+    if not cand:
+        return '—', '—'
+    prefix = 'elegível' if cand.get('eligible') else 'não elegível'
+    reason = _criteria_reason_pt(cand.get('reason'))
+    text = f'{prefix} · {reason}'
+    return text, text
+
+
+def _suggestion_direction_base(forecast: dict[str, Any]) -> dict[str, Any] | None:
+    direction = str(forecast.get('direction') or 'flat').lower()
+    if direction not in ('up', 'down'):
+        return None
+    side = 'sell' if direction == 'down' else 'buy'
+    return {
+        'side': side,
+        'side_label': _suggestion_side_label_pt(direction),
+        'entry': round(float(forecast['last_close']), 2),
+    }
+
+
+def _suggestion_ticket_priced(
+    forecast: dict[str, Any],
+    base: dict[str, Any],
+    *,
+    stop_pct: float,
+    dashboard_root: Path | None,
+    fx: float,
+) -> dict[str, Any] | None:
+    from timesfm_scan import size_with_upstream, ticket_levels_for_side  # noqa: PLC0415
+
+    entry = float(forecast['last_close'])
+    stop, target, rr = ticket_levels_for_side(entry, float(stop_pct), str(base['side']))
+    qty, _err = size_with_upstream(
+        forecast,
+        fx=fx,
+        dashboard_root=dashboard_root,
+    )
+    if qty is None:
+        return None
+    return {
+        'stop': round(stop, 2),
+        'target': round(target, 2),
+        'rr': round(rr, 2),
+        'qty': int(qty),
+        'disabled': False,
+    }
+
+
+def _suggestion_ticket_fields(
+    block: dict[str, Any],
+    *,
+    symbol: str,
+    forecast: dict[str, Any] | None,
+) -> dict[str, Any]:
+    dash = block.get('dashboard_root')
+    root = Path(str(dash)) if dash else None
+    if forecast is None:
+        return {'disabled': True, 'stop_empty': True}
+    base = _suggestion_direction_base(forecast)
+    if base is None:
+        return {'disabled': True, 'stop_empty': False}
+    out: dict[str, Any] = {
+        **base,
+        'disabled': True,
+        'stop_empty': False,
+        'fx_missing': False,
+    }
+    stop_pct = None
+    if root is not None:
+        try:
+            from operation_params import effective_stop_pct  # noqa: PLC0415
+
+            stop_pct = effective_stop_pct(root)
+        except Exception:
+            stop_pct = None
+    if stop_pct is None:
+        out['stop_empty'] = True
+        return out
+    from timesfm_scan import _fx_from_env  # noqa: PLC0415
+
+    fx, _fx_err = _fx_from_env()
+    if fx is None:
+        out['fx_missing'] = True
+        return out
+    try:
+        priced = _suggestion_ticket_priced(
+            forecast,
+            base,
+            stop_pct=float(stop_pct),
+            dashboard_root=root,
+            fx=float(fx),
+        )
+        if priced is None:
+            return out
+        out.update(priced)
+        return out
+    except Exception:
+        return out
+
+
+def _suggestion_price_columns(ticket: dict[str, Any]) -> tuple[Any, ...]:
+    lado = ticket.get('side_label') or '—'
+    entrada = ticket.get('entry', '—')
+    if ticket.get('stop_empty') or ticket.get('fx_missing') or ticket.get('disabled'):
+        return lado, entrada, '—', '—', '—', '—'
+    return (
+        lado,
+        entrada,
+        ticket.get('stop', '—'),
+        ticket.get('target', '—'),
+        ticket.get('rr', '—'),
+        ticket.get('qty', '—'),
+    )
+
+
 def _suggestion_table_html(
     items: list[dict[str, Any]],
     *,
     table_attr: str,
     title: str,
+    block: dict[str, Any],
+    sit_index: dict[tuple[str, str], str] | None = None,
 ) -> str:
     if not items:
         return ''
+    forecasts = _forecast_rows_by_symbol(block)
+    index = sit_index if sit_index is not None else {}
     body_rows = []
     for item in items:
+        sym = str(item.get('symbol') or '')
         scored = item.get('scored') or {}
         label = scored.get('count_label') or scored.get('criteria_met') or '0/0'
         crit = _criteria_detail_pt(scored)
+        forecast = forecasts.get(sym.upper())
+        ticket = _suggestion_ticket_fields(block, symbol=sym, forecast=forecast)
+        motivo, motivo_title = _suggestion_motivo_cell(block, sym)
+        dash_cell = '—'
+        if ticket.get('side'):
+            try:
+                from panel_ops_data import timesfm_execute_situation_from_index  # noqa: PLC0415
+
+                dash_cell = timesfm_execute_situation_from_index(
+                    index,
+                    symbol=sym,
+                    side=str(ticket.get('side')),
+                )
+            except Exception:
+                dash_cell = '—'
+        price_cells = _suggestion_price_columns(ticket)
+        disabled = ' disabled' if ticket.get('disabled', True) else ''
+        data_attrs = ''
+        if not ticket.get('disabled') and not ticket.get('stop_empty'):
+            data_attrs = (
+                f' data-side-label="{esc(ticket["side_label"])}"'
+                f' data-entry="{esc(ticket["entry"])}"'
+                f' data-stop="{esc(ticket["stop"])}"'
+                f' data-target="{esc(ticket["target"])}"'
+                f' data-qty="{esc(ticket["qty"])}"'
+                f' data-rr="{esc(ticket["rr"])}"'
+            )
         body_rows.append(
-            f'<tr data-symbol="{esc(item.get("symbol"))}" data-criteria-x="{int(scored.get("x") or 0)}">'
-            f'<td class="mono">{esc(item.get("symbol"))}</td>'
+            f'<tr data-symbol="{esc(sym)}" data-criteria-x="{int(scored.get("x") or 0)}"{data_attrs}>'
+            f'<td class="mono">{esc(sym)}</td>'
             f'<td>{esc(item.get("market"))}</td>'
+            f'<td>{esc(price_cells[0])}</td>'
+            f'<td class="mono">{esc(price_cells[1])}</td>'
+            f'<td class="mono">{esc(price_cells[2])}</td>'
+            f'<td class="mono">{esc(price_cells[3])}</td>'
+            f'<td class="mono">{esc(price_cells[4])}</td>'
+            f'<td class="mono">{esc(price_cells[5])}</td>'
             f'<td>{esc(label)}</td>'
             f'<td>{esc(round(float(item.get("strength") or 0), 4))}</td>'
-            f'<td class="muted">{esc(crit)}</td></tr>'
+            f'<td class="muted">{esc(crit)}</td>'
+            f'<td title="{esc(motivo_title)}">{esc(motivo)}</td>'
+            f'<td class="timesfm-situation">{esc(dash_cell)}</td>'
+            f'<td><button type="button" class="btn-timesfm-execute"{disabled}>'
+            'Executar ordem</button></td></tr>'
         )
     return (
         f'<h2>{esc(title)}</h2>'
         f'<table data-suggestion-table="{esc(table_attr)}"><thead><tr>'
-        f'<th>Ativo</th><th>Mercado</th><th>{esc(_CRITERIA_COUNT_HEADER)}</th>'
-        '<th>Força</th><th>Detalhe</th>'
+        f'<th>Ativo</th><th>Mercado</th><th>Lado</th><th>Entrada</th><th>SL</th><th>TP</th>'
+        f'<th>R:R</th><th>Quantidade</th><th>{esc(_CRITERIA_COUNT_HEADER)}</th>'
+        '<th>Força</th><th>Detalhe</th><th>Motivo</th><th>Situação</th><th></th>'
         f'</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'
         f'<p class="muted">{esc(_CRITERIA_TABLE_LEGEND)}</p>'
     )
+
+
+def _timesfm_stop_empty_hint(block: dict[str, Any]) -> str:
+    dash = block.get('dashboard_root')
+    if not dash:
+        return ''
+    try:
+        from operation_params import effective_stop_pct  # noqa: PLC0415
+
+        if effective_stop_pct(Path(str(dash))) is not None:
+            return ''
+    except Exception:
+        return ''
+    return '<p class="muted">preencha Stop (%)</p>'
 
 
 def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
     ranked = _rank_forecast_suggestions(block)
     if not ranked:
         return '<p class="muted">Nenhuma sugestão com previsão na última varredura.</p>'
+    sit_index: dict[tuple[str, str], str] = {}
+    dash = block.get('dashboard_root')
+    if dash:
+        try:
+            from panel_ops_data import build_timesfm_execute_situation_index  # noqa: PLC0415
+
+            sit_index = build_timesfm_execute_situation_index(Path(str(dash)))
+        except Exception:
+            sit_index = {}
     primary = ranked[:10]
     rest = ranked[10:]
     parts = [
-        _suggestion_table_html(primary, table_attr='primary', title='Sugestões — destaque (10)'),
+        _suggestion_table_html(
+            primary,
+            table_attr='primary',
+            title='Sugestões — destaque (10)',
+            block=block,
+            sit_index=sit_index,
+        ),
     ]
     if rest:
         parts.append(
-            _suggestion_table_html(rest, table_attr='secondary', title='Demais sugestões'),
+            _suggestion_table_html(
+                rest,
+                table_attr='secondary',
+                title='Demais sugestões',
+                block=block,
+                sit_index=sit_index,
+            ),
         )
     else:
         skipped = _symbols_without_forecast_count(block)
@@ -1091,7 +1312,24 @@ def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
             parts.append(
                 f'<p class="muted">{skipped} símbolos sem previsão nesta varredura.</p>'
             )
+    parts.append(_timesfm_stop_empty_hint(block))
+    parts.append(_timesfm_fx_missing_hint())
+    parts.append(
+        '<p class="muted">Na fila não é execução na corretora.</p>',
+    )
     return ''.join(parts)
+
+
+def _timesfm_fx_missing_hint() -> str:
+    try:
+        from timesfm_scan import _fx_from_env  # noqa: PLC0415
+
+        fx, _err = _fx_from_env()
+        if fx is not None:
+            return ''
+    except Exception:
+        return ''
+    return '<p class="muted">câmbio USD/BRL indisponível (FX_MISSING)</p>'
 
 
 _TIMESFM_SETTINGS_SCRIPT = '''
@@ -1143,6 +1381,43 @@ async function saveTimesfmSettings(ev){
 document.getElementById('operation-settings-form')?.addEventListener('submit',saveOperationSettings);
 document.getElementById('criteria-settings-form')?.addEventListener('submit',saveTimesfmCriteria);
 document.getElementById('timesfm-settings-form')?.addEventListener('submit',saveTimesfmSettings);
+'''
+
+_TIMESFM_EXECUTE_SCRIPT = '''
+function timesfmConfirmLine(label,value){
+  return label+': '+value;
+}
+async function timesfmExecuteRow(btn){
+  const tr=btn.closest('tr');
+  if(!tr||btn.disabled)return;
+  const lines=[
+    timesfmConfirmLine('Lado',tr.dataset.sideLabel),
+    timesfmConfirmLine('Entrada',tr.dataset.entry),
+    timesfmConfirmLine('SL',tr.dataset.stop),
+    timesfmConfirmLine('TP',tr.dataset.target),
+    timesfmConfirmLine('Quantidade',tr.dataset.qty),
+    timesfmConfirmLine('R:R',tr.dataset.rr)];
+  if(!confirm(lines.join('\\n')))return;
+  const symbol=tr.dataset.symbol;
+  const res=await fetch('/api/timesfm/execute',{
+    method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
+    body:JSON.stringify({symbol})});
+  const cell=tr.querySelector('.timesfm-situation');
+  if(res.status===401){location.href='/login';return;}
+  let payload={};
+  try{payload=await res.json();}catch(_e){payload={};}
+  if(res.ok&&cell){
+    cell.textContent=payload.label||'na fila';
+    return;
+  }
+  if(cell){
+    const code=payload.reject_code||'ERRO';
+    cell.textContent='recusada: '+code;
+  }
+}
+document.querySelectorAll('.btn-timesfm-execute').forEach(function(btn){
+  btn.addEventListener('click',function(){timesfmExecuteRow(btn);});
+});
 '''
 
 
@@ -1311,7 +1586,6 @@ def render_analise_google_page(bundle: dict[str, Any]) -> str:
     body = _analise_google_body(block)
     extra = ''.join([
         _timesfm_suggestion_tables(block),
-        _timesfm_candidates_table(block),
         _timesfm_forecasts_table(block),
         _timesfm_annotations_section(block),
         _operation_settings_form(block),
@@ -1328,7 +1602,7 @@ def render_analise_google_page(bundle: dict[str, Any]) -> str:
             f'<aside class="research-banner">{esc(_N43_SUBTITLE)}</aside>'
         ),
         body=page_body,
-        scripts=_TIMESFM_SETTINGS_SCRIPT,
+        scripts=_TIMESFM_SETTINGS_SCRIPT + _TIMESFM_EXECUTE_SCRIPT,
     )
 
 

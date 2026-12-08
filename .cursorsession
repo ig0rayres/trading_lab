@@ -127,43 +127,53 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N94.0",
-      "title": "Merge origin/main d5b6e07",
+      "id": "N95.0",
+      "title": "Merge origin/main af46d24",
       "size": "P",
       "status": "done",
       "depends_on": [],
-      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
+      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
     },
     {
-      "id": "N94.1",
-      "title": "Criteria label X/Y (z): y_total fixed 5, z_na; worker journal fields",
+      "id": "N95.1",
+      "title": "Suggestion tables: side, entry, SL, TP, R:R, qty, motivo; drop Candidatos table",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N95.0"
+      ],
+      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+    },
+    {
+      "id": "N95.2",
+      "title": "POST /api/timesfm/execute: session fail-closed, same-host, server recompute, idempotent enqueue",
+      "size": "M",
+      "status": "done",
+      "depends_on": [
+        "N95.1"
+      ],
+      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
+    },
+    {
+      "id": "N95.3",
+      "title": "Execute button + confirmation dialog + status",
       "size": "P",
       "status": "done",
       "depends_on": [
-        "N94.0"
+        "N95.2"
       ],
-      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
+      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
     },
     {
-      "id": "N94.2",
-      "title": "Panel tables, annotations column, PT labels, legacy journal fallback",
-      "size": "P",
+      "id": "N95.4",
+      "title": "Tests: auth/CSRF, recompute, idempotency, E2E Gate B, defer, fail-closed phase",
+      "size": "M",
       "status": "done",
       "depends_on": [
-        "N94.1"
+        "N95.2",
+        "N95.3"
       ],
-      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
-    },
-    {
-      "id": "N94.3",
-      "title": "Tests: render, journal compat, minimum semantics unchanged, N93 regress",
-      "size": "P",
-      "status": "done",
-      "depends_on": [
-        "N94.1",
-        "N94.2"
-      ],
-      "plan": "docs/.briefs/N94-criteria-xyz-display.plan.md"
+      "plan": "docs/.briefs/N95-suggestions-levels-execute.plan.md"
     }
   ],
   "checkpoint": {
@@ -201,7 +211,7 @@
     },
     "sprint_delivery": "deployed",
     "sprint_delivery_sprint": "N76",
-    "sprint": "N94",
+    "sprint": "N95",
     "phase": "implementation",
     "branch": "front/sinais-raw-path",
     "merge_sha": "d5b6e07",
@@ -291,7 +301,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N93",
+  "previous_sprint": "N94",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -606,15 +616,15 @@
   "rock_mandate": "full",
   "active_automation": null,
   "journal": [],
-  "sprint_tasks_sha256": "b44e40c4e9073c0e405df4139374c45644016565b89173e789e2c10c1dcd4b52",
+  "sprint_tasks_sha256": "6708cfe8e39fe86d25930f25db5f4e180d51688d8069d0182d7b8f1a8f67cbaf",
   "operator_notes": [
     "2026-11-17: brake UX renumbered N37→N38/ISS-015 because main took N37 for platform_health",
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N94",
+  "sprint_atual": "N95",
   "sprint_planned": null,
   "plan_only": false,
-  "sprint_nome": "Sprint N94 — criteria display X/Y (z)",
+  "sprint_nome": "Sprint N95 — suggestion levels + execute order button",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

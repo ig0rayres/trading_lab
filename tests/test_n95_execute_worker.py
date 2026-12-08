@@ -10,8 +10,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import tradingview_worker as tvw
+from gate_b_test_clock import patch_worker_gate_b_session
 from market_defer import defer_signal_record, release_deferred_when_open
 from timesfm_scan import save_settings
 
@@ -25,12 +27,6 @@ def _enqueue_manual_ticket(*args, **kwargs):
 from tradingview_worker import process_one
 
 SECRET = 'w' * 32
-try:
-    from original import load_original as _load_original
-
-    SESSION_NOW = _load_original().risk.parse_now('2026-10-28 10:15')
-except Exception:
-    SESSION_NOW = datetime(2026, 10, 28, 10, 15)
 BROKER_AUTO_ENV = {
     'PAPER_SIGNAL_AUTO_ENABLED': 'true',
     'PAPER_EXECUTION_ENABLED': 'true',
@@ -140,8 +136,7 @@ class N95ExecuteWorkerTests(unittest.TestCase):
             with patch('strategy_catalog.resolve_strategy_phase', return_value='paper_limited'):
                 with patch('tradingview_worker.is_us_market_open', return_value=True):
                     with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                        with patch('gate_b_risk.datetime') as dt:
-                            dt.now.return_value = SESSION_NOW
+                        with patch_worker_gate_b_session():
                             with patch(
                                 'paper_gateway_queue.paper_run',
                                 side_effect=_tripwire,
@@ -159,8 +154,7 @@ class N95ExecuteWorkerTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             with patch('tradingview_worker.is_us_market_open', return_value=True):
                 with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                    with patch('gate_b_risk.datetime') as dt:
-                        dt.now.return_value = SESSION_NOW
+                    with patch_worker_gate_b_session():
                         result = process_one(path)
         self.assertEqual(result.get('orders_sent', 0), 0)
         code = result.get('reject_code') or (result.get('reasons') or [None])[0]
@@ -236,8 +230,7 @@ class N95ExecuteWorkerTests(unittest.TestCase):
         with patch.dict(os.environ, env, clear=True):
             with patch('tradingview_worker.is_us_market_open', return_value=True):
                 with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                    with patch('gate_b_risk.datetime') as dt:
-                        dt.now.return_value = SESSION_NOW
+                    with patch_worker_gate_b_session():
                         with patch(
                             'paper_gateway_queue.paper_run',
                             side_effect=lambda *_a, **_k: trips.append(1),
@@ -258,8 +251,7 @@ class N95ExecuteWorkerTests(unittest.TestCase):
             with patch('strategy_catalog.resolve_strategy_phase', return_value='paper_limited'):
                 with patch('tradingview_worker.is_us_market_open', return_value=True):
                     with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                        with patch('gate_b_risk.datetime') as dt:
-                            dt.now.return_value = SESSION_NOW
+                        with patch_worker_gate_b_session():
                             with patch(
                                 'paper_gateway_queue.paper_run',
                                 side_effect=lambda *_: trips.append(1),

@@ -16,8 +16,10 @@ from http.server import ThreadingHTTPServer
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import gate_b_risk as gb
+from gate_b_test_clock import patch_worker_gate_b_session
 import operation_params as op
 import paper_gateway as pg
 import short_size as short_sz
@@ -277,11 +279,12 @@ class F028RiskPercentSizingTests(unittest.TestCase):
                         with patch('tradingview_worker.validate_env', return_value=5.0):
                             with patch('tradingview_worker.broker_open_positions', return_value=[]):
                                 with patch('tradingview_worker.is_us_market_open', return_value=True):
-                                    with patch(
-                                        'tradingview_worker.process_after_gate_b',
-                                        return_value={'status': 'QUEUED', 'orders_sent': 0},
-                                    ):
-                                        result = process_one(path)
+                                    with patch_worker_gate_b_session():
+                                        with patch(
+                                            'tradingview_worker.process_after_gate_b',
+                                            return_value={'status': 'QUEUED', 'orders_sent': 0},
+                                        ):
+                                            result = process_one(path)
             notes = json.dumps(result)
             self.assertIn('PRINCIPAL_FALLBACK', notes)
 
@@ -422,11 +425,12 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
                 with patch('strategy_catalog.resolve_strategy_phase', return_value='paper_limited'):
                     with patch('tradingview_worker.is_us_market_open', return_value=True):
                         with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                            with patch(
-                                'tradingview_worker.process_after_gate_b',
-                                side_effect=capture_gate,
-                            ):
-                                process_one(pending)
+                            with patch_worker_gate_b_session():
+                                with patch(
+                                    'tradingview_worker.process_after_gate_b',
+                                    side_effect=capture_gate,
+                                ):
+                                    process_one(pending)
         self.assertTrue(decisions)
         self.assertEqual(decisions[0].get('decision'), 'paper_allowed')
         self.assertEqual(decisions[0].get('target') or ticket.get('target'), '102.00')
@@ -470,11 +474,12 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
                 with patch('strategy_catalog.resolve_strategy_phase', return_value='paper_limited'):
                     with patch('tradingview_worker.is_us_market_open', return_value=True):
                         with patch('tradingview_worker.broker_open_positions', return_value=[]):
-                            with patch(
-                                'tradingview_worker.process_after_gate_b',
-                                side_effect=capture_gate,
-                            ):
-                                process_one(pending)
+                            with patch_worker_gate_b_session():
+                                with patch(
+                                    'tradingview_worker.process_after_gate_b',
+                                    side_effect=capture_gate,
+                                ):
+                                    process_one(pending)
         self.assertTrue(decisions)
         self.assertEqual(decisions[0].get('decision'), 'paper_allowed')
 
@@ -544,11 +549,12 @@ class F030JournalAndPanelCriteriaTests(unittest.TestCase):
                     with patch('tradingview_worker.validate_env', return_value=5.0):
                         with patch('tradingview_worker.broker_open_positions', return_value=[]):
                             with patch('tradingview_worker.is_us_market_open', return_value=True):
-                                with patch(
-                                    'tradingview_worker.process_after_gate_b',
-                                    return_value={'status': 'QUEUED', 'orders_sent': 0},
-                                ):
-                                    process_one(path)
+                                with patch_worker_gate_b_session():
+                                    with patch(
+                                        'tradingview_worker.process_after_gate_b',
+                                        return_value={'status': 'QUEUED', 'orders_sent': 0},
+                                    ):
+                                        process_one(path)
             lines = [ln for ln in (wh / 'journal.jsonl').read_text(encoding='utf-8').splitlines() if ln.strip()]
             self.assertTrue(lines)
             entry = json.loads(lines[-1])

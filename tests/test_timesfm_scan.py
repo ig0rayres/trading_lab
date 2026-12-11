@@ -162,7 +162,7 @@ class TimesFmAnnotateTests(unittest.TestCase):
 
 
 class TimesFmShortCandidateTests(unittest.TestCase):
-    def test_stop_not_set_blocks_eligibility(self):
+    def test_structure_params_unset_blocks_eligibility(self):
         snap = {
             'forecasts': [
                 {
@@ -178,9 +178,9 @@ class TimesFmShortCandidateTests(unittest.TestCase):
         settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': None}
         rows = candidates(snap, settings)
         self.assertFalse(rows[0]['eligible'])
-        self.assertEqual(rows[0]['reason'], 'STOP_NOT_SET')
+        self.assertEqual(rows[0]['reason'], 'STRUCTURE_PARAMS_UNSET')
 
-    def test_down_candidate_eligible_with_stop_pct(self):
+    def test_stop_pct_in_settings_does_not_make_eligible(self):
         snap = {
             'forecasts': [
                 {
@@ -197,10 +197,11 @@ class TimesFmShortCandidateTests(unittest.TestCase):
             ]
         }
         settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': 1.3}
-        rows = candidates(snap, settings)
-        self.assertTrue(rows[0]['eligible'])
+        rows = candidates(snap, settings, dashboard_root=Path('/nonexistent'))
+        self.assertFalse(rows[0]['eligible'])
+        self.assertEqual(rows[0]['reason'], 'STRUCTURE_PARAMS_UNSET')
         self.assertEqual(rows[0]['intent_side'], 'sell')
-        self.assertGreaterEqual(float(rows[0]['reward_risk']), 2.0)
+        self.assertIsNone(rows[0].get('ticket_stop'))
 
     def test_short_ticket_validates(self):
         snap = {
@@ -216,7 +217,15 @@ class TimesFmShortCandidateTests(unittest.TestCase):
             ]
         }
         settings = {'min_expected_move_pct': 2.0, 'max_band_pct': 10.0, 'stop_pct': 1.3}
-        row = candidates(snap, settings)[0]
+        base = candidates(snap, settings)[0]
+        entry = float(base['last_close'])
+        stop, target, _rr = ticket_levels_for_side(entry, 1.3, 'sell')
+        row = {
+            **base,
+            'ticket_entry': entry,
+            'ticket_stop': stop,
+            'ticket_target': target,
+        }
         prices = _ticket_prices(row)
         self.assertIsNotNone(prices)
         entry, stop, target, side = prices
@@ -327,6 +336,8 @@ class TimesFmEnqueueTests(unittest.TestCase):
                     result = enqueue_once(root, dry_run=False, queue_dir=q)
             self.assertEqual(result['enqueued'], 0)
             self.assertEqual(list(q.glob('*.json')), [])
+            reasons = {s.get('reason') for s in result.get('skipped') or []}
+            self.assertIn('STRUCTURE_PARAMS_UNSET', reasons)
 
     def test_toggle_off_no_queue_writes(self):
         with tempfile.TemporaryDirectory() as d:
@@ -405,7 +416,7 @@ class TimesFmEnqueueTests(unittest.TestCase):
             self.assertEqual(result['orders_sent'], 0)
             self.assertEqual(list(q.glob('*.json')), [])
             reasons = {s.get('reason') for s in result.get('skipped') or []}
-            self.assertIn('TIMESFM_CRITERIA_BELOW_MIN', reasons)
+            self.assertIn('STRUCTURE_PARAMS_UNSET', reasons)
 
     def test_manual_ticket_not_gated_by_min_criteria(self):
         secret = 'n' * 32
@@ -443,8 +454,8 @@ class TimesFmEnqueueTests(unittest.TestCase):
             with patch.dict(os.environ, env, clear=False):
                 with patch('timesfm_scan.size_with_upstream', return_value=(1, None)):
                     out = enqueue_manual_ticket(root, 'AAPL', queue_dir=q)
-            self.assertEqual(out.get('status'), 'queued')
-            self.assertEqual(len(list(q.glob('*.json'))), 1)
+            self.assertEqual(out.get('reject_code'), 'STRUCTURE_PARAMS_UNSET')
+            self.assertEqual(len(list(q.glob('*.json'))), 0)
 
     def test_enqueue_one_valid_ticket(self):
         secret = 'x' * 32
@@ -485,11 +496,10 @@ class TimesFmEnqueueTests(unittest.TestCase):
                             queue_dir=q,
                             size_fn=_size,
                         )
-            self.assertEqual(result['enqueued'], 1)
-            pending = list(q.glob('*.json'))
-            self.assertEqual(len(pending), 1)
-            body = json.loads(pending[0].read_text(encoding='utf-8'))
-            self.assertFalse(validate(body, secret, audit_amount('5.0')))
+            self.assertEqual(result['enqueued'], 0)
+            self.assertEqual(list(q.glob('*.json')), [])
+            reasons = {s.get('reason') for s in result.get('skipped') or []}
+            self.assertIn('STRUCTURE_PARAMS_UNSET', reasons)
 
     def test_dedupe_second_run_zero(self):
         secret = 'y' * 30
@@ -666,7 +676,8 @@ class TimesFmPanelRenderTests(unittest.TestCase):
         self.assertIn('Configuração TimesFM', html)
         self.assertIn('timesfm-settings-form', html)
         self.assertIn('critérios vazios: só sugestão', html)
-        self.assertIn('name="stop_pct"', html)
+        self.assertNotIn('name="stop_pct"', html)
+        self.assertNotIn('preencha Stop (%)', html)
         self.assertIn('<th>SL</th>', html)
         self.assertIn('<th>TP</th>', html)
         self.assertIn('<th>Entrada</th>', html)

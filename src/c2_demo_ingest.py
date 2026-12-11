@@ -15,7 +15,6 @@ from typing import Any
 
 from panel_ops_data import resolve_c2_paper_copy_approved_ids
 from risk_control_flags import fetch_control_flags
-from operation_params import sign_platform_ticket
 from us_equity_symbol import normalize_us_symbol
 
 _QUEUE_DIR = Path(os.environ.get('TV_QUEUE_DIR', '/app/reports/webhooks/pending'))
@@ -111,7 +110,6 @@ def map_c2_active_order_to_ticket(
     signal_id = str(row.get('SignalId') or row.get('OrderId') or row.get('Id') or '')
     if not signal_id:
         return None, 'C2_ID_MISSING'
-    now = now or datetime.now(timezone.utc)
     body: dict[str, Any] = {
         'provider': f'collective2-{strategy_id}',
         'signal_id': f'c2-{strategy_id}-{signal_id}',
@@ -119,7 +117,6 @@ def map_c2_active_order_to_ticket(
         'side': side,
         'asset_class': 'us_equity',
         'market': 'US_EQUITY',
-        'sent_at_utc': now.isoformat(),
         'entry': entry,
         'stop': stop,
         'quantity': qty,
@@ -127,6 +124,59 @@ def map_c2_active_order_to_ticket(
         'strategy_key': 'signal_copy',
     }
     return body, None
+
+
+def _default_bars_for(symbol: str, *, market: str | None = None) -> list[dict[str, float]]:
+    from timesfm_series import bars_for  # noqa: PLC0415
+
+    mkt = str(market or 'US_EQUITY').strip().upper()
+    sym = str(symbol or '').strip().upper()
+    bars, reason = bars_for(mkt, sym)
+    if bars is None:
+        raise ValueError(reason or 'NO_STRUCTURE_BARS')
+    return bars
+
+
+def sign_c2_entry_ticket(
+    body: dict[str, Any],
+    secret: str,
+    root: Path,
+    *,
+    now: datetime,
+    bars_fn=None,
+) -> dict[str, Any]:
+    from operation_params import load_settings  # noqa: PLC0415
+    from signal_copy import sign  # noqa: PLC0415
+    from timesfm_scan import compose_structural_levels  # noqa: PLC0415
+
+    mkt = str(body.get('market') or 'US_EQUITY')
+    fetch = bars_fn or (lambda s: _default_bars_for(s, market=mkt))
+    try:
+        bars = fetch(str(body['symbol']))
+    except ValueError as exc:
+        raise ValueError(str(exc) or 'NO_STRUCTURE_BARS') from exc
+    if not bars:
+        raise ValueError('NO_STRUCTURE_BARS')
+    settings = load_settings(root)
+    composed = compose_structural_levels(
+        bars,
+        side=str(body.get('side') or 'buy'),
+        entry=float(body['entry']),
+        pivot_bars=settings.get('structure_pivot_bars'),
+        structure_atr_k=settings.get('structure_atr_k'),
+        target_r=float(settings.get('target_r') or 2.0),
+        min_rr=float(settings.get('min_reward_risk') or 2.0),
+        target_only=True,
+    )
+    reason = composed.get('reason')
+    if reason:
+        raise ValueError(str(reason))
+    signed = dict(body)
+    signed['target'] = str(composed['target'])
+    signed['levels_source'] = 'structure_target'
+    signed['sent_at_utc'] = now.astimezone(timezone.utc).isoformat()
+    signed['provider_signature'] = sign(signed, secret)
+    return signed
 
 
 def map_c2_close_to_ticket(
@@ -320,6 +370,7 @@ def run_once(
     dry_run: bool = True,
     queue_dir: Path | None = None,
     now: datetime | None = None,
+    bars_fn=None,
 ) -> dict[str, Any]:
     queue_dir = queue_dir or _QUEUE_DIR
     blocked = demo_ingest_blocked_reason()
@@ -354,6 +405,7 @@ def run_once(
             'note': 'no_active_orders_report',
         }
     secret = os.environ['SIGNAL_COPY_SECRET']
+    stamp = now or datetime.now(timezone.utc)
     enqueued = 0
     skipped: list[dict[str, str]] = []
     dedupe = load_dedupe_ids(root)
@@ -368,7 +420,13 @@ def run_once(
             skipped.append({'strategy_id': sid, 'reason': 'ALREADY_QUEUED'})
             continue
         try:
-            body = sign_platform_ticket(body, secret, root)
+            body = sign_c2_entry_ticket(
+                body,
+                secret,
+                root,
+                now=stamp,
+                bars_fn=bars_fn,
+            )
         except Exception as exc:
             skipped.append({'strategy_id': sid, 'reason': _c2_levels_skip_reason(exc)})
             continue

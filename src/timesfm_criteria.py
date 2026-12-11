@@ -198,6 +198,44 @@ def _orb_setup_for_side(cand: dict[str, Any], want: str) -> Any:
     return None
 
 
+def orb_execution_setup_for_forecast(
+    row: dict[str, Any],
+    day_report: dict[str, Any] | None,
+    *,
+    session_today: str | None = None,
+) -> dict[str, float] | None:
+    if not day_report or not isinstance(row, dict):
+        return None
+    today = session_today if session_today is not None else _ny_session_today()
+    report_session = _report_session(day_report)
+    if not report_session or report_session != today:
+        return None
+    sym = str(row.get('symbol') or '').upper()
+    direction = str(row.get('direction') or 'flat').lower()
+    if direction not in ('up', 'down'):
+        return None
+    want = 'LONG' if direction == 'up' else 'SHORT'
+    for cand in day_report.get('candidates') or []:
+        if not isinstance(cand, dict):
+            continue
+        if str(cand.get('symbol') or '').upper() != sym:
+            continue
+        if _orb_na_blockers(list(cand.get('blockers') or [])):
+            return None
+        setup = _orb_setup_for_side(cand, want)
+        if not isinstance(setup, dict):
+            return None
+        try:
+            return {
+                'opening_range_high': float(setup['opening_range_high']),
+                'opening_range_low': float(setup['opening_range_low']),
+                'confirmation_close': float(setup['confirmation_close']),
+            }
+        except (KeyError, TypeError, ValueError):
+            return None
+    return None
+
+
 def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> str:
     if not day_report:
         return 'na'
@@ -365,9 +403,12 @@ def score_timesfm_suggestion(
     dashboard_root: Path | None = None,
 ) -> dict[str, Any]:
     try:
+        from timesfm_scan import apply_orb_ticket_overlay  # noqa: PLC0415
+
+        row = apply_orb_ticket_overlay(dict(row), dashboard_root)
         direction = str(row.get('direction') or 'up')
         side = 'buy' if direction == 'up' else 'sell'
-        entry_f = float(row.get('last_close') or 0)
+        entry_f = float(row.get('ticket_entry') or row.get('last_close') or 0)
         op = dict(operation or {'min_reward_risk': 2.0})
         signal: dict[str, Any] = {
             'symbol': row.get('symbol'),
@@ -375,13 +416,9 @@ def score_timesfm_suggestion(
             'entry': str(entry_f),
             'strategy_key': 'signal_copy',
         }
-        stop_pct = op.get('stop_pct')
-        if stop_pct is not None:
-            from timesfm_scan import ticket_levels_for_side  # noqa: PLC0415
-
-            stop, target, _rr = ticket_levels_for_side(entry_f, float(stop_pct), side)
-            signal['stop'] = str(stop)
-            signal['target'] = str(target)
+        if row.get('ticket_stop') is not None and row.get('ticket_target') is not None:
+            signal['stop'] = str(row['ticket_stop'])
+            signal['target'] = str(row['ticket_target'])
         annotation = {'agreement': 'sem_previsao', 'as_of': as_of}
         ctx = build_context(
             signal=signal,

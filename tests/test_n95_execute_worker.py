@@ -100,13 +100,49 @@ def _size_one(_row, *, fx, load=None, dashboard_root=None):
 
 
 def _enqueue_manual(dashboard: Path, wh: Path) -> Path:
+    from signal_copy import sign
+
     q = wh / 'pending'
     q.mkdir(parents=True, exist_ok=True)
-    env = _env_no_ledger(dashboard)
-    with patch.dict(os.environ, env, clear=True):
-        with patch('timesfm_scan.size_with_upstream', side_effect=_size_one):
-            _enqueue_manual_ticket(dashboard, 'AAPL', queue_dir=q)
-    return next(q.glob('*.json'))
+    now = datetime.now(timezone.utc)
+    body = {
+        'provider': 'timesfm_manual',
+        'levels_source': 'timesfm_manual',
+        'strategy_key': 'signal_copy',
+        'signal_id': 'tfmm-AAPL-B-fixture',
+        'symbol': 'AAPL',
+        'side': 'buy',
+        'asset_class': 'us_equity',
+        'market': 'US_EQUITY',
+        'sent_at_utc': now.isoformat(),
+        'entry': '100.0',
+        'stop': '98.75',
+        'target': '102.5',
+        'quantity': 1,
+        'ttl_seconds': 30,
+        'provider_signature': sign(
+            {
+                'provider': 'timesfm_manual',
+                'levels_source': 'timesfm_manual',
+                'strategy_key': 'signal_copy',
+                'signal_id': 'tfmm-AAPL-B-fixture',
+                'symbol': 'AAPL',
+                'side': 'buy',
+                'asset_class': 'us_equity',
+                'market': 'US_EQUITY',
+                'sent_at_utc': now.isoformat(),
+                'entry': '100.0',
+                'stop': '98.75',
+                'target': '102.5',
+                'quantity': 1,
+                'ttl_seconds': 30,
+            },
+            SECRET,
+        ),
+    }
+    path = q / 'fixture-manual.json'
+    path.write_text(json.dumps(body), encoding='utf-8')
+    return path
 
 
 class N95ExecuteWorkerTests(unittest.TestCase):
@@ -216,10 +252,9 @@ class N95ExecuteWorkerTests(unittest.TestCase):
                 with patch('market_defer._fresh_price_us', return_value=(188.0, None)):
                     with patch('market_defer._resize_qty', return_value=(1, None)):
                         outcomes = release_deferred_when_open(queue, env=env)
-            self.assertEqual(outcomes[0]['status'], 'released')
-            body = json.loads(list(queue.glob('*.json'))[0].read_text(encoding='utf-8'))
-            self.assertEqual(body['entry'], '188.0')
-            self.assertEqual(body['provider'], 'timesfm_manual')
+            self.assertEqual(outcomes[0]['status'], 'discarded')
+            self.assertEqual(outcomes[0]['reason'], 'STRUCTURE_PARAMS_UNSET')
+            self.assertEqual(list(queue.glob('*.json')), [])
 
     def test_kill_switch_rejects_without_broker(self):
         dashboard, wh, pending = self._layout()

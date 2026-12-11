@@ -34,6 +34,12 @@
 | F-026 | N62 | M | N62.6 incompleto: `docs/REQUIREMENTS.md` sem critério Feature 9 Inbox pérola; ROADMAP N62 tasks `[ ]` | corrigido — REQUIREMENTS 0.7.8 + aceite N62 (ROADMAP closeout via sprint-finalizer) |
 | CQ-003 | N55 | L | `_unique_tradingview_origins` não filtra por `source` quando o campo existe | deferido |
 | CQ-004 | N55 | M | Redesign lock/cooldown live-criteria (threading + persistência) | deferido |
+| F-027 | N93 | M | SL/TP padrão da operação só preenche tickets C2 (`sign_platform_ticket`); sinal TradingView sem stop/alvo segue recusado em `INVALID_PRICE_OR_QTY`, sem teste | corrigido — `test_n93_qa_findings_f027_f031.F027TradingViewOperationFillTests` |
+| F-028 | N93 | M | Risco % sem teste em `short_size`, `timesfm_scan.size_with_upstream`, `paper_gateway` e nocional fixo; `PRINCIPAL_FALLBACK` no resultado da ordem sem teste | corrigido — `F028RiskPercentSizingTests + test_n93_qa_f028_bracket_notional` |
+| F-029 | N93 | M | Nenhum teste prova que ticket C2 com alvo 2R recebe `paper_allowed` em `evaluate_signed_signal` (E2E mocka `process_after_gate_b`) | corrigido — `F029C2GateBPaperAllowedTests` |
+| F-030 | N93 | M | X/Y por ordem só vai para o journal; tabela «Anotações nas ordens» mostra só concordância; campos do journal sem teste | corrigido — `F030JournalAndPanelCriteriaTests` |
+| F-031 | N93 | M | Ranking das sugestões no painel: lado = direção da própria previsão (concordância sempre pass) e R:R sempre `na`; X do painel diverge do worker; teste não confere ordem nem segunda tabela | corrigido — `F031SuggestionRankingTests` |
+| F-032 | N93 | L | Dívida N93. N96 tratou: rótulos PT (motivo, direção, status), POST operação recusa NaN/inf/negativo/null de alvo com 400, testes ORB/momentum/percentual 1/2, fila automática não grava abaixo do mínimo, saves recarregam. Aberto: teto percentual de `risk_pct` (decisão do operador) | aberto |
 
 ## Notas
 

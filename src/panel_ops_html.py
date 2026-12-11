@@ -1084,10 +1084,13 @@ def _suggestion_direction_base(forecast: dict[str, Any]) -> dict[str, Any] | Non
     if direction not in ('up', 'down'):
         return None
     side = 'sell' if direction == 'down' else 'buy'
+    entry_raw = forecast.get('ticket_entry')
+    if entry_raw is None:
+        entry_raw = forecast['last_close']
     return {
         'side': side,
         'side_label': _suggestion_side_label_pt(direction),
-        'entry': round(float(forecast['last_close']), 2),
+        'entry': round(float(entry_raw), 2),
     }
 
 
@@ -1095,21 +1098,31 @@ def _suggestion_ticket_priced(
     forecast: dict[str, Any],
     base: dict[str, Any],
     *,
-    stop_pct: float,
     dashboard_root: Path | None,
     fx: float,
-) -> dict[str, Any] | None:
-    from timesfm_scan import size_with_upstream, ticket_levels_for_side  # noqa: PLC0415
+) -> dict[str, Any]:
+    from timesfm_scan import size_with_upstream  # noqa: PLC0415
 
-    entry = float(forecast['last_close'])
-    stop, target, rr = ticket_levels_for_side(entry, float(stop_pct), str(base['side']))
-    qty, _err = size_with_upstream(
+    qty, err = size_with_upstream(
         forecast,
         fx=fx,
         dashboard_root=dashboard_root,
     )
     if qty is None:
-        return None
+        return {'disabled': True, 'block_reason': err or 'NO_SIZE'}
+    stop_raw = forecast.get('ticket_stop')
+    target_raw = forecast.get('ticket_target')
+    if stop_raw is None or target_raw is None:
+        return {'disabled': True, 'block_reason': 'NO_STRUCTURE'}
+    stop = float(stop_raw)
+    target = float(target_raw)
+    entry_raw = forecast.get('ticket_entry')
+    if entry_raw is None:
+        entry_raw = forecast['last_close']
+    entry = float(entry_raw)
+    from gate_b_risk import reward_risk_ratio_cents  # noqa: PLC0415
+
+    rr = float(reward_risk_ratio_cents(entry, stop, target))
     return {
         'stop': round(stop, 2),
         'target': round(target, 2),
@@ -1128,53 +1141,44 @@ def _suggestion_ticket_fields(
     dash = block.get('dashboard_root')
     root = Path(str(dash)) if dash else None
     if forecast is None:
-        return {'disabled': True, 'stop_empty': True}
+        return {'disabled': True, 'block_reason': 'NO_STRUCTURE'}
+    from timesfm_scan import apply_orb_ticket_overlay  # noqa: PLC0415
+
+    forecast = apply_orb_ticket_overlay(dict(forecast), root)
     base = _suggestion_direction_base(forecast)
     if base is None:
-        return {'disabled': True, 'stop_empty': False}
-    out: dict[str, Any] = {
-        **base,
-        'disabled': True,
-        'stop_empty': False,
-        'fx_missing': False,
-    }
-    stop_pct = None
-    if root is not None:
-        try:
-            from operation_params import effective_stop_pct  # noqa: PLC0415
+        return {'disabled': True, 'block_reason': 'NOT_DIRECTIONAL'}
+    from timesfm_scan import _fx_from_env, suggestion_ticket_block_reason  # noqa: PLC0415
 
-            stop_pct = effective_stop_pct(root)
-        except Exception:
-            stop_pct = None
-    if stop_pct is None:
-        out['stop_empty'] = True
-        return out
-    from timesfm_scan import _fx_from_env  # noqa: PLC0415
-
+    block = suggestion_ticket_block_reason(root, forecast)
+    queue_only_block = block == 'STRUCTURE_QUEUE_DISABLED'
+    if block is not None and not queue_only_block:
+        return {**base, 'disabled': True, 'block_reason': block}
     fx, _fx_err = _fx_from_env()
     if fx is None:
-        out['fx_missing'] = True
-        return out
+        return {**base, 'disabled': True, 'block_reason': 'FX_MISSING'}
     try:
         priced = _suggestion_ticket_priced(
             forecast,
             base,
-            stop_pct=float(stop_pct),
             dashboard_root=root,
             fx=float(fx),
         )
-        if priced is None:
-            return out
-        out.update(priced)
+        out: dict[str, Any] = {**base, **priced}
+        if out.get('disabled') and not out.get('block_reason'):
+            out['block_reason'] = 'NO_SIZE'
+        if queue_only_block:
+            out['disabled'] = True
+            out['block_reason'] = block
         return out
-    except Exception:
-        return out
+    except Exception as exc:
+        return {**base, 'disabled': True, 'block_reason': f'SIZE_ERROR:{type(exc).__name__}'}
 
 
 def _suggestion_price_columns(ticket: dict[str, Any]) -> tuple[Any, ...]:
     lado = ticket.get('side_label') or '—'
     entrada = ticket.get('entry', '—')
-    if ticket.get('stop_empty') or ticket.get('fx_missing') or ticket.get('disabled'):
+    if ticket.get('disabled'):
         return lado, entrada, '—', '—', '—', '—'
     return (
         lado,
@@ -1221,8 +1225,11 @@ def _suggestion_table_html(
                 dash_cell = '—'
         price_cells = _suggestion_price_columns(ticket)
         disabled = ' disabled' if ticket.get('disabled', True) else ''
+        btn_title = ''
+        if ticket.get('disabled') and ticket.get('block_reason'):
+            btn_title = f' title="{esc(_criteria_reason_pt(ticket.get("block_reason")))}"'
         data_attrs = ''
-        if not ticket.get('disabled') and not ticket.get('stop_empty'):
+        if not ticket.get('disabled'):
             data_attrs = (
                 f' data-side-label="{esc(ticket["side_label"])}"'
                 f' data-entry="{esc(ticket["entry"])}"'
@@ -1246,7 +1253,7 @@ def _suggestion_table_html(
             f'<td class="muted">{esc(crit)}</td>'
             f'<td title="{esc(motivo_title)}">{esc(motivo)}</td>'
             f'<td class="timesfm-situation">{esc(dash_cell)}</td>'
-            f'<td><button type="button" class="btn-timesfm-execute"{disabled}>'
+            f'<td><button type="button" class="btn-timesfm-execute"{disabled}{btn_title}>'
             'Executar ordem</button></td></tr>'
         )
     return (
@@ -1258,20 +1265,6 @@ def _suggestion_table_html(
         f'</tr></thead><tbody>{"".join(body_rows)}</tbody></table>'
         f'<p class="muted">{esc(_CRITERIA_TABLE_LEGEND)}</p>'
     )
-
-
-def _timesfm_stop_empty_hint(block: dict[str, Any]) -> str:
-    dash = block.get('dashboard_root')
-    if not dash:
-        return ''
-    try:
-        from operation_params import effective_stop_pct  # noqa: PLC0415
-
-        if effective_stop_pct(Path(str(dash))) is not None:
-            return ''
-    except Exception:
-        return ''
-    return '<p class="muted">preencha Stop (%)</p>'
 
 
 def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
@@ -1314,7 +1307,6 @@ def _timesfm_suggestion_tables(block: dict[str, Any]) -> str:
             parts.append(
                 f'<p class="muted">{skipped} símbolos sem previsão nesta varredura.</p>'
             )
-    parts.append(_timesfm_stop_empty_hint(block))
     parts.append(_timesfm_fx_missing_hint())
     parts.append(
         '<p class="muted">Na fila não é execução na corretora.</p>',
@@ -1340,10 +1332,12 @@ async function saveOperationSettings(ev){
   const form=document.getElementById('operation-settings-form');
   if(!form)return;
   const payload={
-    stop_pct:form.stop_pct.value===''?null:Number(form.stop_pct.value),
     target_r:form.target_r.value===''?2:Number(form.target_r.value),
     min_reward_risk:form.min_reward_risk.value===''?2:Number(form.min_reward_risk.value),
-    risk_pct:form.risk_pct.value===''?null:Number(form.risk_pct.value)};
+    risk_pct:form.risk_pct.value===''?null:Number(form.risk_pct.value),
+    structure_pivot_bars:form.structure_pivot_bars.value===''?null:parseInt(form.structure_pivot_bars.value,10),
+    structure_atr_k:form.structure_atr_k.value===''?null:Number(form.structure_atr_k.value),
+    structure_queue_enabled:form.structure_queue_enabled.checked};
   const res=await fetch('/api/operation/settings',{
     method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
     body:JSON.stringify(payload)});
@@ -1427,7 +1421,15 @@ document.querySelectorAll('.btn-timesfm-execute').forEach(function(btn){
 
 _CRITERIA_REASON_PT: dict[str, str] = {
     'CRITERIA_NOT_SET': 'critérios vazios: só sugestão',
-    'STOP_NOT_SET': 'stop vazio: só sugestão',
+    'STRUCTURE_PARAMS_UNSET': 'parâmetros de estrutura não definidos',
+    'STRUCTURE_ATR_K_UNSET': 'folga ATR (K) não definida',
+    'STRUCTURE_QUEUE_DISABLED': 'fila estrutural ainda não liberada',
+    'NO_STRUCTURE': 'estrutura indisponível',
+    'STOP_IN_MODEL_BAND': 'stop dentro da faixa do modelo',
+    'STOP_TOO_TIGHT': 'stop curto demais',
+    'REWARD_RISK_BELOW_MIN': 'relação abaixo do mínimo',
+    'FX_MISSING': 'câmbio ausente',
+    'NO_SIZE': 'tamanho recusado',
     'NOT_DIRECTIONAL': 'direção indefinida',
     'MARKET_NOT_PAPER': 'mercado fora do paper',
     'BELOW_MIN_MOVE': 'movimento abaixo do mínimo',
@@ -1542,21 +1544,27 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
 
 def _operation_settings_form(block: dict[str, Any]) -> str:
     operation = block.get('operation') if isinstance(block.get('operation'), dict) else {}
-    stop_pct = '' if operation.get('stop_pct') is None else esc(operation.get('stop_pct'))
     target_r = esc(operation.get('target_r') if operation.get('target_r') is not None else 2)
     min_rr = esc(operation.get('min_reward_risk') if operation.get('min_reward_risk') is not None else 2)
     risk_pct = '' if operation.get('risk_pct') is None else esc(operation.get('risk_pct'))
+    pivot = '' if operation.get('structure_pivot_bars') is None else esc(operation.get('structure_pivot_bars'))
+    atr_k = '' if operation.get('structure_atr_k') is None else esc(operation.get('structure_atr_k'))
+    queue_on = '' if not operation.get('structure_queue_enabled') else 'checked'
     return (
         '<h2>Operação</h2>'
         '<form id="operation-settings-form">'
-        '<label>Stop (%) '
-        f'<input name="stop_pct" type="number" step="any" value="{stop_pct}"></label><br>'
         '<label>Alvo (R) '
         f'<input name="target_r" type="number" step="any" value="{target_r}"></label><br>'
         '<label>Relação mínima '
         f'<input name="min_reward_risk" type="number" step="any" value="{min_rr}"></label><br>'
         '<label>Risco por operação (% equity paper) '
         f'<input name="risk_pct" type="number" step="any" value="{risk_pct}"></label><br>'
+        '<label>Barras de pivô (1h, cada lado) '
+        f'<input name="structure_pivot_bars" type="number" step="1" value="{pivot}"></label><br>'
+        '<label>Folga ATR (K) '
+        f'<input name="structure_atr_k" type="number" step="any" value="{atr_k}"></label><br>'
+        f'<label><input type="checkbox" name="structure_queue_enabled" {queue_on}> '
+        'Liberar fila estrutural (paper)</label><br>'
         '<button type="submit" class="btn btn-outline">Salvar operação</button>'
         '</form>'
     )

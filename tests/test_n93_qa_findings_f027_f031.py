@@ -41,6 +41,33 @@ OPEN_UTC = datetime(2026, 10, 28, 19, 0, tzinfo=timezone.utc)
 FX = Decimal('5')
 
 
+def _c2_fixture_bars(_symbol: str) -> list[dict[str, float]]:
+    return [
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 60, 'l': 50, 'c': 55},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 160, 'l': 140, 'c': 150},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+    ]
+
+
+def _f029_structure_settings(root: Path) -> None:
+    op.save_settings(
+        root,
+        {
+            'target_r': 2.0,
+            'min_reward_risk': 0.5,
+            'structure_pivot_bars': 2,
+            'structure_atr_k': 1.0,
+        },
+    )
+
+
 def _env_no_ledger(**extra):
     env = {k: v for k, v in os.environ.items() if k != 'LEDGER_DATABASE_URL'}
     env.update(extra)
@@ -84,9 +111,10 @@ class F027TradingViewOperationFillTests(unittest.TestCase):
                 status, body = ingest(payload, WEBHOOK_TOKEN, pending, now=OPEN_UTC)
             self.assertEqual(status, 202, body)
             ticket = _read_queued(pending)
-            self.assertEqual(ticket.get('target'), '102.00')
-            self.assertEqual(ticket.get('levels_source'), 'operation_defaults')
-            self.assertEqual(validate(ticket, SECRET, FX, now=OPEN_UTC), [])
+            self.assertEqual(ticket.get('stop'), '99')
+            self.assertFalse(ticket.get('target'))
+            self.assertTrue(ticket.get('needs_levels'))
+            self.assertNotEqual(ticket.get('levels_source'), 'operation_defaults')
 
     def test_neither_stop_nor_target_filled_when_operation_stop_pct_long(self):
         with tempfile.TemporaryDirectory() as d:
@@ -99,9 +127,9 @@ class F027TradingViewOperationFillTests(unittest.TestCase):
                 status, body = ingest(payload, WEBHOOK_TOKEN, pending, now=OPEN_UTC)
             self.assertEqual(status, 202, body)
             ticket = _read_queued(pending)
-            self.assertTrue(ticket.get('stop'))
-            self.assertTrue(ticket.get('target'))
-            self.assertEqual(validate(ticket, SECRET, FX, now=OPEN_UTC), [])
+            self.assertFalse(ticket.get('stop'))
+            self.assertFalse(ticket.get('target'))
+            self.assertTrue(ticket.get('needs_levels'))
 
     def test_neither_stop_nor_target_filled_when_operation_stop_pct_short(self):
         with tempfile.TemporaryDirectory() as d:
@@ -118,9 +146,9 @@ class F027TradingViewOperationFillTests(unittest.TestCase):
                 status, body = ingest(payload, WEBHOOK_TOKEN, pending, now=OPEN_UTC)
             self.assertEqual(status, 202, body)
             ticket = _read_queued(pending)
-            self.assertTrue(ticket.get('stop'))
-            self.assertTrue(ticket.get('target'))
-            self.assertEqual(validate(ticket, SECRET, FX, now=OPEN_UTC), [])
+            self.assertFalse(ticket.get('stop'))
+            self.assertFalse(ticket.get('target'))
+            self.assertTrue(ticket.get('needs_levels'))
 
     def test_present_stop_and_target_unchanged(self):
         with tempfile.TemporaryDirectory() as d:
@@ -156,11 +184,15 @@ class F027TradingViewOperationFillTests(unittest.TestCase):
             root = Path(d)
             pending = root / 'pending'
             pending.mkdir()
+            op.save_settings(root, {'stop_pct': None})
             payload = _tv_base(signal_id='TV-NO-STOP', entry='100', target='104')
             with _patch_env(SIGNAL_COPY_SECRET=SECRET, DASHBOARD_ROOT=str(root)):
                 status, body = ingest(payload, WEBHOOK_TOKEN, pending, now=OPEN_UTC)
-            self.assertEqual(status, 422)
-            self.assertEqual(body.get('reason'), 'INVALID_PRICE_OR_QTY')
+            self.assertEqual(status, 202, body)
+            ticket = _read_queued(pending)
+            self.assertFalse(ticket.get('stop'))
+            self.assertEqual(ticket.get('target'), '104')
+            self.assertTrue(ticket.get('needs_levels'))
 
 
 class F028RiskPercentSizingTests(unittest.TestCase):
@@ -187,6 +219,8 @@ class F028RiskPercentSizingTests(unittest.TestCase):
             'expected_move_pct': 5.0,
             'band_pct': 2.0,
             'last_close': 100.0,
+            'ticket_stop': 99.0,
+            'ticket_target': 102.0,
         }
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
@@ -354,7 +388,7 @@ def _c2_conn_factory(store):
 
 
 class F029C2GateBPaperAllowedTests(unittest.TestCase):
-    def _run_c2_pending(self, row, root, queue):
+    def _run_c2_pending(self, row, root, queue, *, bars_fn=None):
         from panel_ops_data import upsert_signal_provider_approval
 
         store = {'signal_provider_approvals': {}}
@@ -383,7 +417,13 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
                 'c2_demo_ingest.fetch_control_flags',
                 return_value={'demo_operation_on': True, 'kill_switch_on': False},
             ):
-                out = c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
+                out = c2ingest.run_once(
+                    root,
+                    conn_factory=cf,
+                    dry_run=False,
+                    queue_dir=queue,
+                    bars_fn=bars_fn or _c2_fixture_bars,
+                )
         self.assertEqual(out['enqueued'], 1)
         return next(queue.glob('*.json'))
 
@@ -406,10 +446,11 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
             root = Path(d)
             queue = root / 'webhooks' / 'pending'
             queue.mkdir(parents=True)
-            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            _f029_structure_settings(root)
             pending = self._run_c2_pending(row, root, queue)
             ticket = json.loads(pending.read_text(encoding='utf-8'))
-            self.assertEqual(ticket.get('target'), '102.00')
+            self.assertEqual(ticket.get('levels_source'), 'structure_target')
+            self.assertEqual(ticket.get('target'), '160.0')
             proc_env = _env_no_ledger(
                 SIGNAL_COPY_SECRET=C2_INGEST_SECRET,
                 TV_QUEUE_DIR=str(queue),
@@ -433,7 +474,7 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
                                     process_one(pending)
         self.assertTrue(decisions)
         self.assertEqual(decisions[0].get('decision'), 'paper_allowed')
-        self.assertEqual(decisions[0].get('target') or ticket.get('target'), '102.00')
+        self.assertEqual(decisions[0].get('target') or ticket.get('target'), '160.0')
 
     def test_c2_short_without_target_gate_b_paper_allowed(self):
         row = {
@@ -455,10 +496,11 @@ class F029C2GateBPaperAllowedTests(unittest.TestCase):
             root = Path(d)
             queue = root / 'webhooks' / 'pending'
             queue.mkdir(parents=True)
-            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            _f029_structure_settings(root)
             pending = self._run_c2_pending(row, root, queue)
             ticket = json.loads(pending.read_text(encoding='utf-8'))
-            self.assertEqual(str(ticket.get('target')), '90.0')
+            self.assertEqual(ticket.get('levels_source'), 'structure_target')
+            self.assertEqual(str(ticket.get('target')), '50.0')
             proc_env = _env_no_ledger(
                 SIGNAL_COPY_SECRET=C2_INGEST_SECRET,
                 TV_QUEUE_DIR=str(queue),
@@ -640,21 +682,26 @@ class F031SuggestionRankingTests(unittest.TestCase):
         items = {it['id']: it['status'] for it in ranked[0]['scored']['items']}
         self.assertEqual(items.get('timesfm_agreement'), 'na')
 
-    def test_suggestion_rr_from_ticket_levels_when_stop_pct_set(self):
-        block = self._block(
-            [
-                {
-                    'symbol': 'AAPL',
-                    'market': 'US_EQUITY',
-                    'last_close': 100,
-                    'expected_move_pct': 5,
-                    'band_pct': 2,
-                    'direction': 'up',
-                }
-            ],
-            stop_pct=1.0,
-        )
-        ranked = _rank_forecast_suggestions(block)
+    def test_suggestion_rr_from_explicit_ticket_levels(self):
+        forecast = {
+            'symbol': 'AAPL',
+            'market': 'US_EQUITY',
+            'last_close': 100,
+            'expected_move_pct': 5,
+            'band_pct': 2,
+            'direction': 'up',
+        }
+        block_pct_only = self._block([forecast], stop_pct=1.0)
+        ranked_na = _rank_forecast_suggestions(block_pct_only)
+        items_na = {it['id']: it['status'] for it in ranked_na[0]['scored']['items']}
+        self.assertEqual(items_na.get('reward_risk'), 'na')
+        forecast_levels = {
+            **forecast,
+            'ticket_stop': 99,
+            'ticket_target': 102,
+        }
+        block_levels = self._block([forecast_levels], stop_pct=1.0)
+        ranked = _rank_forecast_suggestions(block_levels)
         items = {it['id']: it['status'] for it in ranked[0]['scored']['items']}
         self.assertIn('reward_risk', items)
         self.assertNotEqual(items['reward_risk'], 'na')

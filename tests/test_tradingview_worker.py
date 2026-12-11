@@ -1,12 +1,17 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from signal_copy import sign
+from gate_b_test_clock import patch_worker_gate_b_session
 from tradingview_worker import BASE, process_one
 
 
@@ -27,6 +32,11 @@ class TradingviewWorkerDeferTests(unittest.TestCase):
                 'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
                 'ALPACA_API_KEY': 'k',
                 'ALPACA_SECRET_KEY': 's',
+                'UPSTREAM_DIR': os.environ.get(
+                    'UPSTREAM_DIR',
+                    '/home/igor/cursor/trading-lab/vendor/day-trader-skill',
+                ),
+                'DASHBOARD_ROOT': os.environ.get('DASHBOARD_ROOT', '/tmp/tv-worker-dashboard'),
             },
             clear=False,
         )
@@ -77,26 +87,28 @@ class TradingviewWorkerDeferTests(unittest.TestCase):
 
     def test_open_market_calls_gate_b(self):
         path = self._signed()
-        with patch('tradingview_worker.is_us_market_open', return_value=True):
-            with patch(
-                'tradingview_worker.process_after_gate_b',
-                return_value={'status': 'BLOCKED', 'reasons': ['RISK'], 'orders_sent': 0},
-            ) as gate:
-                process_one(path)
+        with patch_worker_gate_b_session():
+            with patch('tradingview_worker.is_us_market_open', return_value=True):
+                with patch(
+                    'tradingview_worker.process_after_gate_b',
+                    return_value={'status': 'BLOCKED', 'reasons': ['RISK'], 'orders_sent': 0},
+                ) as gate:
+                    process_one(path)
         gate.assert_called_once()
 
     def test_criteria_exception_fail_open_without_minimum(self):
         path = self._signed()
-        with patch('tradingview_worker.is_us_market_open', return_value=True):
-            with patch(
-                'timesfm_scan.load_snapshot',
-                side_effect=RuntimeError('criteria-boom'),
-            ):
+        with patch_worker_gate_b_session():
+            with patch('tradingview_worker.is_us_market_open', return_value=True):
                 with patch(
-                    'tradingview_worker.process_after_gate_b',
-                    return_value={'status': 'QUEUED', 'orders_sent': 0},
-                ) as gate:
-                    result = process_one(path)
+                    'timesfm_scan.load_snapshot',
+                    side_effect=RuntimeError('criteria-boom'),
+                ):
+                    with patch(
+                        'tradingview_worker.process_after_gate_b',
+                        return_value={'status': 'QUEUED', 'orders_sent': 0},
+                    ) as gate:
+                        result = process_one(path)
         gate.assert_called_once()
         self.assertNotEqual(result.get('reasons'), ['TIMESFM_CRITERIA_UNAVAILABLE'])
 

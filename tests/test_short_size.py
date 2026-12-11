@@ -1,7 +1,13 @@
 import unittest
 from decimal import Decimal
 
-from short_size import cent_reward_risk, short_exit_levels, size_short_trade
+from short_size import (
+    cent_reward_risk,
+    short_exit_from_prices,
+    short_exit_levels,
+    size_short_trade,
+    _floor_cent,
+)
 
 
 class ShortSizeTests(unittest.TestCase):
@@ -19,6 +25,21 @@ class ShortSizeTests(unittest.TestCase):
         qty, err = size_short_trade(plan, Decimal('5'))
         self.assertIsNone(qty)
         self.assertEqual(err, 'INVALID_SHORT_GEOMETRY')
+
+    def test_short_exit_from_prices_keeps_structural_target(self):
+        entry = 140.0
+        stop = 187.5
+        target = 50.0
+        _, target_px, rr = short_exit_from_prices(
+            entry,
+            stop,
+            target,
+            target_r=2.0,
+            min_rr=2.0,
+            min_risk_pct=0.05,
+        )
+        self.assertEqual(target_px, _floor_cent(target))
+        self.assertLess(rr + 1e-9, 2.0)
 
     def test_short_exit_levels_rr_on_awkward_prices(self):
         for entry, pct in ((187.37, 1.3), (99.99, 0.55), (12.345, 2.25)):

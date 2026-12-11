@@ -1,11 +1,13 @@
 """Process authenticated queued TradingView signals: Gate B then paper queue (no broker by default)."""
 import argparse
 import fcntl
+import hmac
 import json
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from typing import Any, Callable
 
 from gate_b_risk import broker_open_positions, evaluate_signed_signal
 from market_defer import (
@@ -16,14 +18,109 @@ from market_defer import (
 )
 from paper_audit import get_json
 from paper_gateway_queue import process_after_gate_b
-from signal_copy import validate
+from signal_copy import sign, signal_ttl_errors, validate
 from paper_audit import validate_env
 
 BASE=Path(os.environ.get('TV_QUEUE_DIR','/app/reports/webhooks/pending'))
 
+BarsFn = Callable[[str], list[dict[str, float]]]
+
 
 def _dashboard_root() -> Path:
     return Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
+
+
+def _bars_for_symbol(symbol: str, *, market: str | None = None) -> list[dict[str, float]]:
+    from timesfm_series import bars_for  # noqa: PLC0415
+
+    mkt = str(market or 'US_EQUITY').strip().upper()
+    sym = str(symbol or '').strip().upper()
+    bars, reason = bars_for(mkt, sym)
+    if bars is None:
+        raise ValueError(reason or 'NO_STRUCTURE_BARS')
+    return bars
+
+
+def _verify_queued_hmac(obj: dict[str, Any], secret: str) -> list[str]:
+    sig = str(obj.get('provider_signature') or '')
+    if not secret or len(secret) < 24 or not sig:
+        return ['AUTH_FAILED']
+    if not hmac.compare_digest(sig, sign(obj, secret)):
+        return ['AUTH_FAILED']
+    return []
+
+
+def _apply_structural_levels(
+    obj: dict[str, Any],
+    root: Path,
+    *,
+    bars_fn: BarsFn | None = None,
+) -> list[str]:
+    from gate_b_session import market_from_signal  # noqa: PLC0415
+    from operation_params import _has_price, load_settings  # noqa: PLC0415
+    from timesfm_scan import compose_structural_levels, forecast_band_for_symbol  # noqa: PLC0415
+
+    settings = load_settings(root)
+    sym = str(obj.get('symbol') or '')
+    mkt = market_from_signal(obj)
+    fetch = bars_fn or (lambda s: _bars_for_symbol(s, market=mkt))
+    try:
+        bars = fetch(sym)
+    except Exception:
+        return ['NO_STRUCTURE_BARS']
+    if not bars:
+        return ['NO_STRUCTURE_BARS']
+    has_stop = _has_price(obj.get('stop'))
+    has_target = _has_price(obj.get('target'))
+    stop_ref, q90_max = None, None
+    if not has_stop:
+        stop_ref, q90_max = forecast_band_for_symbol(root, sym)
+    composed = compose_structural_levels(
+        bars,
+        side=str(obj.get('side') or 'buy'),
+        entry=float(obj['entry']),
+        pivot_bars=settings.get('structure_pivot_bars'),
+        structure_atr_k=settings.get('structure_atr_k'),
+        target_r=float(settings.get('target_r') or 2.0),
+        min_rr=float(settings.get('min_reward_risk') or 2.0),
+        stop_ref=stop_ref,
+        q90_max=q90_max,
+        target_only=has_stop and not has_target,
+    )
+    reason = composed.get('reason')
+    if reason:
+        return [str(reason)]
+    if not has_stop:
+        obj['stop'] = str(round(float(composed['stop']), 4))
+        obj['target'] = str(round(float(composed['target']), 4))
+        obj['levels_source'] = 'structure_1h'
+    elif not has_target:
+        obj['target'] = str(round(float(composed['target']), 4))
+        obj['levels_source'] = 'structure_target'
+    return []
+
+
+def _finalize_queued_levels(
+    obj: dict[str, Any],
+    secret: str,
+    root: Path,
+    *,
+    now: datetime,
+    bars_fn: BarsFn | None = None,
+) -> list[str]:
+    errs = _verify_queued_hmac(obj, secret)
+    if errs:
+        return errs
+    if obj.get('needs_levels'):
+        errs = signal_ttl_errors(obj, now=now)
+        if errs:
+            return errs
+        errs = _apply_structural_levels(obj, root, bars_fn=bars_fn)
+        if errs:
+            return errs
+        obj.pop('needs_levels', None)
+        obj['provider_signature'] = sign(obj, secret)
+    return []
 
 
 def _principal_fallback_meta(root: Path, env: dict[str, str]) -> list[str]:
@@ -70,8 +167,72 @@ def _timesfm_annotation(obj, crit_result: dict | None):
     return out
 
 
+def _blocked_result(errs: list[str]) -> dict[str, Any]:
+    return {'status': 'BLOCKED', 'reasons': errs, 'orders_sent': 0}
+
+
+def _continue_after_validate(
+    obj: dict[str, Any],
+    path,
+    fx: Decimal,
+    crit_result_holder: list,
+    principal_notes_holder: list,
+) -> dict[str, Any]:
+    if not obj.get('strategy_key'):
+        provider = str(obj.get('provider', '')).lower()
+        if provider == 'tradingview':
+            obj['strategy_key'] = 'signal_copy'
+    from timesfm_criteria import evaluate_signal_criteria  # noqa: PLC0415
+    from timesfm_scan import load_settings as load_tf_settings  # noqa: PLC0415
+
+    root = _dashboard_root()
+    try:
+        crit_result = evaluate_signal_criteria(obj, root)
+    except Exception:
+        minimum = load_tf_settings(root).get('min_criteria')
+        if minimum is not None:
+            crit_result = {
+                'pass': False,
+                'reject_code': 'TIMESFM_CRITERIA_UNAVAILABLE',
+            }
+        else:
+            crit_result = {'pass': True, 'reject_code': None}
+    crit_result_holder.append(crit_result)
+    if not crit_result.get('pass'):
+        code = crit_result.get('reject_code') or 'TIMESFM_CRITERIA_BELOW_MIN'
+        result = {
+            'status': 'BLOCKED',
+            'reasons': [code],
+            'reject_code': code,
+            'orders_sent': 0,
+        }
+        if code == 'TIMESFM_CRITERIA_BELOW_MIN':
+            label = crit_result.get('count_label') or crit_result.get('criteria_met')
+            if label:
+                result['message'] = f'Critérios abaixo do mínimo: {label}.'
+        return result
+    open_pos = broker_open_positions(get_json, os.environ)
+    decision = evaluate_signed_signal(
+        obj,
+        fx=fx,
+        env=os.environ,
+        open_positions=open_pos,
+        dashboard_root=root,
+    )
+    principal_notes_holder.extend(_principal_fallback_meta(root, os.environ))
+    result = process_after_gate_b(
+        obj,
+        decision,
+        os.environ,
+        queue_idempotency_key=path.stem,
+    )
+    if principal_notes_holder and isinstance(result, dict):
+        result['principal_fallback'] = True
+        result['principal_fallback_notes'] = principal_notes_holder
+    return result
+
+
 def process_one(path):
-    # Atomic rename before processing, prevents double-run from concurrent workers.
     processing=BASE.parent/'processing';processing.mkdir(parents=True,exist_ok=True)
     claimed=processing/path.name
     try:path.rename(claimed)
@@ -79,6 +240,7 @@ def process_one(path):
     obj = None
     crit_result = None
     principal_notes: list[str] = []
+    now = datetime.now(timezone.utc)
     try:
         from operation_params import (  # noqa: PLC0415
             begin_order_risk_scope,
@@ -90,63 +252,24 @@ def process_one(path):
         root = _dashboard_root()
         fx_raw = validate_env(os.environ)
         fx = fx_raw if isinstance(fx_raw, Decimal) else Decimal(str(fx_raw))
-        errs = validate(obj, os.environ.get('SIGNAL_COPY_SECRET', ''), fx)
-        if errs:
-            result={'status':'BLOCKED','reasons':errs,'orders_sent':0}
-        elif is_deferrable_us_signal(obj) and not is_us_market_open(
-            clock_get=get_json, env=os.environ,
-        ):
-            result = defer_signal_record(BASE, path.stem, obj)
+        secret = os.environ.get('SIGNAL_COPY_SECRET', '')
+        pre_errs = _finalize_queued_levels(obj, secret, root, now=now)
+        if pre_errs:
+            result = _blocked_result(pre_errs)
         else:
-            if not obj.get('strategy_key'):
-                provider = str(obj.get('provider', '')).lower()
-                if provider == 'tradingview':
-                    obj['strategy_key'] = 'signal_copy'
-            from timesfm_criteria import evaluate_signal_criteria  # noqa: PLC0415
-            from timesfm_scan import load_settings as load_tf_settings  # noqa: PLC0415
-
-            try:
-                crit_result = evaluate_signal_criteria(obj, root)
-            except Exception:
-                minimum = load_tf_settings(root).get('min_criteria')
-                if minimum is not None:
-                    crit_result = {
-                        'pass': False,
-                        'reject_code': 'TIMESFM_CRITERIA_UNAVAILABLE',
-                    }
-                else:
-                    crit_result = {'pass': True, 'reject_code': None}
-            if not crit_result.get('pass'):
-                code = crit_result.get('reject_code') or 'TIMESFM_CRITERIA_BELOW_MIN'
-                result = {
-                    'status': 'BLOCKED',
-                    'reasons': [code],
-                    'reject_code': code,
-                    'orders_sent': 0,
-                }
-                if code == 'TIMESFM_CRITERIA_BELOW_MIN':
-                    label = crit_result.get('count_label') or crit_result.get('criteria_met')
-                    if label:
-                        result['message'] = f'Critérios abaixo do mínimo: {label}.'
+            errs = validate(obj, secret, fx, now=now)
+            if errs:
+                result = _blocked_result(errs)
+            elif is_deferrable_us_signal(obj) and not is_us_market_open(
+                clock_get=get_json, env=os.environ,
+            ):
+                result = defer_signal_record(BASE, path.stem, obj)
             else:
-                open_pos = broker_open_positions(get_json, os.environ)
-                decision = evaluate_signed_signal(
-                    obj,
-                    fx=fx,
-                    env=os.environ,
-                    open_positions=open_pos,
-                    dashboard_root=root,
-                )
-                principal_notes = _principal_fallback_meta(root, os.environ)
-                result = process_after_gate_b(
-                    obj,
-                    decision,
-                    os.environ,
-                    queue_idempotency_key=path.stem,
-                )
-                if principal_notes and isinstance(result, dict):
-                    result['principal_fallback'] = True
-                    result['principal_fallback_notes'] = principal_notes
+                holder: list = []
+                note_holder: list = []
+                result = _continue_after_validate(obj, path, fx, holder, note_holder)
+                crit_result = holder[0] if holder else None
+                principal_notes = note_holder
     except Exception as e:
         result={'status':'BLOCKED','reasons':[type(e).__name__],'orders_sent':0}
     finally:
@@ -162,6 +285,11 @@ def process_one(path):
     result['timesfm'] = tfm
     completed=BASE.parent/'processed';completed.mkdir(parents=True,exist_ok=True)
     archive=completed/path.name
+    if isinstance(obj, dict):
+        claimed.write_text(
+            json.dumps(obj, separators=(',', ':'), ensure_ascii=False),
+            encoding='utf-8',
+        )
     claimed.rename(archive)
     with (BASE.parent/'journal.jsonl').open('a') as f:
         f.write(json.dumps({'at':datetime.now(timezone.utc).isoformat(), 'file_id':path.stem,'result':result},ensure_ascii=False)+'\n')

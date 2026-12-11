@@ -179,6 +179,7 @@ class MarketDeferTests(unittest.TestCase):
             'quantity': 1,
             'ttl_seconds': 30,
             'strategy_key': 'signal_copy',
+            'levels_source': 'structure_1h',
         }
         with tempfile.TemporaryDirectory() as tmp:
             queue = Path(tmp) / 'pending'
@@ -191,12 +192,8 @@ class MarketDeferTests(unittest.TestCase):
             self.assertEqual(outcomes[0]['status'], 'released')
             body = json.loads(list(queue.glob('*.json'))[0].read_text(encoding='utf-8'))
             self.assertEqual(body['entry'], '188.0')
-            entry_f = float(body['entry'])
-            stop_f = float(body['stop'])
-            target_f = float(body['target'])
-            from gate_b_risk import reward_risk_ratio_cents
-
-            self.assertGreaterEqual(reward_risk_ratio_cents(entry_f, stop_f, target_f), 2.0)
+            self.assertEqual(body['stop'], '184.93')
+            self.assertEqual(body['target'], '192.25')
 
     def test_validate_failure_discards_at_open(self):
         secret = 'z' * 32

@@ -206,26 +206,26 @@ class N95ExecutePanelHtmlTests(unittest.TestCase):
             self.assertIn('Executar ordem', html)
             self.assertIn('Na fila não é execução na corretora', html)
 
-    def test_empty_stop_shows_em_dash_hint_and_disabled_buttons(self):
+    def test_missing_structure_params_show_reason_and_disabled_buttons(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             _seed_disk(root, stop_pct=None)
             html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
-            self.assertIn('preencha Stop (%)', html)
+            self.assertIn('parâmetros de estrutura não definidos', html)
+            self.assertNotIn('preencha Stop (%)', html)
             self.assertIn('—', html)
             self.assertRegex(html, r'Executar ordem.*?disabled|disabled[^>]*>Executar ordem', re.DOTALL)
 
-    def test_filled_stop_enables_execute_button(self):
+    def test_stop_pct_alone_does_not_enable_execute_button(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             _seed_disk(root, stop_pct=1.25)
             html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
             self.assertIn('data-symbol="AAPL"', html)
-            self.assertIn('data-entry=', html)
-            self.assertRegex(html, r'<button[^>]*>\s*Executar ordem')
-            self.assertNotRegex(
+            self.assertNotIn('data-entry=', html)
+            self.assertRegex(
                 html,
-                r'<button[^>]*disabled[^>]*>Executar ordem</button>',
+                r'<button[^>]*disabled[^>]*title="[^"]*parâmetros de estrutura não definidos',
             )
 
     def test_analise_google_drops_candidatos_entrada_table(self):
@@ -433,7 +433,7 @@ class N95ExecuteEndpointHttpTests(unittest.TestCase):
                         finally:
                             self._shutdown(server, thread)
 
-    def test_same_origin_enqueue_ignores_client_prices_and_idempotent(self):
+    def test_same_origin_execute_rejects_without_structure_params(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             _seed_disk(root)
@@ -449,46 +449,24 @@ class N95ExecuteEndpointHttpTests(unittest.TestCase):
                 'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
             }
             with patch.dict(os.environ, env, clear=True):
-                with patch('timesfm_scan.size_with_upstream', return_value=(1, None)):
-                    server, thread, base, origin = self._server(root)
-                    try:
-                        body = {
-                            'symbol': 'AAPL',
-                            'entry': '0.5',
-                            'stop': '0.1',
-                            'target': '500',
-                            'quantity': 77,
-                            'side': 'sell',
-                        }
-                        req = _post_execute(
-                            base + '/api/timesfm/execute',
-                            body,
-                            session='panel-secret',
-                            origin=origin,
-                        )
-                        with urlopen(req, timeout=5) as resp:
-                            self.assertIn(resp.status, (200, 202))
-                            payload = json.load(resp)
-                        self.assertEqual(payload.get('orders_sent'), 0)
-                        self.assertIn(payload.get('status'), ('queued', 'already_queued'))
-                        files = list(q.glob('*.json'))
-                        self.assertEqual(len(files), 1)
-                        ticket = json.loads(files[0].read_text(encoding='utf-8'))
-                        self.assertEqual(float(ticket['entry']), 100.0)
-                        first_id = payload.get('signal_id')
-                        req2 = _post_execute(
-                            base + '/api/timesfm/execute',
-                            {'symbol': 'AAPL'},
-                            session='panel-secret',
-                            origin=origin,
-                        )
-                        with urlopen(req2, timeout=5) as resp2:
-                            payload2 = json.load(resp2)
-                        self.assertEqual(payload2.get('status'), 'already_queued')
-                        self.assertEqual(payload2.get('signal_id'), first_id)
-                        self.assertEqual(len(list(q.glob('*.json'))), 1)
-                    finally:
-                        self._shutdown(server, thread)
+                server, thread, base, origin = self._server(root)
+                try:
+                    from urllib.error import HTTPError
+
+                    req = _post_execute(
+                        base + '/api/timesfm/execute',
+                        {'symbol': 'AAPL'},
+                        session='panel-secret',
+                        origin=origin,
+                    )
+                    with self.assertRaises(HTTPError) as err:
+                        urlopen(req, timeout=5)
+                    self.assertEqual(err.exception.code, 422)
+                    payload = json.loads(err.exception.read().decode('utf-8'))
+                    self.assertEqual(payload.get('reject_code'), 'STRUCTURE_PARAMS_UNSET')
+                    self.assertEqual(len(list(q.glob('*.json'))), 0)
+                finally:
+                    self._shutdown(server, thread)
 
     def test_dashboard_handler_has_no_process_after_gate_b(self):
         src = (Path(__file__).resolve().parents[1] / 'src' / 'v4_web_dashboard.py').read_text(

@@ -33,21 +33,23 @@ def _fields_ok(payload):
         return False
     return True
 
-def _levels_reject_reason(body):
-    from operation_params import dashboard_root, fill_missing_prices, _has_price  # noqa: PLC0415
-    try:
-        filled=fill_missing_prices(dict(body), dashboard_root())
-    except Exception:
-        return 'INVALID_PRICE_OR_QTY'
-    if not _has_price(filled.get('stop')) or not _has_price(filled.get('target')):
-        return 'INVALID_PRICE_OR_QTY'
-    return None
+def _needs_levels(body):
+    from operation_params import _has_price  # noqa: PLC0415
+    return not _has_price(body.get('stop')) or not _has_price(body.get('target'))
 
 def _sign_queued(body,secret):
-    from operation_params import dashboard_root, sign_platform_ticket  # noqa: PLC0415
+    from signal_copy import sign  # noqa: PLC0415
     ticket=dict(body)
     ticket['signal_id']=hashlib.sha256(body['signal_id'].encode()).hexdigest()[:32]
-    return sign_platform_ticket(ticket,secret,dashboard_root())
+    ticket['market']='US_EQUITY'
+    ticket['strategy_key']='signal_copy'
+    if _needs_levels(ticket):
+        ticket['needs_levels']=True
+    else:
+        ticket['levels_source']='signal'
+    signed=dict(ticket)
+    signed['provider_signature']=sign(signed,secret)
+    return signed
 
 def ingest(payload,secret,queue=QUEUE,now=None):
     now=now or datetime.now(timezone.utc)
@@ -72,15 +74,13 @@ def ingest(payload,secret,queue=QUEUE,now=None):
     except (TypeError,ValueError,AttributeError):
         return _respond(payload,422,{'status':'REJECTED','reason':'STALE_OR_INVALID_TIMESTAMP'})
     body={k:payload[k] for k in payload if k in _ALLOWED}
-    price_err=_levels_reject_reason(body)
-    if price_err:
-        return _respond(payload,422,{'status':'REJECTED','reason':price_err})
     digest=hashlib.sha256((payload['provider']+'|'+payload['signal_id']).encode()).hexdigest()
     queue.mkdir(parents=True,exist_ok=True)
     dest=queue/(digest+'.json')
     if dest.exists() or (queue.parent/'processed'/dest.name).exists():
         return _respond(payload,200,{'status':'DUPLICATE_IGNORED','reference':digest[:16]})
-    signed=_sign_queued(body,os.environ.get('SIGNAL_COPY_SECRET',''))
+    hmac_secret=os.environ.get('SIGNAL_COPY_SECRET','')
+    signed=_sign_queued(body,hmac_secret)
     with tempfile.NamedTemporaryFile('w',dir=queue,delete=False,prefix='.tmp-',encoding='utf-8') as f:
         json.dump(signed,f,separators=(',',':'))
         tmp=Path(f.name)

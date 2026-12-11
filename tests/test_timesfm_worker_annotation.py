@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import tradingview_worker as tvw
+from signal_copy import sign
 from tradingview_worker import process_one
 
 
@@ -18,7 +19,7 @@ class TimesFmWorkerAnnotationTests(unittest.TestCase):
         return path
 
     def _signal_body(self):
-        return {
+        body = {
             'provider': 'tradingview',
             'signal_id': 'worker-tfm-ann-001',
             'symbol': 'AAPL',
@@ -32,8 +33,9 @@ class TimesFmWorkerAnnotationTests(unittest.TestCase):
             'quantity': 1,
             'ttl_seconds': 30,
             'strategy_key': 'signal_copy',
-            'provider_signature': 'x',
         }
+        body['provider_signature'] = sign(body, 'z' * 24)
+        return body
 
     def test_process_one_includes_timesfm_and_same_gate_b(self):
         captured = {}

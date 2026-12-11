@@ -75,7 +75,8 @@ class N95PanelTicketColumnsTests(unittest.TestCase):
                 html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
             self.assertIn('Compra (LONG)', html)
             self.assertIn('100', html)
-            self.assertIn('preencha Stop (%)', html)
+            self.assertIn('parâmetros de estrutura não definidos', html)
+            self.assertNotIn('preencha Stop (%)', html)
 
 
 def _situation_journal_wh(root: Path, fid: str) -> Path:

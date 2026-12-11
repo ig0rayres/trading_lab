@@ -1,6 +1,6 @@
 import unittest
 
-from timesfm_series import closes_for
+from timesfm_series import bars_for, closes_for
 
 
 class TimesFmSeriesTests(unittest.TestCase):
@@ -34,6 +34,41 @@ class TimesFmSeriesTests(unittest.TestCase):
         closes, reason = closes_for('US_EQUITY', 'MSFT', equity_fetch=_ok)
         self.assertIsNone(reason)
         self.assertEqual(closes, [1.0, 2.0, 3.0, 4.0, 5.0])
+
+    def test_bars_for_equity_ohlc(self):
+        bars = [
+            {'high': '12', 'low': '10', 'close': '11'},
+            {'high': '13', 'low': '11', 'close': '12'},
+            {'high': '14', 'low': '12', 'close': '13'},
+            {'high': '15', 'low': '13', 'close': '14'},
+        ]
+
+        def _ok(**_kwargs):
+            return {'bars': bars}
+
+        series, reason = bars_for('US_EQUITY', 'AAPL', equity_fetch=_ok)
+        self.assertIsNone(reason)
+        self.assertEqual(series, [
+            {'h': 12.0, 'l': 10.0, 'c': 11.0},
+            {'h': 13.0, 'l': 11.0, 'c': 12.0},
+            {'h': 14.0, 'l': 12.0, 'c': 13.0},
+            {'h': 15.0, 'l': 13.0, 'c': 14.0},
+        ])
+
+    def test_bars_for_crypto_uses_brl_keys(self):
+        bars = [
+            {'high_brl': '5', 'low_brl': '4', 'close_brl': '4.5'},
+            {'high_brl': '6', 'low_brl': '5', 'close_brl': '5.5'},
+            {'high_brl': '7', 'low_brl': '6', 'close_brl': '6.5'},
+            {'high_brl': '8', 'low_brl': '7', 'close_brl': '7.5'},
+        ]
+
+        def _ok(**_kwargs):
+            return {'bars': bars}
+
+        series, reason = bars_for('CRYPTO', 'BTCBRL', crypto_fetch=_ok)
+        self.assertIsNone(reason)
+        self.assertEqual(series[0]['h'], 5.0)
 
     def test_crypto_uses_close_brl(self):
         bars = [{'close_brl': str(i)} for i in range(4, 9)]

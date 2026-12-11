@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from timesfm_context import env_checkpoint, env_horizon, forecast_many
-from timesfm_series import closes_for
+from timesfm_series import bars_for, closes_for
 
 _SETTINGS_NAME = 'timesfm_settings.json'
 _FORECASTS_NAME = 'timesfm_forecasts_latest.json'
@@ -132,6 +132,471 @@ def _long_ticket_levels(
     tr, tp = orig.exit.parse_target(f'{multiple:g}R')
     plan = orig.exit.compute(float(entry), sr, sp, tr, tp)
     return float(plan['stop']), float(plan['target']), float(plan['reward_risk'])
+
+
+def _raw_operation_settings(root: Path) -> dict[str, Any]:
+    path = Path(root) / 'intelligence' / 'operation_settings.json'
+    if not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return {}
+    return raw if isinstance(raw, dict) else {}
+
+
+def _positive_int(val: Any) -> int | None:
+    if val is None:
+        return None
+    try:
+        num = int(val)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
+def _positive_float(val: Any) -> float | None:
+    if val is None:
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num if num > 0 else None
+
+
+def _load_exit_module(load: Callable[..., Any] | None) -> Any:
+    if load is None:
+        from original import load_original as load  # noqa: PLC0415
+    return load().exit
+
+
+def _exit_min_risk_pct(load: Callable[..., Any] | None) -> float:
+    return float(_load_exit_module(load).MIN_RISK_PCT)
+
+
+def _compose_param_reason(
+    pivot_bars: int | None,
+    structure_atr_k: float | None,
+) -> str | None:
+    if _positive_int(pivot_bars) is None:
+        return 'STRUCTURE_PARAMS_UNSET'
+    if _positive_float(structure_atr_k) is None:
+        return 'STRUCTURE_ATR_K_UNSET'
+    return None
+
+
+def _compose_band_reason(
+    stop: float,
+    *,
+    stop_ref: float | None,
+    q90_max: float | None,
+) -> str | None:
+    if stop_ref is None or q90_max is None:
+        return None
+    from structural_levels import stop_inside_forecast_band  # noqa: PLC0415
+
+    if stop_inside_forecast_band(stop, stop_ref=float(stop_ref), q90_max=float(q90_max)):
+        return 'STOP_IN_MODEL_BAND'
+    return None
+
+
+def _compose_long_prices(
+    entry: float,
+    stop_raw: float,
+    target_raw: float | None,
+    *,
+    target_r: float,
+    target_fallback: bool,
+    load: Callable[..., Any] | None,
+) -> tuple[float, float, float] | str:
+    exit_mod = _load_exit_module(load)
+    try:
+        sr, sp = exit_mod.parse_stop(f'price:{stop_raw}')
+        if target_fallback or target_raw is None:
+            tr, tp = exit_mod.parse_target(f'{target_r:g}R')
+        else:
+            tr, tp = exit_mod.parse_target(f'price:{target_raw}')
+        plan = exit_mod.compute(float(entry), sr, sp, tr, tp)
+    except exit_mod.PlanError:
+        return 'STOP_TOO_TIGHT'
+    return float(plan['stop']), float(plan['target']), float(plan['reward_risk'])
+
+
+def _compose_short_prices(
+    entry: float,
+    stop_raw: float,
+    target_raw: float | None,
+    *,
+    target_r: float,
+    min_rr: float,
+    load: Callable[..., Any] | None,
+) -> tuple[float, float, float] | str:
+    from short_size import short_exit_from_prices  # noqa: PLC0415
+
+    try:
+        return short_exit_from_prices(
+            float(entry),
+            float(stop_raw),
+            target_raw,
+            target_r=target_r,
+            min_rr=min_rr,
+            min_risk_pct=_exit_min_risk_pct(load),
+        )
+    except ValueError as exc:
+        code = str(exc)
+        if code == 'STOP_TOO_TIGHT':
+            return 'STOP_TOO_TIGHT'
+        return 'NO_STRUCTURE'
+
+
+def _compose_rr_reason(
+    entry: float,
+    stop: float,
+    target: float,
+    *,
+    min_rr: float,
+) -> str | None:
+    from gate_b_risk import reward_risk_ratio_cents  # noqa: PLC0415
+
+    rr = reward_risk_ratio_cents(entry, stop, target)
+    if rr + 1e-9 < min_rr:
+        return 'REWARD_RISK_BELOW_MIN'
+    return None
+
+
+def _compose_swing_raw(
+    bars: list[dict[str, float]],
+    *,
+    side: str,
+    entry: float,
+    pivot_bars: int,
+    structure_atr_k: float,
+    load: Callable[..., Any] | None,
+) -> Any:
+    exit_mod = _load_exit_module(load)
+    atr_val, _ = exit_mod.atr_of(_bars_for_atr(bars), exit_mod.ATR_BARS)
+    from structural_levels import structure_levels  # noqa: PLC0415
+
+    return structure_levels(
+        bars,
+        side=side,
+        entry=float(entry),
+        pivot_bars=int(pivot_bars),
+        atr_k=float(structure_atr_k),
+        atr=float(atr_val),
+    )
+
+
+def compose_structural_levels(
+    bars: list[dict[str, float]],
+    *,
+    side: str,
+    entry: float,
+    pivot_bars: int | None,
+    structure_atr_k: float | None,
+    target_r: float,
+    min_rr: float,
+    stop_ref: float | None = None,
+    q90_max: float | None = None,
+    target_only: bool = False,
+    load: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    param_reason = _compose_param_reason(pivot_bars, structure_atr_k)
+    if param_reason:
+        return {'reason': param_reason}
+    assert pivot_bars is not None and structure_atr_k is not None
+    raw = _compose_swing_raw(
+        bars,
+        side=side,
+        entry=entry,
+        pivot_bars=int(pivot_bars),
+        structure_atr_k=float(structure_atr_k),
+        load=load,
+    )
+    if raw.reason:
+        return {'reason': raw.reason}
+    assert raw.stop is not None
+    if not target_only:
+        band = _compose_band_reason(raw.stop, stop_ref=stop_ref, q90_max=q90_max)
+        if band:
+            return {'reason': band}
+    side_n = str(side or 'buy').lower()
+    if side_n in ('sell', 'short', 's'):
+        priced = _compose_short_prices(
+            entry,
+            raw.stop,
+            raw.target,
+            target_r=target_r,
+            min_rr=min_rr,
+            load=load,
+        )
+    else:
+        priced = _compose_long_prices(
+            entry,
+            raw.stop,
+            raw.target,
+            target_r=target_r,
+            target_fallback=raw.target_fallback,
+            load=load,
+        )
+    if isinstance(priced, str):
+        return {'reason': priced}
+    stop_f, target_f, rr = priced
+    rr_block = _compose_rr_reason(entry, stop_f, target_f, min_rr=min_rr)
+    if rr_block:
+        return {'reason': rr_block}
+    if target_only:
+        return {'target': target_f}
+    return {'stop': stop_f, 'target': target_f, 'reward_risk': rr}
+
+
+def _or_mid_stop_price(
+    or_high: float,
+    or_low: float,
+    *,
+    load: Callable[..., Any] | None,
+) -> float:
+    exit_mod = _load_exit_module(load)
+    sr, sp = exit_mod.parse_stop('or-mid')
+    tr, tp = exit_mod.parse_target('1R')
+    entry_probe = float(or_high)
+    mid = (float(or_high) + float(or_low)) / 2.0
+    if entry_probe <= mid:
+        entry_probe = mid + 1.0
+    plan = exit_mod.compute(
+        entry_probe,
+        sr,
+        sp,
+        tr,
+        tp,
+        or_high=or_high,
+        or_low=or_low,
+    )
+    return float(plan['stop'])
+
+
+def _compose_orb_short_leg(
+    entry: float,
+    or_high: float,
+    or_low: float,
+    *,
+    target_r: float,
+    min_rr: float,
+    load: Callable[..., Any] | None,
+) -> tuple[float, float, float] | str:
+    mid_stop = _or_mid_stop_price(or_high, or_low, load=load)
+    if mid_stop <= float(entry):
+        return 'NO_STRUCTURE'
+    priced = _compose_short_prices(
+        float(entry),
+        mid_stop,
+        None,
+        target_r=target_r,
+        min_rr=min_rr,
+        load=load,
+    )
+    return priced if isinstance(priced, str) else priced
+
+
+def _compose_orb_long_leg(
+    entry: float,
+    or_high: float,
+    or_low: float,
+    *,
+    target_r: float,
+    load: Callable[..., Any] | None,
+) -> tuple[float, float, float]:
+    exit_mod = _load_exit_module(load)
+    sr, sp = exit_mod.parse_stop('or-mid')
+    tr, tp = exit_mod.parse_target(f'{target_r:g}R')
+    plan = exit_mod.compute(
+        float(entry),
+        sr,
+        sp,
+        tr,
+        tp,
+        or_high=or_high,
+        or_low=or_low,
+    )
+    return float(plan['stop']), float(plan['target']), float(plan['reward_risk'])
+
+
+def compose_orb_levels(
+    *,
+    side: str,
+    entry: float,
+    or_high: float,
+    or_low: float,
+    target_r: float,
+    min_rr: float,
+    load: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    exit_mod = _load_exit_module(load)
+    side_n = str(side or 'buy').lower()
+    try:
+        if side_n in ('sell', 'short', 's'):
+            priced = _compose_orb_short_leg(
+                entry,
+                or_high,
+                or_low,
+                target_r=target_r,
+                min_rr=min_rr,
+                load=load,
+            )
+        else:
+            priced = _compose_orb_long_leg(
+                entry,
+                or_high,
+                or_low,
+                target_r=target_r,
+                load=load,
+            )
+    except exit_mod.PlanError:
+        return {'reason': 'STOP_TOO_TIGHT'}
+    if isinstance(priced, str):
+        return {'reason': priced}
+    stop_f, target_f, rr = priced
+    rr_block = _compose_rr_reason(float(entry), stop_f, target_f, min_rr=min_rr)
+    if rr_block:
+        return {'reason': rr_block}
+    return {'stop': stop_f, 'target': target_f, 'reward_risk': rr}
+
+
+def _day_report_for_orb(root: Path) -> dict[str, Any] | None:
+    from timesfm_criteria import _read_day_report  # noqa: PLC0415
+
+    return _read_day_report(root)
+
+
+def _orb_ticket_patch(row: dict[str, Any], root: Path) -> dict[str, Any] | None:
+    from timesfm_criteria import orb_execution_setup_for_forecast  # noqa: PLC0415
+
+    setup = orb_execution_setup_for_forecast(row, _day_report_for_orb(root))
+    if setup is None:
+        return None
+    op = _operation_structural_settings(root)
+    direction = str(row.get('direction') or 'flat').lower()
+    side = 'sell' if direction == 'down' else 'buy'
+    entry = float(setup['confirmation_close'])
+    composed = compose_orb_levels(
+        side=side,
+        entry=entry,
+        or_high=float(setup['opening_range_high']),
+        or_low=float(setup['opening_range_low']),
+        target_r=float(op.get('target_r') or 2.0),
+        min_rr=float(op.get('min_reward_risk') or 2.0),
+    )
+    if composed.get('reason'):
+        return {
+            'ticket_entry': _r6(entry),
+            'structure_reason': composed['reason'],
+            'levels_source': None,
+        }
+    return {
+        'ticket_entry': _r6(entry),
+        'ticket_stop': _r6(composed['stop']),
+        'ticket_target': _r6(composed['target']),
+        'reward_risk': _r6(composed.get('reward_risk', 0)),
+        'levels_source': 'orb_upstream',
+        'structure_reason': None,
+    }
+
+
+def apply_orb_ticket_overlay(row: dict[str, Any], root: Path | None) -> dict[str, Any]:
+    out = dict(row)
+    if root is None:
+        return out
+    patch = _orb_ticket_patch(out, Path(root))
+    if not patch:
+        return out
+    for key, val in patch.items():
+        if key == 'structure_reason':
+            out[key] = val
+        elif val is not None:
+            out[key] = val
+    if patch.get('structure_reason'):
+        out.pop('ticket_stop', None)
+        out.pop('ticket_target', None)
+        out.pop('levels_source', None)
+    else:
+        out.pop('structure_reason', None)
+    return out
+
+
+def _bars_for_atr(bars: list[dict[str, float]]) -> list[dict[str, float]]:
+    return [{'h': float(b['h']), 'l': float(b['l']), 'c': float(b['c'])} for b in bars]
+
+
+def _operation_structural_settings(root: Path) -> dict[str, Any]:
+    from operation_params import load_settings  # noqa: PLC0415
+
+    return load_settings(root)
+
+
+def _attach_structural_ticket(
+    row: dict[str, Any],
+    bars: list[dict[str, float]],
+    root: Path,
+    *,
+    load: Callable[..., Any] | None = None,
+) -> None:
+    op = _operation_structural_settings(root)
+    direction = str(row.get('direction') or 'flat').lower()
+    side = 'sell' if direction == 'down' else 'buy'
+    entry = float(row['last_close'])
+    composed = compose_structural_levels(
+        bars,
+        side=side,
+        entry=entry,
+        pivot_bars=op.get('structure_pivot_bars'),
+        structure_atr_k=op.get('structure_atr_k'),
+        stop_ref=row.get('stop_ref'),
+        q90_max=row.get('q90_max'),
+        target_r=float(op.get('target_r') or 2.0),
+        min_rr=float(op.get('min_reward_risk') or 2.0),
+        load=load,
+    )
+    if composed.get('reason'):
+        row['structure_reason'] = composed['reason']
+        return
+    row['ticket_entry'] = _r6(entry)
+    row['ticket_stop'] = _r6(composed['stop'])
+    row['ticket_target'] = _r6(composed['target'])
+    row['reward_risk'] = _r6(composed.get('reward_risk', 0))
+
+
+def timesfm_structure_block_reason(root: Path) -> str:
+    """Blocker for TimesFM tickets (no percent stop; structural params only)."""
+    raw = _raw_operation_settings(root)
+    if _positive_int(raw.get('structure_pivot_bars')) is None:
+        return 'STRUCTURE_PARAMS_UNSET'
+    if _positive_float(raw.get('structure_atr_k')) is None:
+        return 'STRUCTURE_ATR_K_UNSET'
+    if not bool(raw.get('structure_queue_enabled', False)):
+        return 'STRUCTURE_QUEUE_DISABLED'
+    return 'NO_STRUCTURE'
+
+
+def suggestion_ticket_block_reason(
+    root: Path | None,
+    forecast: dict[str, Any],
+) -> str | None:
+    direction = str(forecast.get('direction') or 'flat').lower()
+    if direction not in ('up', 'down'):
+        return 'NOT_DIRECTIONAL'
+    raw_struct = forecast.get('structure_reason')
+    if raw_struct:
+        return str(raw_struct)
+    if forecast.get('ticket_stop') is not None and forecast.get('ticket_target') is not None:
+        if root is not None and not bool(
+            _operation_structural_settings(root).get('structure_queue_enabled', False),
+        ):
+            return 'STRUCTURE_QUEUE_DISABLED'
+        return None
+    if root is None:
+        return 'STRUCTURE_PARAMS_UNSET'
+    return timesfm_structure_block_reason(root)
 
 
 def ticket_levels_for_side(
@@ -302,10 +767,32 @@ def _r6(value: float) -> float:
     return round(float(value), 6)
 
 
+def forecast_band_for_symbol(
+    root: Path,
+    symbol: str,
+) -> tuple[float | None, float | None]:
+    snap = load_snapshot(root)
+    if not snap:
+        return None, None
+    sym = str(symbol or '').strip().upper()
+    for row in snap.get('forecasts') or []:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get('symbol') or '').strip().upper() != sym:
+            continue
+        ref = row.get('stop_ref')
+        q90 = row.get('q90_max')
+        stop_ref = float(ref) if ref is not None else None
+        q90_max = float(q90) if q90 is not None else None
+        return stop_ref, q90_max
+    return None, None
+
+
 def _forecast_row(
     entry: dict[str, str],
     closes: list[float],
     fc: dict[str, Any],
+    bars: list[dict[str, float]] | None = None,
 ) -> dict[str, Any]:
     last_close = closes[-1]
     point = fc.get('point') or []
@@ -322,7 +809,7 @@ def _forecast_row(
         direction = 'down'
     else:
         direction = 'flat'
-    return {
+    row: dict[str, Any] = {
         'market': entry['market'],
         'symbol': entry['symbol'],
         'last_close': _r6(last_close),
@@ -333,6 +820,16 @@ def _forecast_row(
         'band_pct': _r6(band_pct),
         'direction': direction,
     }
+    if bars:
+        row['bars'] = [
+            {
+                'h': _r6(float(b['h'])),
+                'l': _r6(float(b['l'])),
+                'c': _r6(float(b['c'])),
+            }
+            for b in bars
+        ]
+    return row
 
 
 def _infer_timeout_sec() -> int:
@@ -380,7 +877,8 @@ def scan(
     checkpoint: str | None,
     horizon: int,
     forecaster: Callable[..., list[dict[str, Any]] | None] = forecast_many,
-    closes_fn: Callable[..., tuple[list[float] | None, str | None]] = closes_for,
+    closes_fn: Callable[..., tuple[list[float] | None, str | None]] | None = None,
+    bars_fn: Callable[..., tuple[list[dict[str, float]] | None, str | None]] = bars_for,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     root = Path(root)
@@ -391,6 +889,7 @@ def scan(
         _write_forecasts(root, snap)
         return snap
     series_list: list[list[float]] = []
+    bars_by_index: list[list[dict[str, float]]] = []
     index_map: list[dict[str, str]] = []
     skipped: list[dict[str, str]] = []
     fetch_state: dict[str, bool] = {'rate_limited': False}
@@ -403,13 +902,24 @@ def scan(
                 'reason': 'YAHOO_RATE_LIMIT',
             })
             continue
-        closes, reason = closes_fn(
-            entry['market'],
-            entry['symbol'],
-            fetch_state=fetch_state,
-            cache=series_cache,
-            cache_ttl_sec=_scan_interval_sec(),
-        )
+        if closes_fn is not None:
+            closes, reason = closes_fn(
+                entry['market'],
+                entry['symbol'],
+                fetch_state=fetch_state,
+                cache=series_cache,
+                cache_ttl_sec=_scan_interval_sec(),
+            )
+            bars = None
+        else:
+            bars, reason = bars_fn(
+                entry['market'],
+                entry['symbol'],
+                fetch_state=fetch_state,
+                cache=series_cache,
+                cache_ttl_sec=_scan_interval_sec(),
+            )
+            closes = [float(b['c']) for b in bars] if bars else None
         if closes is None:
             skipped.append({
                 'symbol': entry['symbol'],
@@ -420,6 +930,7 @@ def scan(
                 fetch_state['rate_limited'] = True
             continue
         series_list.append(closes)
+        bars_by_index.append(list(bars) if bars else [])
         index_map.append(entry)
     infer_note: str | None = None
     if series_list:
@@ -440,7 +951,11 @@ def scan(
     forecasts: list[dict[str, Any]] = []
     for idx, entry in enumerate(index_map):
         fc = paths[idx] if idx < len(paths) else {}
-        forecasts.append(_forecast_row(entry, series_list[idx], fc))
+        bar_set = bars_by_index[idx] if idx < len(bars_by_index) else []
+        row = _forecast_row(entry, series_list[idx], fc, bars=bar_set or None)
+        if bar_set:
+            _attach_structural_ticket(row, bar_set, root)
+        forecasts.append(row)
     as_of = (now or datetime.now(timezone.utc)).isoformat()
     snap = {
         'as_of': as_of,
@@ -509,33 +1024,55 @@ def candidates(
             enriched['reason'] = 'BAND_TOO_WIDE'
         else:
             from operation_params import dashboard_root as _dash_root  # noqa: PLC0415
-            from operation_params import effective_stop_pct  # noqa: PLC0415
 
             root = dashboard_root if dashboard_root is not None else _dash_root()
-            stop_pct = effective_stop_pct(root)
-            if stop_pct is None and settings.get('stop_pct') is not None:
-                stop_pct = float(settings['stop_pct'])
-            if stop_pct is None:
-                enriched['reason'] = 'STOP_NOT_SET'
-            else:
-                _attach_ticket_geometry(enriched, row, float(stop_pct))
+            _apply_candidate_structure(enriched, row, root)
         rows.append(enriched)
     return rows
 
 
-def _attach_ticket_geometry(row_out: dict[str, Any], row: dict[str, Any], stop_pct: float) -> None:
-    try:
-        entry = float(row['last_close'])
-        side = 'sell' if str(row.get('direction') or '').lower() == 'down' else 'buy'
-        stop, target, rr = ticket_levels_for_side(entry, stop_pct, side)
-        row_out['ticket_entry'] = _r6(entry)
-        row_out['ticket_stop'] = _r6(stop)
-        row_out['ticket_target'] = _r6(target)
-        row_out['reward_risk'] = _r6(rr)
-        row_out['eligible'] = True
-        row_out['reason'] = 'OK'
-    except Exception:
-        row_out['reason'] = 'EXIT_COMPUTE_FAILED'
+def _apply_candidate_structure(
+    enriched: dict[str, Any],
+    row: dict[str, Any],
+    root: Path,
+) -> None:
+    orb_row = apply_orb_ticket_overlay(dict(row), root)
+    if orb_row.get('levels_source') == 'orb_upstream':
+        enriched['ticket_entry'] = orb_row.get('ticket_entry')
+        enriched['ticket_stop'] = orb_row.get('ticket_stop')
+        enriched['ticket_target'] = orb_row.get('ticket_target')
+        enriched['reward_risk'] = orb_row.get('reward_risk')
+        enriched['levels_source'] = 'orb_upstream'
+        orb_reason = orb_row.get('structure_reason')
+        if orb_reason:
+            enriched['reason'] = str(orb_reason)
+            return
+        if not bool(_operation_structural_settings(root).get('structure_queue_enabled', False)):
+            enriched['reason'] = 'STRUCTURE_QUEUE_DISABLED'
+            return
+        enriched['eligible'] = True
+        enriched['reason'] = 'OK'
+        return
+    struct_reason = row.get('structure_reason')
+    if struct_reason:
+        enriched['reason'] = str(struct_reason)
+        if row.get('ticket_stop') is not None:
+            enriched['ticket_stop'] = row.get('ticket_stop')
+            enriched['ticket_target'] = row.get('ticket_target')
+        return
+    if row.get('ticket_stop') is not None and row.get('ticket_target') is not None:
+        enriched['ticket_entry'] = row.get('ticket_entry') or row.get('last_close')
+        enriched['ticket_stop'] = row.get('ticket_stop')
+        enriched['ticket_target'] = row.get('ticket_target')
+        enriched['reward_risk'] = row.get('reward_risk')
+        op = _operation_structural_settings(root)
+        if not bool(op.get('structure_queue_enabled', False)):
+            enriched['reason'] = 'STRUCTURE_QUEUE_DISABLED'
+            return
+        enriched['eligible'] = True
+        enriched['reason'] = 'OK'
+        return
+    enriched['reason'] = timesfm_structure_block_reason(root)
 
 
 def annotate(signal: dict[str, Any] | None, snapshot: dict[str, Any] | None) -> dict[str, Any]:
@@ -611,23 +1148,12 @@ def _row_ticket_levels(
     side: str,
     dashboard_root: Path | None = None,
 ) -> tuple[float, float] | None:
+    _ = dashboard_root
     stop_raw = row.get('ticket_stop')
     target_raw = row.get('ticket_target')
     if stop_raw is not None and target_raw is not None:
         return float(stop_raw), float(target_raw)
-    try:
-        from operation_params import effective_stop_pct  # noqa: PLC0415
-
-        caps_root = dashboard_root if dashboard_root is not None else Path(
-            os.environ.get('DASHBOARD_ROOT', '/app/reports'),
-        )
-        stop_pct = effective_stop_pct(caps_root)
-    except Exception:
-        return None
-    if stop_pct is None:
-        return None
-    stop, target, _rr = ticket_levels_for_side(entry, float(stop_pct), side)
-    return stop, target
+    return None
 
 
 def _size_upstream_inner(
@@ -640,9 +1166,12 @@ def _size_upstream_inner(
     direction = str(row.get('direction') or 'up').lower()
     side = 'sell' if direction == 'down' else 'buy'
     entry = float(row.get('ticket_entry') or row['last_close'])
-    levels = _row_ticket_levels(row, entry=entry, side=side, dashboard_root=dashboard_root)
+    caps_root = dashboard_root if dashboard_root is not None else Path(
+        os.environ.get('DASHBOARD_ROOT', '/app/reports'),
+    )
+    levels = _row_ticket_levels(row, entry=entry, side=side, dashboard_root=caps_root)
     if levels is None:
-        return None, 'STOP_NOT_SET'
+        return None, timesfm_structure_block_reason(Path(caps_root))
     stop_f, target_f = levels
     if direction == 'down':
         from short_size import size_short_trade  # noqa: PLC0415
@@ -798,6 +1327,7 @@ def _build_ticket_body(
         'quantity': int(qty),
         'ttl_seconds': 30,
         'strategy_key': 'signal_copy',
+        'levels_source': str(row.get('levels_source') or 'structure_1h'),
     }
 
 
@@ -908,8 +1438,19 @@ def _enqueue_eligible(
     dedupe = load_dedupe_ids(root)
     skipped: list[dict[str, str]] = []
     enqueued = 0
+    skip_enqueue_noise = frozenset({
+        'NOT_DIRECTIONAL',
+        'MARKET_NOT_PAPER',
+        'CRITERIA_NOT_SET',
+        'BELOW_MIN_MOVE',
+        'BAND_TOO_WIDE',
+    })
     for row in candidates(snapshot, settings, dashboard_root=root):
         if not row.get('eligible'):
+            sym = row.get('symbol')
+            reason = str(row.get('reason') or '')
+            if sym and reason not in skip_enqueue_noise:
+                skipped.append({'symbol': str(sym), 'reason': reason})
             continue
         qty, err = size_fn(row, fx=fx)
         if qty is None:
@@ -1070,10 +1611,11 @@ def _build_manual_ticket_body(
     qty: int,
     signal_id: str,
     now: datetime,
+    levels_source: str = 'structure_1h',
 ) -> dict[str, Any]:
     return {
         'provider': 'timesfm_manual',
-        'levels_source': 'timesfm_manual',
+        'levels_source': levels_source,
         'strategy_key': 'signal_copy',
         'signal_id': signal_id,
         'symbol': str(row['symbol']).upper(),
@@ -1114,30 +1656,12 @@ def enqueue_manual_ticket(
     row = _snapshot_forecast_row(snapshot, symbol)
     if row is None:
         return {'reject_code': 'NOT_IN_SCAN'}
+    row = apply_orb_ticket_overlay(dict(row), root)
     side = _manual_trade_side(str(row.get('direction') or 'flat'))
     if side is None:
         return {'reject_code': 'NOT_IN_SCAN'}
     if row.get('market') != 'US_EQUITY':
         return {'reject_code': 'MARKET_NOT_PAPER'}
-    from operation_params import effective_stop_pct  # noqa: PLC0415
-
-    stop_pct = effective_stop_pct(root)
-    if stop_pct is None:
-        return {'reject_code': 'STOP_NOT_SET'}
-    secret, sec_err = _secret_ready()
-    if secret is None:
-        return {'reject_code': sec_err}
-    try:
-        entry = float(row['last_close'])
-        stop, target, _rr = ticket_levels_for_side(entry, float(stop_pct), side)
-    except Exception:
-        return {'reject_code': 'NO_LEVELS'}
-    fx, fx_err = _fx_from_env()
-    if fx is None:
-        return {'reject_code': fx_err or 'FX_MISSING'}
-    qty, size_err = size_with_upstream(row, fx=fx, dashboard_root=root)
-    if qty is None:
-        return {'reject_code': size_err or 'NO_SIZE'}
     waiting, deferred = _waiting_timesfm_ticket(qdir, symbol=str(row['symbol']), side=side)
     if waiting is not None:
         label = 'adiada para abertura' if deferred else 'na fila'
@@ -1147,26 +1671,53 @@ def enqueue_manual_ticket(
             'label': label,
             'orders_sent': 0,
         }
-    as_of = str(snapshot.get('as_of') or '')
-    signal_id = _manual_signal_id(str(row['symbol']), side, as_of)
+    block = suggestion_ticket_block_reason(root, row)
+    if block is not None:
+        return {'reject_code': block}
+    entry_f = float(row.get('ticket_entry') or row['last_close'])
+    stop_f = float(row['ticket_stop'])
+    target_f = float(row['ticket_target'])
+    fx, fx_err = _fx_from_env()
+    if fx is None:
+        return {'reject_code': fx_err or 'FX_MISSING'}
+    sized_row = {
+        **row,
+        'ticket_entry': entry_f,
+        'ticket_stop': stop_f,
+        'ticket_target': target_f,
+    }
+    qty, err = size_with_upstream(sized_row, fx=fx, dashboard_root=root)
+    if qty is None:
+        return {'reject_code': err or 'NO_SIZE'}
+    secret, secret_err = _secret_ready()
+    if secret is None:
+        return {'reject_code': secret_err}
+    from c2_demo_ingest import enqueue_pending, pending_path_for_signal  # noqa: PLC0415
+    from signal_copy import sign  # noqa: PLC0415
+
+    signal_id = _manual_signal_id(str(row['symbol']), side, str(snapshot.get('as_of') or ''))
     body = _build_manual_ticket_body(
         row,
         side=side,
-        entry=entry,
-        stop=stop,
-        target=target,
+        entry=entry_f,
+        stop=stop_f,
+        target=target_f,
         qty=int(qty),
         signal_id=signal_id,
         now=now,
+        levels_source=str(row.get('levels_source') or 'structure_1h'),
     )
-    from c2_demo_ingest import enqueue_pending  # noqa: PLC0415
-    from operation_params import sign_platform_ticket  # noqa: PLC0415
-
-    signed = sign_platform_ticket(body, secret, root)
-    qdir.mkdir(parents=True, exist_ok=True)
-    enqueue_pending(signed, qdir)
+    if pending_path_for_signal(body, qdir).is_file():
+        return {
+            'status': 'already_queued',
+            'signal_id': signal_id,
+            'label': 'na fila',
+            'orders_sent': 0,
+        }
+    body['provider_signature'] = sign(body, secret)
+    enqueue_pending(body, qdir)
     return {
-        'status': 'queued',
+        'status': 'OK',
         'signal_id': signal_id,
         'label': 'na fila',
         'orders_sent': 0,

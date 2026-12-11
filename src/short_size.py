@@ -25,6 +25,41 @@ def _floor_cent(value: float) -> float:
     return float(Decimal(str(value)).quantize(_CENT, rounding=ROUND_FLOOR))
 
 
+def short_exit_from_prices(
+    entry: float,
+    stop: float,
+    target: float | None,
+    *,
+    target_r: float,
+    min_rr: float,
+    min_risk_pct: float,
+) -> tuple[float, float, float]:
+    if entry <= 0:
+        raise ValueError('INVALID_SHORT_PLAN')
+    stop_px = _ceil_cent(stop)
+    risk = stop_px - entry
+    floor_risk = entry * float(min_risk_pct) / 100.0
+    if risk < floor_risk:
+        raise ValueError('STOP_TOO_TIGHT')
+    if risk <= 0:
+        raise ValueError('INVALID_SHORT_PLAN')
+    if target is not None:
+        target_px = _floor_cent(target)
+        if not (stop_px > entry > target_px > 0):
+            raise ValueError('INVALID_SHORT_GEOMETRY')
+        rr = cent_reward_risk(entry, stop_px, target_px)
+        return stop_px, target_px, rr
+    target_px = _floor_cent(entry - target_r * risk)
+    while cent_reward_risk(entry, stop_px, target_px) + 1e-9 < min_rr:
+        target_px = _floor_cent(target_px - 0.01)
+        if target_px <= 0 or target_px >= entry:
+            raise ValueError('INVALID_SHORT_PLAN')
+    if not (stop_px > entry > target_px > 0):
+        raise ValueError('INVALID_SHORT_GEOMETRY')
+    rr = cent_reward_risk(entry, stop_px, target_px)
+    return stop_px, target_px, rr
+
+
 def short_exit_levels(
     entry: float,
     stop_pct: float,

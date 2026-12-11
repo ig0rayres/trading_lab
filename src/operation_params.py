@@ -22,6 +22,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     'target_r': 2.0,
     'min_reward_risk': 2.0,
     'risk_pct': None,
+    'structure_pivot_bars': None,
+    'structure_atr_k': None,
+    'structure_queue_enabled': False,
 }
 _KNOWN_KEYS = frozenset(DEFAULT_SETTINGS)
 
@@ -111,6 +114,32 @@ def _validate_risk_pct(val: Any) -> float | None:
     return _validate_positive(val, 'risk_pct')
 
 
+def _validate_structure_pivot(val: Any) -> int | None:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')
+    try:
+        num = int(val)
+    except (TypeError, ValueError):
+        raise ValueError('INVALID_STRUCTURE_PIVOT_BARS') from None
+    if num <= 0:
+        raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')
+    return num
+
+
+def _validate_structure_atr_k(val: Any) -> float | None:
+    if val is None:
+        return None
+    return _validate_positive(val, 'structure_atr_k')
+
+
+def _validate_structure_queue(val: Any) -> bool:
+    if not isinstance(val, bool):
+        raise ValueError('INVALID_STRUCTURE_QUEUE_ENABLED')
+    return val
+
+
 def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise ValueError('INVALID_BODY')
@@ -126,6 +155,11 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         'target_r': _validate_positive(merged.get('target_r', 2.0), 'target_r'),
         'min_reward_risk': _validate_positive(merged.get('min_reward_risk', 2.0), 'min_reward_risk'),
         'risk_pct': _validate_risk_pct(merged.get('risk_pct')),
+        'structure_pivot_bars': _validate_structure_pivot(merged.get('structure_pivot_bars')),
+        'structure_atr_k': _validate_structure_atr_k(merged.get('structure_atr_k')),
+        'structure_queue_enabled': _validate_structure_queue(
+            merged.get('structure_queue_enabled', False),
+        ),
     }
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)

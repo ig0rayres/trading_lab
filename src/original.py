@@ -11,7 +11,7 @@ import subprocess
 DEFAULT_REPO = '/app/vendor/day-trader-skill'
 SCRIPTS = {
     'entry': ('trader-entry/entry.py', ('evaluate', 'get_chart', 'parse_chart', 'session')),
-    'exit': ('trader-exit/exit.py', ('compute', 'parse_stop', 'parse_target')),
+    'exit': ('trader-exit/exit.py', ('compute', 'parse_stop', 'parse_target', 'atr_of')),
     'risk': ('trader-risk/check.py', ('check',)),
     'budget': ('trader-budget/size.py', ('size_trade', 'bracket_order')),
     'scanner': ('trader-scanner/scan.py', ('orb_hit',)),

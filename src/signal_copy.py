@@ -18,6 +18,27 @@ from us_equity_symbol import normalize_us_symbol
 ALLOWED = {'provider','signal_id','symbol','side','asset_class','market','sent_at_utc','entry',
            'stop','target','quantity','ttl_seconds','provider_signature','strategy_key','levels_source'}
 DEFAULT_MAX_AGE=30
+# N97 operator lock: up to 10s bar fetch vs TV ttl 60s / C2 30s (docs/.briefs/N97-structural-sl-tp.plan.md).
+BARS_FETCH_BUDGET_SECONDS=10
+
+
+def signal_ttl_errors(signal, now=None):
+    now=now or datetime.now(timezone.utc)
+    try:
+        ts=datetime.fromisoformat(str(signal['sent_at_utc']).replace('Z','+00:00'))
+        if ts.tzinfo is None:
+            raise ValueError('timezone missing')
+        age=(now-ts.astimezone(timezone.utc)).total_seconds()
+        ttl=int(signal.get('ttl_seconds',DEFAULT_MAX_AGE))
+        if ttl<1 or ttl>60 or age < -5:
+            return ['INVALID_TIMESTAMP_OR_TTL']
+        if age>ttl:
+            return ['EXPIRED_OR_FUTURE_SIGNAL']
+        if ttl-age<BARS_FETCH_BUDGET_SECONDS and signal.get('needs_levels'):
+            return ['EXPIRED_OR_FUTURE_SIGNAL']
+        return []
+    except (KeyError,TypeError,ValueError):
+        return ['INVALID_TIMESTAMP_OR_TTL']
 
 
 def _risk_notional_caps(fx: Decimal) -> tuple[Decimal, Decimal]:

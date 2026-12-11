@@ -8,11 +8,45 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import c2_demo_ingest as c2ingest
 from panel_ops_data import resolve_c2_paper_copy_approved_ids, upsert_signal_provider_approval
 
 SECRET = 'x' * 32
+UPSTREAM_DIR = os.environ.get(
+    'UPSTREAM_DIR',
+    '/home/igor/cursor/trading-lab/vendor/day-trader-skill',
+)
+
+
+def _fixture_bars(_symbol: str) -> list[dict[str, float]]:
+    return [
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 60, 'l': 50, 'c': 55},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 160, 'l': 140, 'c': 150},
+        {'h': 110, 'l': 100, 'c': 105},
+        {'h': 110, 'l': 100, 'c': 105},
+    ]
+
+
+def _seed_structure_settings(root: Path) -> None:
+    import operation_params as op
+
+    op.save_settings(
+        root,
+        {
+            'target_r': 2.0,
+            'min_reward_risk': 0.5,
+            'structure_pivot_bars': 2,
+            'structure_atr_k': 1.0,
+        },
+    )
 
 
 def _approvals_store():
@@ -138,9 +172,16 @@ class C2DemoIngestTests(unittest.TestCase):
         assert body is not None
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
-            filled = op.fill_missing_prices(body, root)
-        self.assertEqual(filled.get('target'), '102.00')
+            _seed_structure_settings(root)
+            signed = c2ingest.sign_c2_entry_ticket(
+                body,
+                SECRET,
+                root,
+                now=datetime(2026, 10, 28, 19, 0, tzinfo=timezone.utc),
+                bars_fn=_fixture_bars,
+            )
+        self.assertEqual(signed.get('levels_source'), 'structure_target')
+        self.assertTrue(signed.get('target'))
 
     def test_map_sto_short_geometry(self):
         row = {
@@ -258,12 +299,15 @@ class C2DemoIngestTests(unittest.TestCase):
                 json.dumps(report), encoding='utf-8'
             )
             queue = root / 'pending'
+            _seed_structure_settings(root)
             with unittest.mock.patch.dict(
                 os.environ,
                 {
                     'LIVE_TRADING_ENABLED': 'false',
                     'SIGNAL_COPY_SECRET': SECRET,
                     'TV_QUEUE_DIR': str(queue),
+                    'DASHBOARD_ROOT': str(root),
+                    'UPSTREAM_DIR': UPSTREAM_DIR,
                 },
                 clear=False,
             ):
@@ -271,7 +315,13 @@ class C2DemoIngestTests(unittest.TestCase):
                     'c2_demo_ingest.fetch_control_flags',
                     return_value={'demo_operation_on': True, 'kill_switch_on': False},
                 ):
-                    out = c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
+                    out = c2ingest.run_once(
+                        root,
+                        conn_factory=cf,
+                        dry_run=False,
+                        queue_dir=queue,
+                        bars_fn=_fixture_bars,
+                    )
             self.assertEqual(out['enqueued'], 1)
             self.assertEqual(len(list(queue.glob('*.json'))), 1)
 
@@ -281,10 +331,25 @@ class C2DemoIngestTests(unittest.TestCase):
         from tradingview_worker import process_one
         import operation_params as op
         import tradingview_worker as tw
+        from gate_b_test_clock import patch_worker_gate_b_session
 
         store = _approvals_store()
         cf = _conn_factory(store)
         upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        def _bars(_sym: str):
+            return [
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 60, 'l': 50, 'c': 55},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 160, 'l': 140, 'c': 150},
+                {'h': 110, 'l': 100, 'c': 105},
+                {'h': 110, 'l': 100, 'c': 105},
+            ]
+
         cases = [
             (
                 {
@@ -295,7 +360,7 @@ class C2DemoIngestTests(unittest.TestCase):
                     'Quantity': 1,
                     'SignalId': 'e2e-long',
                 },
-                '102.00',
+                'long',
             ),
             (
                 {
@@ -307,14 +372,14 @@ class C2DemoIngestTests(unittest.TestCase):
                     'Quantity': 1,
                     'SignalId': 'e2e-short',
                 },
-                '90.0',
+                'short',
             ),
         ]
-        for row, want_target in cases:
+        for row, side_label in cases:
             with self.subTest(signal_id=row['SignalId']):
                 with tempfile.TemporaryDirectory() as d:
                     root = Path(d)
-                    op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+                    _seed_structure_settings(root)
                     sig_dir = root / 'providers' / 'signals'
                     sig_dir.mkdir(parents=True)
                     (sig_dir / 'active-orders-latest.json').write_text(
@@ -334,6 +399,7 @@ class C2DemoIngestTests(unittest.TestCase):
                         'ALPACA_BASE_URL': 'https://paper-api.alpaca.markets',
                         'ALPACA_API_KEY': 'k',
                         'ALPACA_SECRET_KEY': 's',
+                        'UPSTREAM_DIR': UPSTREAM_DIR,
                     }
                     with unittest.mock.patch.dict(os.environ, env, clear=False):
                         with unittest.mock.patch(
@@ -341,46 +407,53 @@ class C2DemoIngestTests(unittest.TestCase):
                             return_value={'demo_operation_on': True, 'kill_switch_on': False},
                         ):
                             out = c2ingest.run_once(
-                                root, conn_factory=cf, dry_run=False, queue_dir=queue
+                                root,
+                                conn_factory=cf,
+                                dry_run=False,
+                                queue_dir=queue,
+                                bars_fn=_bars,
                             )
                         self.assertEqual(out['enqueued'], 1)
                         pending = next(queue.glob('*.json'))
                         ticket = json.loads(pending.read_text(encoding='utf-8'))
-                        self.assertEqual(ticket['target'], want_target)
+                        self.assertEqual(ticket.get('levels_source'), 'structure_target')
+                        self.assertTrue(ticket.get('target'))
+                        self.assertTrue(ticket.get('sent_at_utc'))
                         fx = Decimal('0.2')
                         errs = validate(ticket, SECRET, fx)
                         self.assertNotIn('AUTH_FAILED', errs)
-                        with unittest.mock.patch(
-                            'tradingview_worker.is_us_market_open', return_value=True
-                        ):
+                        with patch_worker_gate_b_session():
                             with unittest.mock.patch(
-                                'tradingview_worker.process_after_gate_b',
-                                return_value={'status': 'QUEUED', 'orders_sent': 0},
-                            ) as gate_b:
-                                result = process_one(pending)
+                                'tradingview_worker.is_us_market_open', return_value=True
+                            ):
+                                with unittest.mock.patch(
+                                    'tradingview_worker.process_after_gate_b',
+                                    return_value={'status': 'QUEUED', 'orders_sent': 0},
+                                ) as gate_b:
+                                    result = process_one(pending)
                         gate_b.assert_called_once()
-                        self.assertEqual(gate_b.call_args[0][0]['target'], want_target)
+                        self.assertEqual(gate_b.call_args[0][0]['target'], ticket['target'])
                         self.assertNotIn('AUTH_FAILED', result.get('reasons') or [])
 
     def test_sign_levels_failure_skips_row_and_persists_dedupe_for_next(self):
-        from operation_params import sign_platform_ticket as real_sign
+        from c2_demo_ingest import sign_c2_entry_ticket as real_sign
 
         store = _approvals_store()
         cf = _conn_factory(store)
         upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
         calls = {'n': 0}
 
-        def sign_side_effect(body, secret, root):
+        def sign_side_effect(body, secret, root, **kwargs):
             calls['n'] += 1
             if calls['n'] == 1:
                 raise ValueError('INVALID_SHORT_PLAN')
-            return real_sign(body, secret, root)
+            return real_sign(body, secret, root, **kwargs)
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             import operation_params as op
 
-            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            _seed_structure_settings(root)
             sig_dir = root / 'providers' / 'signals'
             sig_dir.mkdir(parents=True)
             report = {
@@ -396,8 +469,8 @@ class C2DemoIngestTests(unittest.TestCase):
                     {
                         'StrategyId': '114146885',
                         'ExchangeSymbol': 'NASDAQ:MSFT',
-                        'LimitPrice': '50',
-                        'StopPrice': '49',
+                        'LimitPrice': '100',
+                        'StopPrice': '99',
                         'Quantity': 1,
                         'SignalId': 'levels-ok',
                     },
@@ -414,6 +487,7 @@ class C2DemoIngestTests(unittest.TestCase):
                     'SIGNAL_COPY_SECRET': SECRET,
                     'TV_QUEUE_DIR': str(queue),
                     'DASHBOARD_ROOT': str(root),
+                    'UPSTREAM_DIR': UPSTREAM_DIR,
                 },
                 clear=False,
             ):
@@ -422,11 +496,15 @@ class C2DemoIngestTests(unittest.TestCase):
                     return_value={'demo_operation_on': True, 'kill_switch_on': False},
                 ):
                     with unittest.mock.patch(
-                        'c2_demo_ingest.sign_platform_ticket',
+                        'c2_demo_ingest.sign_c2_entry_ticket',
                         side_effect=sign_side_effect,
                     ):
                         out = c2ingest.run_once(
-                            root, conn_factory=cf, dry_run=False, queue_dir=queue
+                            root,
+                            conn_factory=cf,
+                            dry_run=False,
+                            queue_dir=queue,
+                            bars_fn=_fixture_bars,
                         )
             self.assertEqual(out['enqueued'], 1)
             self.assertEqual(len(list(queue.glob('*.json'))), 1)
@@ -459,12 +537,15 @@ class C2DemoIngestTests(unittest.TestCase):
                 json.dumps(report), encoding='utf-8'
             )
             queue = root / 'pending'
+            _seed_structure_settings(root)
             with unittest.mock.patch.dict(
                 os.environ,
                 {
                     'LIVE_TRADING_ENABLED': 'false',
                     'SIGNAL_COPY_SECRET': SECRET,
                     'TV_QUEUE_DIR': str(queue),
+                    'DASHBOARD_ROOT': str(root),
+                    'UPSTREAM_DIR': UPSTREAM_DIR,
                 },
                 clear=False,
             ):
@@ -472,8 +553,20 @@ class C2DemoIngestTests(unittest.TestCase):
                     'c2_demo_ingest.fetch_control_flags',
                     return_value={'demo_operation_on': True, 'kill_switch_on': False},
                 ):
-                    c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
-                    out2 = c2ingest.run_once(root, conn_factory=cf, dry_run=False, queue_dir=queue)
+                    c2ingest.run_once(
+                        root,
+                        conn_factory=cf,
+                        dry_run=False,
+                        queue_dir=queue,
+                        bars_fn=_fixture_bars,
+                    )
+                    out2 = c2ingest.run_once(
+                        root,
+                        conn_factory=cf,
+                        dry_run=False,
+                        queue_dir=queue,
+                        bars_fn=_fixture_bars,
+                    )
             self.assertEqual(out2['enqueued'], 0)
             self.assertEqual(len(list(queue.glob('*.json'))), 1)
 

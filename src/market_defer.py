@@ -82,6 +82,24 @@ def _timesfm_family_provider(provider: str) -> bool:
     return str(provider or '') in ('timesfm', 'timesfm_manual')
 
 
+_STRUCTURAL_LEVELS_SOURCES = frozenset(
+    {'structure_1h', 'structure_target', 'orb_upstream'},
+)
+
+
+def _structural_levels_source(signal: dict[str, Any]) -> bool:
+    return str(signal.get('levels_source') or '') in _STRUCTURAL_LEVELS_SOURCES
+
+
+def _signal_has_exit_prices(signal: dict[str, Any]) -> bool:
+    try:
+        stop = float(amount(signal['stop']))
+        target = float(amount(signal['target']))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return stop > 0 and target > 0
+
+
 def _timesfm_stop_pct_from_dashboard() -> float | None:
     try:
         from operation_params import dashboard_root, effective_stop_pct  # noqa: PLC0415
@@ -113,10 +131,11 @@ def defer_signal_record(
         'kind': kind,
         'outcome': 'pending',
     }
-    if _timesfm_family_provider(str(signal.get('provider') or '')) and kind == 'entry':
-        pct = stop_pct if stop_pct is not None else _timesfm_stop_pct_from_dashboard()
-        if pct is not None:
-            record['stop_pct'] = float(pct)
+    if kind == 'entry' and not _structural_levels_source(signal):
+        if _timesfm_family_provider(str(signal.get('provider') or '')):
+            pct = stop_pct if stop_pct is not None else _timesfm_stop_pct_from_dashboard()
+            if pct is not None:
+                record['stop_pct'] = float(pct)
     path = out_dir / f'{file_id}.json'
     path.write_text(json.dumps(record, indent=2), encoding='utf-8')
     _append_journal(
@@ -434,28 +453,50 @@ def _release_one_deferred(
     release_target: float | None = None
     sizing_signal = signal
     provider = str(signal.get('provider') or '')
-    if _timesfm_family_provider(provider):
-        stop_pct = record.get('stop_pct')
-        if stop_pct is None:
-            stop_pct = _timesfm_stop_pct_from_dashboard()
-        if stop_pct is None:
-            _discard_record(queue_dir, record, path, reason='STOP_NOT_SET', now=now)
-            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'STOP_NOT_SET'}
-        levels = _timesfm_levels_at_entry(fresh, float(stop_pct), signal)
-        if levels is None:
-            _discard_record(queue_dir, record, path, reason='EXIT_COMPUTE_FAILED', now=now)
-            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'EXIT_COMPUTE_FAILED'}
-        release_stop, release_target = levels
+    if _structural_levels_source(signal):
+        try:
+            release_stop = float(amount(signal['stop']))
+            release_target = float(amount(signal['target']))
+        except (KeyError, TypeError, ValueError):
+            _discard_record(queue_dir, record, path, reason='PRICE_UNAVAILABLE', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'PRICE_UNAVAILABLE'}
         sizing_signal = {
             **signal,
             'entry': str(round(fresh, 4)),
             'stop': str(round(release_stop, 4)),
             'target': str(round(release_target, 4)),
         }
-    else:
-        if _release_rr_below_min(fresh, signal, fx):
-            _discard_record(queue_dir, record, path, reason='RR_BELOW_MIN', now=now)
-            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'RR_BELOW_MIN'}
+    elif _timesfm_family_provider(provider):
+        if str(signal.get('levels_source') or '') == 'timesfm_manual':
+            _discard_record(queue_dir, record, path, reason='STRUCTURE_PARAMS_UNSET', now=now)
+            return {
+                'file_id': record.get('file_id'),
+                'status': 'discarded',
+                'reason': 'STRUCTURE_PARAMS_UNSET',
+            }
+        else:
+            _discard_record(queue_dir, record, path, reason='STRUCTURE_PARAMS_UNSET', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'STRUCTURE_PARAMS_UNSET'}
+    elif _signal_has_exit_prices(signal):
+        try:
+            release_stop = float(amount(signal['stop']))
+            release_target = float(amount(signal['target']))
+        except (KeyError, TypeError, ValueError):
+            _discard_record(queue_dir, record, path, reason='PRICE_UNAVAILABLE', now=now)
+            return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'PRICE_UNAVAILABLE'}
+        sizing_signal = {
+            **signal,
+            'entry': str(round(fresh, 4)),
+            'stop': str(round(release_stop, 4)),
+            'target': str(round(release_target, 4)),
+        }
+    if not _timesfm_family_provider(provider) and _release_rr_below_min(
+        fresh,
+        sizing_signal,
+        fx,
+    ):
+        _discard_record(queue_dir, record, path, reason='RR_BELOW_MIN', now=now)
+        return {'file_id': record.get('file_id'), 'status': 'discarded', 'reason': 'RR_BELOW_MIN'}
     geom_err = entry_still_valid(sizing_signal, fresh)
     if geom_err:
         _discard_record(queue_dir, record, path, reason=geom_err, now=now)

@@ -8457,3 +8457,69 @@ bom_ref: BOM-4
 4. **`/pmo sprint N17`** só após Git First upstream.  
 5. N19 (gatilho no painel) fica fora deste commit.  
 6. **`LIVE_TRADING_ENABLED=false`** — invariável.
+
+## Onda N98 — Estrutura confiável, níveis em toda estratégia e caminho das ordens nativas
+
+> Categoria: N  
+> Status: planejada  
+> titulo_humano: Topos e fundos medidos em barras reais, mesma regra de SL/TP em toda estratégia, short provado e ordens nativas com diagnóstico  
+> resumo_humano: Responde quatro perguntas com evidência. Os detectores de topo e fundo são medidos em barras reais antes de qualquer valor ser escolhido. Toda estratégia declara entrada, SL e TP ou é recusada com motivo. O short é provado ponta a ponta. O caminho das ordens nativas ganha um diagnóstico e um pedido de decisão. Nada liga ordem real nem paper.  
+> Gate: nenhum valor de pivô, M ou K sai sem relatório de replay em barras reais; relatório separa fixture de dado real; LIVE_TRADING_ENABLED false; nenhuma tarefa liga Alpaca Paper; nenhum fill é afirmado sem registro no ledger; stop percentual não permanece em estratégia que gera ticket  
+> Gerado via: planejamento manual (fora do Beesy)  
+> Branch: `feat/zigzag-structure` (a etapa 1 do ZigZag já está nela, commit 0d2da21)  
+> plan_only: true
+
+### As quatro perguntas e onde cada uma é respondida
+
+| Pergunta | Resposta hoje | Tarefas que entregam a resposta |
+|----------|---------------|----------------------------------|
+| 1. Temos ferramenta confiável para topos e fundos? | Não validada. Fractal de 24 barras e ZigZag por ATR existem, só testados em fixture. O upstream não tem swing. | N98.0, N98.1, N98.2, N98.3 |
+| 2. Entrada, SL e TP estão definidos em todas as estratégias? | Não. As cinco estratégias de nível da pesquisa usam `pct:1`. Quatro estratégias não foram conferidas. | N98.4, N98.5, N98.6 |
+| 3. Executamos short e long em toda a plataforma? | Só há suporte em código para ações dos EUA no Alpaca paper. Sem evidência de fill de short. | N98.7, N98.8, N98.9, N98.10 |
+| 4. Por que não há ordens nativas? | Só `signal_copy` está em `paper_limited`. `orb` e `mean_reversion` nunca vão a paper. As demais estão em `research`. A fonte de sinais está desligada e o C2 responde 403. | N98.11, N98.12 |
+
+### Regras da onda
+
+- Um implementador por vez na mesma worktree. Em paralelo, só tarefa de leitura. (Na N97, dois implementadores simultâneos geraram relatórios que divergiam.)
+- Reaproveitar antes de criar: ATR vem do `atr_of` do upstream, dimensionamento do `compute` e do `short_size.py`, mercado de `market_from_signal`.
+- Valores de pivô, M, K e janela só saem do relatório da N98.2 e da decisão do operador. Não há número pré-escolhido.
+- Habilitar Alpaca Paper ou qualquer ordem exige autorização separada do operador, fora desta onda. A N98.12 só prepara a decisão.
+- Cada commit na `main` carrega uma mensagem que descreve a mudança, porque ela vira o rótulo do deploy no EasyPanel.
+
+### Tarefas
+
+| Status | Tamanho | Tarefa | Depende de | Evidência exigida |
+|--------|---------|--------|------------|-------------------|
+| [ ] | P | N98.0 Registrar a base e o reuso | — | SHA da `main` e do vendor (`3d0f4ef`); busca no upstream sem swing, pivot, suporte ou ZigZag; lista do que será reaproveitado |
+| [ ] | M | N98.1 Harness de replay com barras congeladas | N98.0 | Script que grava as barras de 1h usadas (arquivo fora do git, com hash) e roda sem rede a partir do arquivo; um recorte pequeno vira fixture |
+| [ ] | M | N98.2 Medir fractal contra ZigZag em barras reais | N98.1 | Relatório com: cobertura (stop e alvo válidos), distância do stop em % do preço e em ATR, parcela recusada por R:R, concordância entre os dois detectores, e se o ponto muda quando uma barra nova chega; grade de pivô, M e K sem escolher vencedor; marca claramente o que é fixture e o que é dado real |
+| [ ] | P | D1 Decisão do operador | N98.2 | Detector, pivô ou M, K e janela de 1 ou 3 meses, registrados no ROADMAP |
+| [ ] | M | N98.3 Ligar o detector escolhido ao cálculo | D1 | `compose_structural_levels` usa o detector escolhido; chaves novas em `operation_params` sem valor padrão; painel mostra o motivo; testes com barras fixas; fila continua desligada |
+| [ ] | P | N98.4 Inventário estratégia por entrada, SL, TP e origem | N98.0 | `docs/STRATEGY-LEVELS.md` cobrindo toda chave do catálogo, inclusive `news_first`, `prodigy_15d`, `mean_reversion`, `momentum`, `ta_barato` e o shadow journal; só leitura |
+| [ ] | M | N98.5 Tirar o stop percentual das estratégias de pesquisa | N98.3, N98.4 | As cinco estratégias de nível em `multistrategy.py` usam preço estrutural via `parse_stop('price:X')` do upstream; continua só pesquisa; teste de replay compara antes e depois |
+| [ ] | M | N98.6 Contrato único de níveis | N98.4 | Teste que percorre o catálogo e falha se uma estratégia gera ticket sem declarar entrada, SL, TP e `levels_source`, ou sem recusa com motivo |
+| [ ] | P | N98.7 Levantar evidência de short | — | Contagem de fills de short no ledger e valor de `shorting_enabled` do snapshot da conta paper, ambos só leitura; se o ledger não estiver acessível, o relatório diz isso |
+| [ ] | M | N98.8 Corrigir a mensagem de short | N98.7 | `ONLY_LONG_US_EQUITY_PAPER_SUPPORTED` separada em lado inválido e ativo não suportado; testes dos dois pontos do gateway; nenhum consumidor da string antiga fica quebrado |
+| [ ] | M | N98.9 Simetria long e short em cada caminho | N98.6 | Teste parametrizado por caminho (webhook, C2, TimesFM, ORB, defer, gateway) com as mesmas invariantes de bracket, risco, R:R e dimensionamento; lacunas listadas |
+| [ ] | M | N98.10 Short nos mercados fora de ações dos EUA | N98.7 | Teste sem rede do que cada adaptador de demo faz com `sell`; lacunas documentadas; nenhuma conexão real |
+| [ ] | P | N98.11 Diagnóstico dos bloqueios das ordens nativas | — | `docs/NATIVE-ORDERS-BLOCKERS.md` com cada bloqueio (fase, `NEVER_PAPER_KEYS`, `SIGNAL_SOURCE_OFF`, `DEMO_OPERATION_OFF`, Gate A, Gate B, janela de sessão, C2 403) e a fase real em `strategy_states`; se o banco de produção não estiver acessível, marcado como não verificado |
+| [ ] | P | N98.12 Pedido de decisão sobre ordens nativas | N98.2, N98.9, N98.11 | Documento com critérios de promoção do `orb` a paper, plano de validação e rollback; números definidos pelo operador; não altera código nem liga paper |
+
+### Ordem de execução
+
+1. Leitura em paralelo: N98.0, N98.4, N98.7, N98.11.
+2. Medição: N98.1, depois N98.2.
+3. Decisão D1.
+4. Um implementador por vez: N98.3, N98.5, N98.6, N98.8, N98.9, N98.10.
+5. N98.12 fecha a onda e devolve a decisão sobre ordens nativas ao operador.
+
+### Decisões que são do operador
+
+- D1: detector, pivô ou M, K e janela de 1 ou 3 meses, depois da N98.2.
+- D2: ligar a fila estrutural e a fonte de sinais, depois da N98.3.
+- D3: promover o `orb` a paper. Exige autorização separada e validação completa.
+- D4: o C2 retorna 403; a chave e o acesso são externos ao código.
+
+### Fora desta onda
+
+Alpaca Paper habilitado por código, qualquer ordem real, mudança de fase em `strategy_states` e correção da chave do C2.

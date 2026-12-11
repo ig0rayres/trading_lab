@@ -27,3 +27,10 @@ If GitHub is unavailable, stop the claim of Git First verification, report
 that limitation, and do not represent the code as checked against current main.
 The latest main is not automatically safe: inspect changes, pin a reviewed
 commit, and require tests before upgrading vendored code.
+
+## Delivery flow (set by the operator, 2026-12-11)
+
+- "Subir" means commit and push directly to `main`. No PR is required by default.
+- The Beesy framework (hooks, rules, sprint gate, `.cursorsession`) is no longer used in this project.
+- Run the full unit suite before pushing: `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill PYTHONPATH=src python3 -m unittest discover -s tests`.
+- Unchanged: `LIVE_TRADING_ENABLED` stays false; Alpaca paper only; no live broker host or live keys; reuse upstream `trader-*` through `src/original.py`.

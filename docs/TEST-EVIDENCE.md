@@ -243,7 +243,7 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_v4_ops_
 | `ta_barato` | research | Idem momentum (fase research) | Bloqueado paper | **blocked upstream** |
 | `prodigy_15d` | research | `tests.test_prodigy_rank`, Gate B phase; runbook N16 | Paper submit 2026-11-03 (NVDA) sem fill; fill Feature 5 fechado via AAPL `signal_copy` | submit ok / fill via AAPL |
 | `signal_copy` | paper_limited | `tests.test_signal_copy`, `tests.test_signal_paper_runner`, `tests.test_paper_gateway_queue` | Paper: AAPL fill 2026-10-29 + posição; MSFT submit sem fill | **fill ok** |
-| `orb` | shadow | `tests.test_strategy_catalog.test_orb_never_paper_even_if_phase_paper`; `tests.test_gate_b_risk.test_orb_not_paper` | Shadow only — **nunca** paper principal | repo ok |
+| `orb` | paper_limited (seed novo, N99.14) | `tests.test_strategy_catalog.test_orb_paper_limited_allowed`; `tests.test_strategy_catalog.test_orb_shadow_blocked`; `tests.test_gate_b_risk.test_orb_shadow_blocked`; `tests.test_n97_4_orb_or_mid_ticket.N9914OrbTicketStrategyKeyTests` | Paper limitado autorizado 2026-12-14; produção muda com comando do operador | repo ok |
 | `mean_reversion` | shadow | `NEVER_PAPER_KEYS` + fase shadow (catálogo) | Shadow only | repo ok |
 
 Comando traceability (N13.4):

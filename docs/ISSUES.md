@@ -312,7 +312,7 @@
 | `strategy_key` | Fase | Paper |
 |----------------|------|-------|
 | `news_first` | research | Não exigido pelo contrato; manifesto/Gate A apenas (`tests/test_news_first_report_audited`) |
-| `orb` | shadow | **NEVER_PAPER** — `NEVER_PAPER_KEYS` + Gate B (`tests/test_strategy_catalog`, `tests/test_gate_b_risk`) |
+| `orb` | shadow → paper_limited (N99.14, 2026-12-14) | Fora de `NEVER_PAPER_KEYS`; fase de produção muda com comando do operador (`docs/ORB-PAPER-DECISION.md`) |
 | `mean_reversion` | shadow | **NEVER_PAPER** — idem catálogo |
 | `prodigy_15d` | research (default) | Rank→ingest N30.2; ordem só após promoção explícita do operador |
 

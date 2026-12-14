@@ -194,6 +194,52 @@ class N974OrbOverlayTests(unittest.TestCase):
         self.assertNotEqual(patched.get('levels_source'), 'orb_upstream')
 
 
+class N9914OrbTicketStrategyKeyTests(unittest.TestCase):
+    """N99.14 (D3): tickets with ORB levels carry strategy_key 'orb'; others stay 'signal_copy'."""
+
+    NOW = datetime(2026, 10, 27, 14, 0, tzinfo=timezone.utc)
+
+    def test_auto_ticket_from_orb_overlay_is_orb(self):
+        from timesfm_scan import _build_ticket_body
+
+        ny = '2026-10-27'
+        day = _day_fixture(session=ny, confirmation=102.5)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'day').mkdir(parents=True)
+            (root / 'day' / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
+            with patch.object(crit, '_ny_session_today', return_value=ny):
+                row = apply_orb_ticket_overlay(_forecast_row(), root)
+        self.assertEqual(row.get('levels_source'), 'orb_upstream')
+        body = _build_ticket_body(row, horizon=2, qty=1, now=self.NOW)
+        self.assertEqual(body['strategy_key'], 'orb')
+        self.assertEqual(body['levels_source'], 'orb_upstream')
+
+    def test_auto_ticket_structural_stays_signal_copy(self):
+        from timesfm_scan import _build_ticket_body
+
+        row = dict(_forecast_row(), levels_source='structure_1h')
+        body = _build_ticket_body(row, horizon=2, qty=1, now=self.NOW)
+        self.assertEqual(body['strategy_key'], 'signal_copy')
+
+    def test_manual_ticket_follows_levels_source(self):
+        from timesfm_scan import _build_manual_ticket_body
+
+        kwargs = dict(side='buy', entry=102.5, stop=100.0, target=107.5, qty=1,
+                      signal_id='tfmm-AAPL-L-x', now=self.NOW)
+        orb = _build_manual_ticket_body(_forecast_row(), levels_source='orb_upstream', **kwargs)
+        structural = _build_manual_ticket_body(_forecast_row(), **kwargs)
+        self.assertEqual(orb['strategy_key'], 'orb')
+        self.assertEqual(structural['strategy_key'], 'signal_copy')
+
+    def test_orb_ticket_gate_b_needs_paper_phase(self):
+        from strategy_catalog import gate_b_strategy_reject
+
+        ticket = {'strategy_key': 'orb'}
+        self.assertIsNone(gate_b_strategy_reject(ticket, strategy_phase='paper_limited'))
+        self.assertEqual(gate_b_strategy_reject(ticket, strategy_phase='shadow'), 'STRATEGY_PHASE_BLOCKED')
+
+
 class N974CandidatesQueueTests(unittest.TestCase):
     def test_candidate_shows_orb_stop_with_queue_off(self):
         ny = '2026-10-27'

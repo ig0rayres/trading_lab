@@ -1331,6 +1331,10 @@ def _ticket_prices(row: dict[str, Any]) -> tuple[str, str, str, str] | None:
         return None
 
 
+def ticket_strategy_key(levels_source: Any) -> str:
+    return 'orb' if levels_source == 'orb_upstream' else 'signal_copy'
+
+
 def _build_ticket_body(
     row: dict[str, Any],
     *,
@@ -1359,7 +1363,7 @@ def _build_ticket_body(
         'target': target,
         'quantity': int(qty),
         'ttl_seconds': 30,
-        'strategy_key': 'signal_copy',
+        'strategy_key': ticket_strategy_key(row.get('levels_source')),
         'levels_source': str(row.get('levels_source') or 'structure_1h'),
     }
 
@@ -1649,7 +1653,7 @@ def _build_manual_ticket_body(
     return {
         'provider': 'timesfm_manual',
         'levels_source': levels_source,
-        'strategy_key': 'signal_copy',
+        'strategy_key': ticket_strategy_key(levels_source),
         'signal_id': signal_id,
         'symbol': str(row['symbol']).upper(),
         'side': side,

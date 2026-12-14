@@ -403,7 +403,7 @@ def score_timesfm_suggestion(
     dashboard_root: Path | None = None,
 ) -> dict[str, Any]:
     try:
-        from timesfm_scan import apply_orb_ticket_overlay  # noqa: PLC0415
+        from timesfm_scan import apply_orb_ticket_overlay, ticket_strategy_key  # noqa: PLC0415
 
         row = apply_orb_ticket_overlay(dict(row), dashboard_root)
         direction = str(row.get('direction') or 'up')
@@ -414,7 +414,7 @@ def score_timesfm_suggestion(
             'symbol': row.get('symbol'),
             'side': side,
             'entry': str(entry_f),
-            'strategy_key': 'signal_copy',
+            'strategy_key': ticket_strategy_key(row.get('levels_source')),
         }
         if row.get('ticket_stop') is not None and row.get('ticket_target') is not None:
             signal['stop'] = str(row['ticket_stop'])

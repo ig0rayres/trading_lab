@@ -8,7 +8,7 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | `signal_copy` | TV worker levels `tradingview_worker.py:53-100` | payload `entry` | missing → `compose_structural_levels` swing (`78-96`) | missing → structural or `target_only` R (`88-98`) | `structure_1h` or `structure_target` (`96-99`) | then Gate B `215-228`; criteria `200-213`; defer `263-266` |
 | `signal_copy` | TV worker → paper queue `paper_gateway_queue.py:231-305` | (signed signal) | (signal) | (signal) | (signal) | `paper_allowed` else `BLOCKED` (`242-250`); default **QUEUED** `263-264`; broker needs `PAPER_SIGNAL_AUTO_ENABLED`+`PAPER_EXECUTION_ENABLED`+`demo_send_allowed` |
 | `signal_copy` | TimesFM scan → ticket `timesfm_scan.py:1301-1331` | `ticket_entry` or `last_close` (`1287`) | `ticket_stop` | `ticket_target` | row or default `structure_1h` (`1330`) | enqueue: `signal_source_on` (`1346-1356`); `demo_ingest_blocked_reason` (`1362-1372`); eligible + criteria + !dry_run (`1448-1478`) |
-| `signal_copy` | TimesFM ORB overlay → same ticket | day report `confirmation_close` (`472-477`) | upstream `or-mid` via `compose_orb_levels` (`425-463`, `482-489`) | upstream `target_r` R (`411-412`) | `orb_upstream` (`501`, `1045`) | `STRUCTURE_QUEUE_DISABLED` if flag off (`1050-1052`); still `strategy_key` `signal_copy` |
+| `signal_copy` | TimesFM ORB overlay → same ticket | day report `confirmation_close` (`472-477`) | upstream `or-mid` via `compose_orb_levels` (`425-463`, `482-489`) | upstream `target_r` R (`411-412`) | `orb_upstream` (`501`, `1045`) | `STRUCTURE_QUEUE_DISABLED` if flag off (`1050-1052`); `strategy_key` `orb` since N99.14 (`timesfm_scan.ticket_strategy_key`), so Gate B uses the `orb` phase |
 | `signal_copy` | TimesFM structural row `timesfm_scan.py:537-566,1034-1075` | `last_close` (`547`) | pivot+ATR swings `structural_levels.py:281+` via `compose_structural_levels` (`291-351`) | structural high/low or `target_r` fallback (`329-340`) | implicit `structure_1h` at ticket build (`1330`) | `STRUCTURE_PARAMS_UNSET` / `STRUCTURE_QUEUE_DISABLED` (`569-577`, `1069-1070`) |
 | `signal_copy` | C2 entry ingest `c2_demo_ingest.py:70-126,140-179` | C2 `LimitPrice`/`AvgFillPrice` (`89`) | C2 `StopPrice` (`90-100`) | `compose_structural_levels` `target_only` (`161-176`) | `structure_target` (`176`) | `run_once` `demo_ingest_blocked_reason` (`376-384`); dry_run default (`433-435`); worker path same as TV |
 | `signal_copy` | C2 close ticket `c2_demo_ingest.py:182-233` | limit/position price (`213-215`) | `entry` (flat) (`227`) | `entry` (flat) (`228`) | none | close semantics `signal_copy.py:107-109`; not a bracket entry |
@@ -18,7 +18,7 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | `momentum` | research lab `lab.py:29-31,39-49` | next bar open after signal | percent `stop_pct` default 0.75% (`39,49`) | percent `stop_pct*target_r` (`49`) | none | no `strategy_key`; no paper path |
 | `momentum` | TimesFM criteria only `timesfm_criteria.py:43-44,356-357` | n/a (vote) | n/a | n/a | n/a | catalog `research` + `upstream_formula_blocked` (`strategy_catalog.py:35-41`); does not emit tickets |
 | `ta_barato` | shadow screen `market_opportunities.py:50-54` | none | none | none | none | `mode:SHADOW_ONLY` (`50`); `paper_approved:false` (`54`) |
-| `orb` | multistrategy replay `multistrategy.py:19-21,62-63` + `history.py:168-183` | upstream OR breakout `168-169` | `or-mid` or `or-low` (`180-183`) | `target_r` R (`182-183`) | none (research JSON) | CLI research only `multistrategy.py:76`; catalog `shadow`+`NEVER_PAPER` (`26-30`) |
+| `orb` | multistrategy replay `multistrategy.py:19-21,62-63` + `history.py:168-183` | upstream OR breakout `168-169` | `or-mid` or `or-low` (`180-183`) | `target_r` R (`182-183`) | none (research JSON) | CLI research only `multistrategy.py:76`; catalog default `paper_limited` since N99.14 (replay itself stays research) |
 | `orb` | day radar diagnostic `day_radar.py:71-76,51` | `confirmation_close` in research_setup | none on signal | none | none | `signal:NO_TRADE` (`51`); `order_eligible:false` (`51`) |
 | `mean_reversion` | catalog only | — | — | — | — | **No ticket/signal producer in `src/`** (NOT VERIFIED: external/batch) |
 | `orb_15_mid` | `multistrategy.py:19,62-63` | upstream `setup=orb` | `or-mid` | CLI `--targets` R | none | research replay only |
@@ -42,7 +42,7 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | `ta_barato` | research (`23`) | no | same |
 | `prodigy_15d` | research (`24`) | no | same |
 | `signal_copy` | paper_limited (`25`) | yes if phase in paper + not NEVER (`101`) | — |
-| `orb` | shadow (`26`) | never (`30`, `160-161`) | `STRATEGY_NOT_PAPER` |
+| `orb` | paper_limited for new installs (N99.14); production row changes only by operator command | yes if phase in paper | `STRATEGY_PHASE_BLOCKED` while phase is shadow |
 | `mean_reversion` | shadow (`27`) | never | `STRATEGY_NOT_PAPER` |
 
 ## Structural level primitives

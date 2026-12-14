@@ -58,7 +58,8 @@ CONTRACT: dict[str, dict] = {
     },
     'momentum': {'ticket': False, 'refusal': 'STRATEGY_PHASE_BLOCKED', 'producers': ()},
     'ta_barato': {'ticket': False, 'refusal': 'STRATEGY_PHASE_BLOCKED', 'producers': ()},
-    'orb': {'ticket': False, 'refusal': 'STRATEGY_NOT_PAPER', 'producers': ()},
+    # N99.14: TimesFM ORB overlay tickets carry strategy_key 'orb' and levels_source orb_upstream
+    'orb': {'ticket': True, 'levels_source_gap': False, 'producers': ('timesfm_scan (orb overlay)',)},
     'mean_reversion': {'ticket': False, 'refusal': 'STRATEGY_NOT_PAPER', 'producers': ()},
 }
 

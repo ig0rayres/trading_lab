@@ -358,6 +358,101 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
         by_id = {it['id']: it['status'] for it in scored['items']}
         self.assertEqual(by_id.get('orb'), 'na')
 
+    def test_missing_bar_blockers_are_na_not_fail(self):
+        mod = crit
+        fixed = '2026-10-27'
+        for code in (
+            'OPENING_BARS_MISSING',
+            'OPENING_BARS_DUPLICATED',
+            'NO_COMPLETED_CONFIRMATION_BAR',
+        ):
+            with self.subTest(blocker=code):
+                day = {
+                    'session': fixed,
+                    'candidates': [
+                        {
+                            'symbol': 'AAPL',
+                            'session': fixed,
+                            'blockers': [code],
+                            'research_setup': None,
+                        }
+                    ],
+                }
+                ctx = mod.build_context(
+                    signal=_base_signal(),
+                    scan_rows=[_forecast()],
+                    annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+                    settings={
+                        'min_criteria': None,
+                        'criteria_mode': 'contagem',
+                        'momentum_vote_on': False,
+                    },
+                    operation={'min_reward_risk': 2.0},
+                    day_report=day,
+                )
+                with patch.object(mod, '_ny_session_today', return_value=fixed):
+                    scored = mod.score_context(ctx)
+                by_id = {it['id']: it['status'] for it in scored['items']}
+                self.assertEqual(by_id.get('orb'), 'na')
+                self.assertEqual(scored['y'], scored['y_total'] - scored['z_na'])
+
+    def test_missing_bar_blocker_excluded_from_percent_gate(self):
+        mod = crit
+        fixed = '2026-10-27'
+        base_day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'research_setup': None,
+                    'research_setups': {'LONG': None, 'SHORT': None},
+                }
+            ],
+        }
+        settings_pct = {'min_criteria': 100, 'criteria_mode': 'percentual', 'momentum_vote_on': False}
+        for blocker, orb_expect in (
+            ('OPENING_BARS_MISSING', 'na'),
+            ('NO_ORB_BREAKOUT', 'fail'),
+        ):
+            with self.subTest(blocker=blocker, orb=orb_expect):
+                day = {
+                    **base_day,
+                    'candidates': [
+                        {**base_day['candidates'][0], 'blockers': [blocker]},
+                    ],
+                }
+                ctx = mod.build_context(
+                    signal=_base_signal(),
+                    scan_rows=[_forecast()],
+                    annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+                    settings=settings_pct,
+                    operation={'min_reward_risk': 2.0},
+                    day_report=day,
+                )
+                with patch.object(mod, '_ny_session_today', return_value=fixed):
+                    scored = mod.score_context(ctx)
+                by_id = {it['id']: it['status'] for it in scored['items']}
+                self.assertEqual(by_id.get('orb'), orb_expect)
+                verdict = mod.evaluate_minimum({**scored, 'settings': settings_pct})
+                if orb_expect == 'na':
+                    self.assertTrue(verdict['pass'])
+                else:
+                    self.assertFalse(verdict['pass'])
+                    self.assertEqual(verdict['reject_code'], 'TIMESFM_CRITERIA_BELOW_MIN')
+
+    def test_enqueue_once_and_worker_call_evaluate_signal_criteria(self):
+        scan_src = (Path(__file__).resolve().parents[1] / 'src' / 'timesfm_scan.py').read_text(
+            encoding='utf-8'
+        )
+        worker_src = (
+            Path(__file__).resolve().parents[1] / 'src' / 'tradingview_worker.py'
+        ).read_text(encoding='utf-8')
+        self.assertIn('evaluate_signal_criteria', scan_src)
+        self.assertIn('evaluate_signal_criteria(body, root)', scan_src)
+        self.assertIn('evaluate_signal_criteria', worker_src)
+        self.assertIn('evaluate_signal_criteria(obj, root)', worker_src)
+
     def test_orb_short_side_uses_research_setups(self):
         mod = crit
         fixed = '2026-10-27'

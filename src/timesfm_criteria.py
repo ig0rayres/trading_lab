@@ -177,9 +177,15 @@ def _report_session(day_report: dict[str, Any]) -> str | None:
 
 def _orb_na_blockers(blockers: list[Any]) -> bool:
     names = {str(b) for b in blockers if b is not None}
-    if 'OUTSIDE_ORB_WINDOW' in names or 'NOT_A_WEEKDAY' in names:
-        return True
-    return 'MARKET_DATA_UNAVAILABLE' in names
+    na_codes = {
+        'OUTSIDE_ORB_WINDOW',
+        'NOT_A_WEEKDAY',
+        'MARKET_DATA_UNAVAILABLE',
+        'OPENING_BARS_MISSING',
+        'OPENING_BARS_DUPLICATED',
+        'NO_COMPLETED_CONFIRMATION_BAR',
+    }
+    return bool(names & na_codes)
 
 
 def _orb_setup_for_side(cand: dict[str, Any], want: str) -> Any:

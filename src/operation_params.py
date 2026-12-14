@@ -16,6 +16,7 @@ _order_risk_scope: str | None = None
 _SETTINGS_NAME = 'operation_settings.json'
 _DEFAULT_RISK_BRL = Decimal('50')
 _DEFAULT_NOTIONAL_BRL = Decimal('5000')
+RISK_PCT_MAX = 3.0
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     'stop_pct': None,
@@ -114,7 +115,10 @@ def _validate_positive(val: Any, field: str) -> float:
 def _validate_risk_pct(val: Any) -> float | None:
     if val is None:
         return None
-    return _validate_positive(val, 'risk_pct')
+    num = _validate_positive(val, 'risk_pct')
+    if num > RISK_PCT_MAX:
+        raise ValueError('RISK_PCT_ABOVE_MAX')
+    return num
 
 
 def _validate_structure_pivot(val: Any) -> int | None:
@@ -278,8 +282,13 @@ def resolve_max_loss_usd(
     equity_brl, err = read_paper_equity_brl(env, use_cache=True)
     if equity_brl is None or err:
         return fixed, {'notes': ['PRINCIPAL_FALLBACK'], 'fallback_codes': ['PRINCIPAL_FALLBACK']}
-    risk_brl = float(equity_brl) * float(risk_pct) / 100.0
-    return float(Decimal(str(risk_brl)) / fx), {}
+    meta: dict[str, Any] = {}
+    pct = float(risk_pct)
+    if pct > RISK_PCT_MAX:
+        pct = RISK_PCT_MAX
+        meta = {'notes': ['RISK_PCT_CLAMPED'], 'fallback_codes': ['RISK_PCT_CLAMPED']}
+    risk_brl = float(equity_brl) * pct / 100.0
+    return float(Decimal(str(risk_brl)) / fx), meta
 
 
 def resolve_notional_cap_usd(

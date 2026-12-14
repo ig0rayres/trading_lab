@@ -231,6 +231,44 @@ class OperationRiskBudgetTests(unittest.TestCase):
                 cfg = gb.config_for_fx(Decimal('5'), {}, dashboard_root=root)
         self.assertGreater(cfg['max_loss_per_trade_usd'], 10.0)
 
+    def test_risk_pct_at_ceiling_saves(self):
+        with tempfile.TemporaryDirectory() as d:
+            saved = op.save_settings(Path(d), {'risk_pct': 3})
+        self.assertEqual(saved['risk_pct'], 3.0)
+
+    def test_risk_pct_above_ceiling_rejected_and_file_untouched(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'risk_pct': 1.0})
+            path = root / 'intelligence' / 'operation_settings.json'
+            before = path.read_text(encoding='utf-8')
+            for val in (3.01, 5, 100):
+                with self.subTest(val=val):
+                    with self.assertRaises(ValueError) as ctx:
+                        op.save_settings(root, {'risk_pct': val})
+                    self.assertEqual(str(ctx.exception), 'RISK_PCT_ABOVE_MAX')
+                    self.assertEqual(path.read_text(encoding='utf-8'), before)
+
+    def test_legacy_file_above_ceiling_is_clamped_in_sizing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / 'intelligence' / 'operation_settings.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({'risk_pct': 10.0}), encoding='utf-8')
+            with patch.object(op, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
+                usd, meta = op.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+        self.assertAlmostEqual(usd, 10000 * 0.03 / 5)
+        self.assertIn('RISK_PCT_CLAMPED', meta.get('notes', []))
+
+    def test_risk_pct_within_ceiling_not_clamped(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'risk_pct': 2.0})
+            with patch.object(op, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
+                usd, meta = op.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+        self.assertAlmostEqual(usd, 10000 * 0.02 / 5)
+        self.assertEqual(meta, {})
+
 
 class OperationGateARiskCapTests(unittest.TestCase):
     def test_risk_pct_raises_gate_a_cap_above_fifty_brl_fixed(self):

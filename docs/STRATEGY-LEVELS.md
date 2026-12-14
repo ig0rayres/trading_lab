@@ -24,11 +24,11 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | `orb_15_mid` | `multistrategy.py:19,62-63` | upstream `setup=orb` | `or-mid` | CLI `--targets` R | none | research replay only |
 | `orb_15_low` | `multistrategy.py:20,62-63` | upstream OR | `or-low` | R multiple | none | research only |
 | `orb_15_volume15` | `multistrategy.py:21,62-63` | upstream OR + volume filter | `or-mid` | R multiple | none | research only |
-| `prev_high_breakout` | `multistrategy.py:22,54-57,62-63` | past session high level | upstream `pct:1` (`180-183`) | R multiple | none | research only |
-| `high20_breakout` | `multistrategy.py:23,54-57` | 20-session high `30-35` | `pct:1` | R multiple | none | research only |
-| `bull_flag_breakout` | `multistrategy.py:24,38-44,52-53` | level breakout + scanner tag | `pct:1` | R multiple | none | research only |
-| `ma20_reclaim_breakout` | `multistrategy.py:25,38-44` | level + `reclaim_ma20` tag | `pct:1` | R multiple | none | research only |
-| `oversold_bounce_breakout` | `multistrategy.py:26,38-44` | level + `oversold_bounce` tag | `pct:1` | R multiple | none | research only |
+| `prev_high_breakout` | `multistrategy.py:22,54-57,62-63` | past session high level | nível rompido − K×ATR, K=1, ATR diário das sessões anteriores (N98.5; `multistrategy.py` `level_stop_token`) | R multiple | none | research only |
+| `high20_breakout` | `multistrategy.py:23,54-57` | 20-session high `30-35` | nível − K×ATR (N98.5) | R multiple | none | research only |
+| `bull_flag_breakout` | `multistrategy.py:24,38-44,52-53` | level breakout + scanner tag | nível − K×ATR (N98.5) | R multiple | none | research only |
+| `ma20_reclaim_breakout` | `multistrategy.py:25,38-44` | level + `reclaim_ma20` tag | nível − K×ATR (N98.5) | R multiple | none | research only |
+| `oversold_bounce_breakout` | `multistrategy.py:26,38-44` | level + `oversold_bounce` tag | nível − K×ATR (N98.5) | R multiple | none | research only |
 | (shadow) | swing radar `swing_radar.py:200-228` | none (`signal:NO_TRADE` `223`) | hypothetical 2×ATR sizing only (`200-201`) | none | none | `order_eligible:false` (`223`) |
 | (shadow) | shadow journal `shadow_journal.py:48-55,58-64` | none | none (daily close observability `55`) | none | none | requires radar `READ_ONLY` + no execution auth (`61-67`) |
 | (metrics) | TV ingest research `tradingview_ingest_research.py:26-57` | n/a | n/a | n/a | n/a | aggregates only; no tickets |
@@ -49,4 +49,7 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 
 - Swing stops/targets: `structural_levels.structure_levels` + `timesfm_scan.compose_structural_levels` (`291-351`).
 - OR stops/targets: upstream `trader-exit` `parse_stop('or-mid'|'or-low')` + `parse_target('{n}R')` (`history.py:180-183`, `timesfm_scan:411-412`).
-- Percent stops (research multistrategy only): `parse_stop('pct:1')` (`history.py:180-181`).
+- Percent stops: removed from the research replay in N98.5. `history.simulate_day` accepts only `or-mid`, `or-low` and `price:X`; `pct` raises `UNSUPPORTED_STOP_RULE`.
+- Level breakouts (N98.5): stop = previous level − K×ATR, K=1 (operator decision D1/N98.5). ATR = upstream `atr_of` over daily bars of prior complete sessions only (14 bars). Refusals: `INSUFFICIENT_PAST_COMPLETE_SESSIONS`, `NO_DAILY_ATR`, `STOP_NON_POSITIVE`.
+- Still percent in research: `lab.py` momentum (`stop_pct` 0.75%, research only, `UPSTREAM_FORMULA_BLOCKED`). Not in the N98.5 scope; listed for a later decision.
+- Known levels_source gaps (N98.6): `prodigy_15d` and `news_first` produce entry/stop/target without `levels_source`. The contract test lists them explicitly.

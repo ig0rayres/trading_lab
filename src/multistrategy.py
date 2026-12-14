@@ -15,15 +15,20 @@ import sys
 from history import (NY, load_original, dates_for, parse_symbol_list, get_chart,
                      session_bars, simulate_day, metrics)
 
+# N98.5: level breakouts stop at the broken level minus K x ATR (K=1, operator decision).
+# ATR is the upstream atr_of over daily bars of prior complete sessions only.
+LEVEL_STOP_RULE = 'level_katr'
+LEVEL_ATR_K = 1.0
+
 STRATEGIES = {
     'orb_15_mid': {'setup':'orb','stop_rule':'or-mid'},
     'orb_15_low': {'setup':'orb','stop_rule':'or-low'},
     'orb_15_volume15': {'setup':'orb','stop_rule':'or-mid','min_volume_x':1.5},
-    'prev_high_breakout': {'setup':'level','stop_rule':'pct:1','lookback':1},
-    'high20_breakout': {'setup':'level','stop_rule':'pct:1','lookback':20},
-    'bull_flag_breakout': {'setup':'level','stop_rule':'pct:1','lookback':1,'scanner_tag':'bull_flag'},
-    'ma20_reclaim_breakout': {'setup':'level','stop_rule':'pct:1','lookback':1,'scanner_tag':'reclaim_ma20'},
-    'oversold_bounce_breakout': {'setup':'level','stop_rule':'pct:1','lookback':1,'scanner_tag':'oversold_bounce'},
+    'prev_high_breakout': {'setup':'level','stop_rule':LEVEL_STOP_RULE,'lookback':1},
+    'high20_breakout': {'setup':'level','stop_rule':LEVEL_STOP_RULE,'lookback':20},
+    'bull_flag_breakout': {'setup':'level','stop_rule':LEVEL_STOP_RULE,'lookback':1,'scanner_tag':'bull_flag'},
+    'ma20_reclaim_breakout': {'setup':'level','stop_rule':LEVEL_STOP_RULE,'lookback':1,'scanner_tag':'reclaim_ma20'},
+    'oversold_bounce_breakout': {'setup':'level','stop_rule':LEVEL_STOP_RULE,'lookback':1,'scanner_tag':'oversold_bounce'},
 }
 
 
@@ -33,6 +38,28 @@ def previous_level(completed, date, n):
     earlier.sort(key=lambda pair:pair[0])
     if len(earlier)<n:return None
     return max(float(b['high']) for _,bars in earlier[-n:] for b in bars)
+
+
+def prior_daily_atr(orig, completed, date):
+    """Upstream ATR over daily bars of preceding complete sessions; None if too few."""
+    earlier=sorted(((day,bars) for day,bars in completed.items() if day<date), key=lambda pair:pair[0])
+    n=int(orig.exit.ATR_BARS)
+    if len(earlier)<n:return None
+    daily=[{'h':max(float(b['high']) for b in bars),
+            'l':min(float(b['low']) for b in bars),
+            'c':float(bars[-1]['close'])} for _,bars in earlier[-n:]]
+    atr,count=orig.exit.atr_of(daily,n)
+    if count<n or atr<=0:return None
+    return float(atr)
+
+
+def level_stop_token(level, atr, atr_k=LEVEL_ATR_K):
+    """'price:X' for X = level - K x ATR, or a refusal reason string."""
+    if level is None:return 'INSUFFICIENT_PAST_COMPLETE_SESSIONS'
+    if atr is None:return 'NO_DAILY_ATR'
+    stop=float(level)-float(atr_k)*float(atr)
+    if stop<=0:return 'STOP_NON_POSITIVE'
+    return 'price:%.4f'%stop
 
 
 def scanner_tags_prior(orig, completed, date):
@@ -52,15 +79,22 @@ def variants(orig, chart, bars, date, completed, strategies, targets, fees, slip
         if cfg.get('scanner_tag') and cfg['scanner_tag'] not in prior_tags:
             continue
         level=None
+        stop_rule=cfg['stop_rule']
         if cfg.get('lookback'):
             level=previous_level(completed,date,cfg['lookback'])
             if level is None:
                 skips.append({'symbol':chart['symbol'],'date':date.isoformat(),'strategy':name,'reason':'INSUFFICIENT_PAST_COMPLETE_SESSIONS'})
                 continue
+        if stop_rule==LEVEL_STOP_RULE:
+            token=level_stop_token(level,prior_daily_atr(orig,completed,date))
+            if not token.startswith('price:'):
+                skips.append({'symbol':chart['symbol'],'date':date.isoformat(),'strategy':name,'reason':token})
+                continue
+            stop_rule=token
         for target in targets:
             try:
                 row=simulate_day(orig,chart,bars,date,target,fees,slip,budget,
-                                 cfg['stop_rule'],setup=cfg['setup'],level=level,
+                                 stop_rule,setup=cfg['setup'],level=level,
                                  min_volume_x=cfg.get('min_volume_x'))
                 if row:
                     row['strategy']=name

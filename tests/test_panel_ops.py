@@ -4692,3 +4692,91 @@ class PanelOpsRunbookTest(unittest.TestCase):
         self.assertIn('Entrar', text)
         self.assertIn('Exec', text)
         self.assertIn('painel', text.lower())
+
+
+class N996TradingViewOriginFilterTests(unittest.TestCase):
+    """N99.6 (CQ-003): a row that declares a non-TradingView source is not a TradingView origin."""
+
+    def test_source_other_than_tradingview_is_skipped(self):
+        import panel_ops_data as pod
+
+        rows = [
+            {'origin': 'c2-strategy', 'source': 'collective2'},
+            {'origin': 'tv-alpha', 'source': 'TradingView'},
+            {'origin': 'tv-beta'},
+            {'source': 'tradingview'},
+            {'origin': 'unknown'},
+        ]
+        self.assertEqual(pod._unique_tradingview_origins(rows), ['tradingview', 'tv-alpha', 'tv-beta'])
+
+    def test_rows_without_source_keep_origin_behaviour(self):
+        import panel_ops_data as pod
+
+        rows = [{'origin': 'Provider_1'}, {'origin': 'provider_1'}, {'origin': 'zeta'}]
+        self.assertEqual(pod._unique_tradingview_origins(rows), ['Provider_1', 'zeta'])
+
+
+class N999LiveCriteriaPersistedCooldownTests(unittest.TestCase):
+    """N99.9 (CQ-004): a completed live-criteria refresh keeps the 30 s wait across a restart."""
+
+    def setUp(self):
+        import v4_web_dashboard as dash
+
+        self.dash = dash
+        self._saved_mono = dash._LAST_LIVE_CRITERIA_REFRESH_MONO
+        dash._LAST_LIVE_CRITERIA_REFRESH_MONO = None
+        self.addCleanup(setattr, dash, '_LAST_LIVE_CRITERIA_REFRESH_MONO', self._saved_mono)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.done = datetime(2026, 12, 14, 15, 0, tzinfo=timezone.utc)
+
+    def _persist(self, **fields):
+        from panel_ops_data import persist_candidates_refresh
+
+        record = {'mode': 'live_criteria', 'status': 'ok', 'refreshed_at': self.done.isoformat()}
+        record.update(fields)
+        persist_candidates_refresh(self.root, record)
+
+    def test_restart_inside_window_still_waits(self):
+        self._persist(completed_at=self.done.isoformat())
+        wait = self.dash._live_criteria_cooldown_wait(0.0, self.root, now_wall=self.done + timedelta(seconds=5))
+        self.assertGreaterEqual(wait, 25)
+        self.assertLessEqual(wait, 31)
+
+    def test_restart_after_window_does_not_wait(self):
+        self._persist(completed_at=self.done.isoformat())
+        wait = self.dash._live_criteria_cooldown_wait(0.0, self.root, now_wall=self.done + timedelta(seconds=31))
+        self.assertEqual(wait, 0)
+
+    def test_attempt_start_record_without_completion_does_not_wait(self):
+        self._persist(status='partial')
+        self.assertEqual(self.dash._live_criteria_cooldown_wait(0.0, self.root, now_wall=self.done), 0)
+
+    def test_in_memory_mark_wins_over_file(self):
+        self.dash._LAST_LIVE_CRITERIA_REFRESH_MONO = 100.0
+        self.assertEqual(self.dash._live_criteria_cooldown_wait(140.0, self.root), 0)
+        self.assertGreater(self.dash._live_criteria_cooldown_wait(110.0, self.root), 0)
+
+    def test_post_after_simulated_restart_gets_429(self):
+        self._persist(completed_at=datetime.now(timezone.utc).isoformat())
+        with patch.dict(os.environ, {'LEDGER_DATABASE_URL': ''}, clear=False):
+            handler = make_handler(self.root, operator_session='panel-secret')
+            server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                req = _post_candidates_refresh(
+                    'http://127.0.0.1:%d/api/signals/candidates/refresh' % server.server_port,
+                    {},
+                    session='panel-secret',
+                )
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(req, timeout=5)
+                self.assertEqual(caught.exception.code, 429)
+                body = json.loads(caught.exception.read().decode('utf-8'))
+                self.assertEqual(body['reject_code'], 'REFRESH_COOLDOWN')
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(3)

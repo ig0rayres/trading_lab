@@ -1743,7 +1743,10 @@ def _unique_tradingview_origins(signals: list[dict[str, Any]]) -> list[str]:
     for row in signals:
         if not isinstance(row, dict):
             continue
-        origin = str(row.get('origin') or row.get('source') or '').strip()
+        source = str(row.get('source') or '').strip()
+        if source and source.lower() != 'tradingview':
+            continue
+        origin = str(row.get('origin') or source).strip()
         if not origin or origin.lower() == 'unknown':
             continue
         key = origin.lower()

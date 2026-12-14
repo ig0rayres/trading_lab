@@ -1019,10 +1019,32 @@ def _order_c2_closed_trades_collect_ids(
     return out
 
 
-def _live_criteria_cooldown_wait(now_mono: float) -> int:
-    if _LAST_LIVE_CRITERIA_REFRESH_MONO is None:
+def _persisted_live_criteria_completed_at(root: Path) -> datetime | None:
+    record = _panel_ops.load_candidates_refresh(root)
+    if not isinstance(record, dict) or record.get('mode') != 'live_criteria':
+        return None
+    try:
+        done = datetime.fromisoformat(str(record.get('completed_at')).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return None
+    return done if done.tzinfo is not None else None
+
+
+def _live_criteria_cooldown_wait(
+    now_mono: float,
+    root: Path | None = None,
+    now_wall: datetime | None = None,
+) -> int:
+    if _LAST_LIVE_CRITERIA_REFRESH_MONO is not None:
+        elapsed = now_mono - _LAST_LIVE_CRITERIA_REFRESH_MONO
+    elif root is not None:
+        done = _persisted_live_criteria_completed_at(root)
+        if done is None:
+            return 0
+        now_wall = now_wall or datetime.now(timezone.utc)
+        elapsed = max(0.0, (now_wall - done).total_seconds())
+    else:
         return 0
-    elapsed = now_mono - _LAST_LIVE_CRITERIA_REFRESH_MONO
     if elapsed >= _LIVE_CRITERIA_COOLDOWN_SEC:
         return 0
     return max(1, int(_LIVE_CRITERIA_COOLDOWN_SEC - elapsed) + 1)
@@ -1560,7 +1582,7 @@ def serve_signals_candidates_refresh(handler, root: Path, conn_factory=None, bod
     global _LAST_LIVE_CRITERIA_REFRESH_MONO
     body = body if isinstance(body, dict) else {}
     with _LIVE_CRITERIA_REFRESH_LOCK:
-        wait = _live_criteria_cooldown_wait(time.monotonic())
+        wait = _live_criteria_cooldown_wait(time.monotonic(), root)
         if wait:
             send_json_response(
                 handler,
@@ -1615,6 +1637,7 @@ def serve_signals_candidates_refresh(handler, root: Path, conn_factory=None, bod
             refresh_record['c2_closed_trades_pending_ids'] = c2_closed_pending
         else:
             refresh_record['c2_closed_trades_pending_ids'] = []
+        refresh_record['completed_at'] = datetime.now(timezone.utc).isoformat()
         _panel_ops.persist_candidates_refresh(root, refresh_record)
         try:
             bundle = _panel_ops.build_panel_bundle(root, factory)

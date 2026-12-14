@@ -45,6 +45,16 @@ Branch `feat/zigzag-structure`. Production `strategy_states` phase: **NOT VERIFI
 | `orb` | `shadow` | No (`NEVER_PAPER_KEYS` + `shadow`) |
 | `mean_reversion` | `shadow` | No (`NEVER_PAPER_KEYS` + `shadow`) |
 
+## Demo adapter sell (N99.5 / N98.10 — offline evidence)
+
+| Adapter | Sell wire behaviour | Blocker unchanged |
+|---------|--------------------|-------------------|
+| Clear simulated (`demo_broker_adapters.py` `_ClearSimulatedAdapter.submit_order`) | JSON `side: sell`, positive `quantity` | `LIVE_TRADING_ENABLED` truthy → `RuntimeError` before HTTP |
+| OANDA practice (`_OandaPracticeAdapter.submit_order`) | `order.units` string **negative** for sell | Same live gate; practice host only |
+| Alpaca paper crypto (`_AlpacaPaperAdapter.submit_order`) | JSON `side: sell`, `qty` string | Same live gate; paper host only |
+
+**Gaps (not blockers for lab queue):** demo submit is **market-only** — no bracket/stop/target on the adapter POST (ISS-010 / N29.5 homolog). Evidence: `tests/test_n99_demo_adapter_sell.py`.
+
 ## Code anchors
 
 - `DEFAULT_PHASE_BY_KEY` / `NEVER_PAPER_KEYS` / `NON_PAPER_PHASES` / `PAPER_PHASES`: `src/strategy_catalog.py:20-32`

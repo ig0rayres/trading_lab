@@ -8483,7 +8483,7 @@ bom_ref: BOM-4
 | 1. Temos ferramenta confiável para topos e fundos? | Não validada. Fractal de 24 barras e ZigZag por ATR existem, só testados em fixture. O upstream não tem swing. | N98.0, N98.1, N98.2, N98.3 |
 | 2. Entrada, SL e TP estão definidos em todas as estratégias? | Não. As cinco estratégias de nível da pesquisa usam `pct:1`. Quatro estratégias não foram conferidas. | N98.4, N98.5, N98.6 |
 | 3. Executamos short e long em toda a plataforma? | Só há suporte em código para ações dos EUA no Alpaca paper. Sem evidência de fill de short. | N98.7, N98.8, N98.9, N98.10 |
-| 4. Por que não há ordens nativas? | Só `signal_copy` está em `paper_limited`. `orb` e `mean_reversion` nunca vão a paper. As demais estão em `research`. A fonte de sinais está desligada e o C2 responde 403. | N98.11, N98.12 |
+| 4. Por que não há ordens nativas? | Só `signal_copy` está em `paper_limited`. `orb` e `mean_reversion` nunca vão a paper (atualização N99.14: `orb` promovido a `paper_limited` no código; produção muda com o comando de `docs/ORB-PAPER-DECISION.md`). As demais estão em `research`. A fonte de sinais está desligada e o C2 responde 403. | N98.11, N98.12 |
 
 ### Regras da onda
 
@@ -8509,8 +8509,8 @@ bom_ref: BOM-4
 | [x] | M | N98.8 Corrigir a mensagem de short | N98.7 | `ONLY_LONG_US_EQUITY_PAPER_SUPPORTED` separada em lado inválido e ativo não suportado; testes dos dois pontos do gateway; nenhum consumidor da string antiga fica quebrado | **Feito:** `INVALID_SIDE` e `UNSUPPORTED_ASSET` em `paper_gateway.py` (dois pontos); `tests/test_n98_8_short_reasons.py` e `test_paper_gateway` atualizado. Sem consumidor da string antiga em `src/`. Pendente: checagem de `shorting_enabled` no `signal_paper_runner.risk_check` (F-034).
 | [x] | M | N98.9 Simetria long e short em cada caminho | N98.6 | *ev: `tests/test_n99_long_short_symmetry.py`* |
 | [x] | M | N98.10 Short nos mercados fora de ações dos EUA | N98.7 | *ev: `tests/test_n99_demo_adapter_sell.py` + `docs/NATIVE-ORDERS-BLOCKERS.md`* |
-| [ ] | P | N98.11 Diagnóstico dos bloqueios das ordens nativas | — | `docs/NATIVE-ORDERS-BLOCKERS.md` com cada bloqueio (fase, `NEVER_PAPER_KEYS`, `SIGNAL_SOURCE_OFF`, `DEMO_OPERATION_OFF`, Gate A, Gate B, janela de sessão, C2 403) e a fase real em `strategy_states`; se o banco de produção não estiver acessível, marcado como não verificado |
-| [ ] | P | N98.12 Pedido de decisão sobre ordens nativas | N98.2, N98.9, N98.11 | **2026-12-14:** promoção autorizada. Fecha em N99.8 como dossiê (SQL, rollback, validação), não como pedido em branco. Código da promoção = N99.14. PAPER_* off. |
+| [x] | P | N98.11 Diagnóstico dos bloqueios das ordens nativas — *ev: N99.7, `docs/NATIVE-ORDERS-BLOCKERS.md`; fase de produção NOT VERIFIED* | — | `docs/NATIVE-ORDERS-BLOCKERS.md` com cada bloqueio (fase, `NEVER_PAPER_KEYS`, `SIGNAL_SOURCE_OFF`, `DEMO_OPERATION_OFF`, Gate A, Gate B, janela de sessão, C2 403) e a fase real em `strategy_states`; se o banco de produção não estiver acessível, marcado como não verificado |
+| [x] | P | N98.12 Pedido de decisão sobre ordens nativas — *ev: N99.8, `docs/ORB-PAPER-DECISION.md`* | N98.2, N98.9, N98.11 | **2026-12-14:** promoção autorizada. Fecha em N99.8 como dossiê (SQL, rollback, validação), não como pedido em branco. Código da promoção = N99.14. PAPER_* off. |
 
 ### Ordem de execução
 
@@ -8573,18 +8573,18 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 |--------|---------|--------|------------|--------|
 | [x] | P | N99.0 Registrar a base e o reuso — *ev: origin/main `89b739d90f2e25268b33b74b747aff265c6a7446`; vendor `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` = `Jakeschincariol/day-trader-skill` HEAD (git ls-remote 2026-12-14)* | — | SHA da `main` e do vendor (`3d0f4ef`); reuso sem reescrever trader-*; GitHub falhou → não afirmar main atual |
 | [x] | P | N99.1 Carimbar o que já está entregue — *ev: balde A carimbado neste commit; ISS-013/016/019/020/021/023/024 fechados no papel* | N99.0 | Só balde A; janela D1 da N98 = «1 mês, confirmado»; N98.9–N98.12 e findings C intactos até as tasks C |
-| [ ] | M | N99.12 Recusar risco percentual acima de 3 | N99.0 | Save/validação recusa `risk_pct` > 3; dimensionamento nunca passa de 3%; painel mostra o teto; F-032 fecha |
-| [ ] | M | N99.2 Recusar venda sem permissão de short no corredor | N99.0 | `risk_check` recusa `sell` sem `shorting_enabled`; teste; F-034; sem ligar paper |
-| [ ] | M | N99.3 Declarar a origem dos níveis no Prodígio e no News First | N99.0 | Contrato de níveis sem gaps conhecidos; F-033; sem stop percentual novo |
-| [ ] | M | N99.14 Promover o rompimento da abertura a paper no catálogo | N99.0 | `orb` fora de `NEVER_PAPER_KEYS`; default `paper_limited` só em instalação nova; ticket ORB com `strategy_key=orb`; `mean_reversion` intacto; testes NEVER_PAPER atualizados |
-| [ ] | M | N99.13 Trocar o stop percentual do momentum da pesquisa | N99.0 | `lab.py` momentum = zigzag M=2 + K×ATR K=1; sem olhar o futuro; recusa com motivo; F-035 fecha |
-| [ ] | P | N99.6 Filtrar origens TradingView quando a fonte existe | N99.0 | CQ-003; sem API de busca; ISS-025 intacto |
-| [ ] | M | N99.9 Gravar a espera de atualizar candidatos | N99.6 | Espera sobrevive a restart via JSON já existente; Feature 4 intacta; CQ-004 incluso |
+| [x] | M | N99.12 Recusar risco percentual acima de 3 — *ev: `0e4f0a8`; `tests/test_operation_params.py::OperationRiskBudgetTests`* | N99.0 | Save/validação recusa `risk_pct` > 3; dimensionamento nunca passa de 3%; painel mostra o teto; F-032 fecha |
+| [x] | M | N99.2 Recusar venda sem permissão de short no corredor — *ev: `34618b5`; `tests/test_n98_8_short_reasons.py::N992RunnerShortingTests`* | N99.0 | `risk_check` recusa `sell` sem `shorting_enabled`; teste; F-034; sem ligar paper |
+| [x] | M | N99.3 Declarar a origem dos níveis no Prodígio e no News First — *ev: `a51df15`; `tests/test_n98_6_level_contract.py::N993OperatorTicketProducerTests`; gaps vazios* | N99.0 | Contrato de níveis sem gaps conhecidos; F-033; sem stop percentual novo |
+| [x] | M | N99.14 Promover o rompimento da abertura a paper no catálogo — *ev: `d712954`; `tests/test_strategy_catalog.py`, `tests/test_gate_b_risk.py`, `tests/test_n97_4_orb_or_mid_ticket.py::N9914OrbTicketStrategyKeyTests`* | N99.0 | `orb` fora de `NEVER_PAPER_KEYS`; default `paper_limited` só em instalação nova; ticket ORB com `strategy_key=orb`; `mean_reversion` intacto; testes NEVER_PAPER atualizados |
+| [x] | M | N99.13 Trocar o stop percentual do momentum da pesquisa — *ev: `a8beef6`; `tests/test_lab.py::N9913MomentumStructuralStopTests`* | N99.0 | `lab.py` momentum = zigzag M=2 + K×ATR K=1; sem olhar o futuro; recusa com motivo; F-035 fecha |
+| [x] | P | N99.6 Filtrar origens TradingView quando a fonte existe — *ev: `c3783cb`; `tests/test_panel_ops.py::N996TradingViewOriginFilterTests`* | N99.0 | CQ-003; sem API de busca; ISS-025 intacto |
+| [x] | M | N99.9 Gravar a espera de atualizar candidatos — *ev: `c3783cb`; `tests/test_panel_ops.py::N999LiveCriteriaPersistedCooldownTests`* | N99.6 | Espera sobrevive a restart via JSON já existente; Feature 4 intacta; CQ-004 incluso |
 | [x] | M | N99.5 Mostrar o que cada adaptador demo faz com venda | N99.0 | *ev: `tests/test_n99_demo_adapter_sell.py`* |
 | [x] | M | N99.4 Provar simetria de compra e venda em cada caminho | N99.2, N99.3, N99.14 | *ev: `tests/test_n99_long_short_symmetry.py`* |
 | [x] | P | N99.15 Provar a fila estrutural com os interruptores ligados | N99.4 | *ev: `tests/test_n99_structure_queue_ready.py`* |
-| [ ] | P | N99.7 Fechar o diagnóstico das ordens nativas | N99.14 | `docs/NATIVE-ORDERS-BLOCKERS.md` após a promoção; DB NOT VERIFIED; N98.11 |
-| [ ] | P | N99.8 Documentar a promoção do rompimento da abertura | N99.14, N99.7, N99.4 | Documento com SQL, rollback e plano de validação; N98.12; não liga PAPER_* |
+| [x] | P | N99.7 Fechar o diagnóstico das ordens nativas — *ev: `docs/NATIVE-ORDERS-BLOCKERS.md` atualizado pós-N99.14; DB NOT VERIFIED* | N99.14 | `docs/NATIVE-ORDERS-BLOCKERS.md` após a promoção; DB NOT VERIFIED; N98.11 |
+| [x] | P | N99.8 Documentar a promoção do rompimento da abertura — *ev: `docs/ORB-PAPER-DECISION.md`* | N99.14, N99.7, N99.4 | Documento com SQL, rollback e plano de validação; N98.12; não liga PAPER_* |
 | [ ] | P | N99.10 Rodar a suíte e carimbar este pacote | N99.1–N99.9, N99.12–N99.15 | unittest discover completo com vendor pinado; nodeids nos findings C |
 | [ ] | P | N99.11 Subir um único pacote na principal | N99.10 | Um PR, um merge, um rebuild; assunto descritivo; LIVE false; checklist operador |
 

@@ -1,17 +1,26 @@
 # N98.11 — Native strategy paper order blockers
 
-Branch `feat/zigzag-structure`. Production `strategy_states` phase: **NOT VERIFIED** (no DB access). Phases below are **code defaults** (`ensure_strategy_defaults` seeds DB on first read).
+Branch `feat/zigzag-structure`, closed in N99.7 (2026-12-14) after the N99.14 catalog change. Production `strategy_states` phase: **NOT VERIFIED** (no DB access from the agent). Phases below are **code defaults** (`ensure_strategy_defaults` seeds the DB with insert-if-missing on first read, so an existing production row keeps its old phase).
+
+What changed in N99 for native orders:
+
+- `orb` left `NEVER_PAPER_KEYS` (N99.14). New installs seed `orb` as `paper_limited`. The production row stays whatever it is today (expected `shadow`) until the operator runs the command in `docs/ORB-PAPER-DECISION.md` or uses the panel PATCH `/api/strategies/orb`.
+- TimesFM tickets built from ORB levels (`levels_source='orb_upstream'`) now carry `strategy_key='orb'` (`timesfm_scan.ticket_strategy_key`), so Gate B checks the `orb` phase instead of `signal_copy`. While the `orb` row is `shadow`, those tickets get `STRATEGY_PHASE_BLOCKED`.
+- Runner refuses a US-equity sell without `shorting_enabled` (`SHORTING_DISABLED`, N99.2), the same rule `paper_gateway.account_gate` already had.
+- `risk_pct` capped at 3% (N99.12).
+- Defaults unchanged: `signal_source_on` and `structure_queue_enabled` stay false in code; the operator turns them on in the panel after deploy. With both on, a structural ticket is queued and nothing is sent while PAPER_* stay off (`tests/test_n99_structure_queue_ready.py`).
 
 ## Paper blockers (native paths: TimesFM/OR manual, Prodigy ingest, News-first sim — not C2/TV copy)
 
 | Blocker | Set in (path:line) | Default | Who changes | When enabled / flipped |
 |--------|-------------------|---------|-------------|------------------------|
-| `NEVER_PAPER_KEYS` | `strategy_catalog.py:30-31` | `orb`, `mean_reversion` | Code release only | Keys always get `STRATEGY_NOT_PAPER` at Gate B (`147-161`) |
+| `NEVER_PAPER_KEYS` | `strategy_catalog.py:30` | `mean_reversion` (orb removed in N99.14) | Code release only | Key always gets `STRATEGY_NOT_PAPER` at Gate B |
 | `NON_PAPER_PHASES` | `strategy_catalog.py:31-32` | `research`, `shadow` | DB `strategy_states.phase` (operator) | `STRATEGY_PHASE_BLOCKED` at Gate B (`165-166`) |
 | `PAPER_PHASES` | `strategy_catalog.py:32` | `paper_limited`, `paper_validated` | DB phase (operator) | Required for Gate B pass (`167-168`) |
 | `STRATEGY_PHASE_UNKNOWN` | `resolve_strategy_phase` `134-144`; `gate_b_strategy_reject` `162-168` | No phase if no `LEDGER_DATABASE_URL` or missing row | Set `LEDGER_DATABASE_URL`; seed/promote in DB | Reject until phase resolves |
-| `STRATEGY_NOT_PAPER` | `gate_b_strategy_reject` `160-161` | Hard block for orb/MR | Code only | Never paper for those keys |
-| TimesFM → `signal_copy` tag | `timesfm_scan.py:1329,1619` | Tickets use `strategy_key=signal_copy` | Enqueue code | Native scan does **not** use `momentum`/`news_first` keys on the wire |
+| `STRATEGY_NOT_PAPER` | `gate_b_strategy_reject` | Hard block for `mean_reversion` | Code only | Never paper for that key |
+| TimesFM `strategy_key` tag | `timesfm_scan.ticket_strategy_key` (auto and manual ticket bodies) | `orb` when `levels_source='orb_upstream'`, else `signal_copy` | Enqueue code | ORB tickets follow the `orb` phase; native scan does **not** use `momentum`/`news_first` keys on the wire |
+| Runner short gate | `signal_paper_runner.risk_check` | `SHORTING_DISABLED` if `shorting_enabled is not True` (US-equity sell) | Alpaca paper account setting | N99.2; sell on other markets is `INVALID_TICKET` (declared limit, `tests/test_n99_long_short_symmetry.py`) |
 | `SIGNAL_SOURCE_OFF` | `timesfm_scan.py:24,1346-1355` | `signal_source_on: false` in `timesfm_settings.json` | Panel / `save_settings` | `enqueue_once` exits; `enqueued=0`, `execution_authorized=false` |
 | `demo_ingest_blocked_reason` chain | `c2_demo_ingest.py:352-363`; called `timesfm_scan.py:1362-1372` | Blocks enqueue before C2 check | Env + `control_flags` | Live flag / kill / demo off / short secret stops native enqueue |
 | `STRUCTURE_QUEUE_DISABLED` | `operation_params.py:27`; `timesfm_scan.py:1050-1071` | `structure_queue_enabled: false` | Panel `operation_settings.json` | Structural tickets not `eligible`; no queue write |
@@ -42,7 +51,7 @@ Branch `feat/zigzag-structure`. Production `strategy_states` phase: **NOT VERIFI
 | `ta_barato` | `research` | No |
 | `prodigy_15d` | `research` | No |
 | `signal_copy` | `paper_limited` | Yes, if phase in `PAPER_PHASES` and other gates pass |
-| `orb` | `shadow` | No (`NEVER_PAPER_KEYS` + `shadow`) |
+| `orb` | `paper_limited` for new installs (N99.14); production row NOT VERIFIED, expected `shadow` until the operator command | Yes once the row is `paper_limited` and other gates pass; `STRATEGY_PHASE_BLOCKED` while `shadow` |
 | `mean_reversion` | `shadow` | No (`NEVER_PAPER_KEYS` + `shadow`) |
 
 ## Demo adapter sell (N99.5 / N98.10 — offline evidence)

@@ -99,6 +99,44 @@ class OperationParamsInvalidNumberTests(unittest.TestCase):
                             mod.save_settings(root, {field: val})
                         self.assertEqual(path.read_text(encoding='utf-8'), baseline)
 
+    def test_loaded_nan_risk_pct_uses_fixed_fifty_and_leaves_file(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / 'intelligence' / 'operation_settings.json'
+            path.parent.mkdir(parents=True)
+            raw = json.dumps({'risk_pct': float('nan')}, indent=2)
+            path.write_text(raw, encoding='utf-8')
+            loaded = mod.load_settings(root)
+            self.assertIsNone(loaded.get('risk_pct'))
+            usd, _meta = mod.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+            self.assertAlmostEqual(usd, 10.0)
+            self.assertIn('nan', path.read_text(encoding='utf-8').lower())
+
+    def test_loaded_negative_and_non_numeric_fields_use_defaults(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / 'intelligence' / 'operation_settings.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                json.dumps(
+                    {
+                        'risk_pct': -2.0,
+                        'target_r': 'bad',
+                        'min_reward_risk': 0,
+                        'stop_pct': True,
+                    },
+                    indent=2,
+                ),
+                encoding='utf-8',
+            )
+            loaded = mod.load_settings(root)
+            self.assertIsNone(loaded.get('risk_pct'))
+            self.assertEqual(loaded.get('target_r'), mod.DEFAULT_SETTINGS['target_r'])
+            self.assertEqual(loaded.get('min_reward_risk'), mod.DEFAULT_SETTINGS['min_reward_risk'])
+            self.assertIsNone(loaded.get('stop_pct'))
+
 
 class OperationParamsValidationTests(unittest.TestCase):
     def test_stop_pct_invalid_ranges(self):

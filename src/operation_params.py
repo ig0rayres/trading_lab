@@ -64,6 +64,52 @@ def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _sanitize_loaded_settings(merged: dict[str, Any]) -> dict[str, Any]:
+    def _risk_pct() -> float | None:
+        val = merged.get('risk_pct')
+        try:
+            return _validate_risk_pct(val)
+        except ValueError as exc:
+            if str(exc) == 'RISK_PCT_ABOVE_MAX':
+                return float(val)  # type: ignore[arg-type]
+            return None
+
+    def _field(key: str, validator) -> Any:
+        try:
+            return validator(merged.get(key))
+        except ValueError:
+            return DEFAULT_SETTINGS[key]
+
+    return {
+        'stop_pct': _field('stop_pct', _validate_stop_pct),
+        'target_r': _field(
+            'target_r',
+            lambda v: _validate_positive(
+                v if v is not None else DEFAULT_SETTINGS['target_r'],
+                'target_r',
+            ),
+        ),
+        'min_reward_risk': _field(
+            'min_reward_risk',
+            lambda v: _validate_positive(
+                v if v is not None else DEFAULT_SETTINGS['min_reward_risk'],
+                'min_reward_risk',
+            ),
+        ),
+        'risk_pct': _risk_pct(),
+        'structure_detector': _field('structure_detector', _validate_structure_detector),
+        'structure_pivot_bars': _field('structure_pivot_bars', _validate_structure_pivot),
+        'structure_zigzag_m': _field('structure_zigzag_m', _validate_structure_zigzag_m),
+        'structure_atr_k': _field('structure_atr_k', _validate_structure_atr_k),
+        'structure_queue_enabled': _field(
+            'structure_queue_enabled',
+            lambda v: _validate_structure_queue(
+                v if v is not None else DEFAULT_SETTINGS['structure_queue_enabled'],
+            ),
+        ),
+    }
+
+
 def load_settings(root: Path) -> dict[str, Any]:
     root = Path(root)
     out = dict(DEFAULT_SETTINGS)
@@ -77,6 +123,7 @@ def load_settings(root: Path) -> dict[str, Any]:
             for key, val in raw.items():
                 if key in _KNOWN_KEYS:
                     out[key] = val
+            return _sanitize_loaded_settings(out)
         return out
     return _maybe_copy_timesfm_stop(root, out)
 

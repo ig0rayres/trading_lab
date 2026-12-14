@@ -64,8 +64,10 @@ def _operation_bracket_caps_gate(
 ) -> list[str]:
     reasons: list[str] = []
     side = str(t.get('side') or 'buy').lower()
-    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
-        reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
+    if side not in ('buy', 'sell'):
+        reasons.append('INVALID_SIDE')
+    if t.get('asset_class') != 'us_equity':
+        reasons.append('UNSUPPORTED_ASSET')
     if normalize_us_symbol(str(t.get('symbol', ''))) is None:
         reasons.append('INVALID_SYMBOL')
     try:
@@ -119,8 +121,10 @@ def ticket_gate(t, fx, now=None, dashboard_root: Path | None = None):
     if t.get('news_first') is not True or t.get('event_verified') is not True or t.get('reaction_confirmed') is not True:
         reasons.append('NEWS_OR_REACTION_NOT_VERIFIED')
     side = str(t.get('side') or 'buy').lower()
-    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
-        reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
+    if side not in ('buy', 'sell'):
+        reasons.append('INVALID_SIDE')
+    if t.get('asset_class') != 'us_equity':
+        reasons.append('UNSUPPORTED_ASSET')
     if normalize_us_symbol(str(t.get('symbol', ''))) is None:
         reasons.append('INVALID_SYMBOL')
     if not str(t.get('event_id','')).strip() or not str(t.get('primary_source_url','')).startswith('https://'):

@@ -41,7 +41,7 @@
 | F-031 | N93 | M | Ranking das sugestões no painel: lado = direção da própria previsão (concordância sempre pass) e R:R sempre `na`; X do painel diverge do worker; teste não confere ordem nem segunda tabela | corrigido — `F031SuggestionRankingTests` |
 | F-032 | N93 | L | Dívida N93. N96 tratou: rótulos PT (motivo, direção, status), POST operação recusa NaN/inf/negativo/null de alvo com 400, testes ORB/momentum/percentual 1/2, fila automática não grava abaixo do mínimo, saves recarregam. Aberto: teto percentual de `risk_pct` (decisão do operador) | aberto |
 | F-033 | N98 | M | Contrato de níveis (N98.6): `prodigy_15d` e `news_first` geram ticket com entrada/stop/alvo sem `levels_source`. Lacuna listada explicitamente em `tests/test_n98_6_level_contract.py` (`KNOWN_LEVELS_SOURCE_GAPS`) | aberto |
-| F-034 | N98 | M | Short: `signal_paper_runner.risk_check` não checa `shorting_enabled` (N98.8). A barreira vigente é `paper_gateway.py:186`, que recusa `sell` sem `shorting_enabled is True`. Mensagem `ONLY_LONG_US_EQUITY_PAPER_SUPPORTED` ainda mistura lado inválido com ativo não suportado (`paper_gateway.py:68,123`) | aberto |
+| F-034 | N98 | M | Short: `signal_paper_runner.risk_check` não checa `shorting_enabled`. A barreira vigente é `paper_gateway.py:186` (`account_gate`), que recusa `sell` sem `shorting_enabled is True`. Mensagem separada em N98.8 (`INVALID_SIDE` / `UNSUPPORTED_ASSET`, `tests/test_n98_8_short_reasons.py`). Falta o check no runner | parcial |
 | F-035 | N98 | L | Pesquisa: `lab.py` (momentum) ainda usa stop percentual de 0,75% (`stop_pct=.0075`). Fora do escopo do N98.5, que trocou só as cinco estratégias de nível do `multistrategy.py`. Decisão pendente | aberto |
 
 ## Notas

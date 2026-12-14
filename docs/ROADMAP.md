@@ -9070,3 +9070,27 @@ files: []
 
 Ligar `LIVE_TRADING_ENABLED`; ligar PAPER_* por código; promover `mean_reversion`; busca TradingView (ISS-025); artefatos v0.5 / `parity.py` (F-003); adaptadores reais Clear/OANDA (N29.5); consultar banco além do SQL que você cola; vários merges; ideias novas fora de ROADMAP/FINDINGS; N71.1.
 
+
+## Sprint F1 — Fechar o que a validação da N96 deixou aberto
+
+> Categoria: F  
+> Status: em execução  
+> titulo_humano: Abertura sem dado deixa de reprovar o sinal  
+> resumo_humano: A validação da N96 achou seis pontos. Falta de dado na abertura deixava o critério ORB como reprovado, um percentual de risco ilegível no arquivo virava limite NaN, e o salvamento da operação aceitava corpo inválido. A F1 corrige os seis dentro do PR #123, sem número novo de estratégia.  
+> Gate: F-036..F-041 em `corrigido` com teste nomeado; suíte completa verde; LIVE_TRADING_ENABLED false; PAPER_* off  
+> Brief: `docs/.briefs/F1-n96-post-validation.plan.md`  
+> review: senior+qa  
+> Decisões 2026-12-14: D1 dentro do PR #123 (uma build); D2-A (`dual-daemon` grava `day/dual-daemon.json`); escopo F-036..F-041  
+> Branch: `feat/zigzag-structure` → `front/sinais-raw-path` (PR #123)
+
+| Status | Tamanho | Tarefa | Depende de |
+|--------|---------|--------|------------|
+| [ ] | P | F1.0 Tratar falta de barra na abertura como não se aplica (F-036) | — |
+| [ ] | M | F1.1 Descartar percentual de risco ilegível ao carregar (F-037) | — |
+| [ ] | M | F1.2 Recusar corpo que não é objeto sem gravar a configuração (F-038) | F1.1 |
+| [ ] | M | F1.3 Manter o radar em 15 minutos e ignorar relatório fora do horário (F-039) | F1.0 |
+| [ ] | M | F1.4 Impedir o processo antigo de substituir o relatório do dia (F-040) | — |
+| [ ] | M | F1.5 Cobrir os testes que a validação deixou de fora (F-041) | F1.0, F1.3 |
+| [ ] | P | F1.6 Fechar os achados depois da suíte completa (F-036..F-041) | F1.0–F1.5 |
+
+Detalhe por task (entrega, aceite, arquivos, testes): ver o brief.

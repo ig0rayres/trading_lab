@@ -609,3 +609,11 @@ Branch `feat/zigzag-structure` (contém N98.1–N98.8 e N99). Base `origin/main`
 Testes novos do pacote: `tests/test_n99_long_short_symmetry.py`, `tests/test_n99_demo_adapter_sell.py`, `tests/test_n99_structure_queue_ready.py`, `N992RunnerShortingTests`, `N993OperatorTicketProducerTests`, `N9914OrbTicketStrategyKeyTests`, `N9913MomentumStructuralStopTests`, `N996TradingViewOriginFilterTests`, `N999LiveCriteriaPersistedCooldownTests`, `OperationRiskBudgetTests` (teto 3%).
 
 Não verificado: fase do `orb` no banco de produção; `shorting_enabled` da conta paper; deploy. Nenhum fill alegado.
+
+## F1 — pós-validação N96 (2026-12-14)
+
+- Comando: `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill PYTHONPATH=src python3 -m unittest discover -s tests`
+- Resultado: 1128 run, OK, 22 skipped (testes de DB/numpy). Baseline antes da F1: 1113.
+- Commits `21b388e`..`0c7a997` na branch do PR #123. Achados F-036..F-041 em `docs/FINDINGS.md` com os nodeids.
+- Shell do laço do radar conferido em `dash` com `set -eu`: vazio, texto, `0` e negativo → 900 s.
+- Não verificado: comando de início do EasyPanel e `operation_settings.json` de produção. LIVE_TRADING_ENABLED false; PAPER_* off.

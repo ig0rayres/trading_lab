@@ -13,8 +13,8 @@ Commands:
 /app/scripts/run.sh swing-radar
 ```
 
-Retain existing EasyPanel command `/app/scripts/run.sh dual-daemon --interval-minutes 30`, with one replica and `/app/reports` persistent.
+Production **`v4-ops`** is the supported EasyPanel start command (see Dockerfile `CMD`). It maintains `/app/reports/day/latest.json` for ORB criteria. The optional `dual-daemon` command is legacy-only: do not run it together with `v4-ops` on the same dashboard; if used alone, day output goes to `/app/reports/day/dual-daemon.json`, which criteria do not read.
 
-`/app/reports/day/latest.json` has per-ticker first confirmation time for both directions. `setups` in terminal output counts directional detections, not distinct assets; `long_setups` and `short_setups` split them.
+`/app/reports/day/latest.json` (from `v4-ops` / `day-radar`) has per-ticker first confirmation time for both directions. `setups` in terminal output counts directional detections, not distinct assets; `long_setups` and `short_setups` split them.
 
 Swing scanner remains LONG research only. A future separate, point-in-time verified short swing model requires its own risk tests.

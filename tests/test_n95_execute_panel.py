@@ -433,6 +433,53 @@ class N95ExecuteEndpointHttpTests(unittest.TestCase):
                         finally:
                             self._shutdown(server, thread)
 
+    def test_operation_settings_non_object_body_returns_400_and_creates_no_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True)
+            op_path = intel / 'operation_settings.json'
+            (intel / 'timesfm_settings.json').write_text(
+                json.dumps({'stop_pct': 1.25}),
+                encoding='utf-8',
+            )
+            env = {
+                'PYTHONPATH': os.environ.get('PYTHONPATH', ''),
+                'PATH': os.environ.get('PATH', ''),
+                'DASHBOARD_ROOT': str(root),
+                'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            }
+            cases = [
+                (json.dumps([]).encode('utf-8'), 'list', 'INVALID_BODY'),
+                (json.dumps(5).encode('utf-8'), 'number', 'INVALID_BODY'),
+                (json.dumps({'target_r': None}).encode('utf-8'), 'invalid_object', None),
+            ]
+            with patch.dict(os.environ, env, clear=True):
+                server, thread, base, origin = self._server(root)
+                try:
+                    for raw, label, expect_code in cases:
+                        with self.subTest(body=label):
+                            self.assertFalse(op_path.is_file())
+                            req = Request(
+                                base + '/api/operation/settings',
+                                data=raw,
+                                headers={
+                                    'Content-Type': 'application/json',
+                                    'Cookie': 'trading_lab_session=panel-secret',
+                                    'Origin': origin,
+                                },
+                                method='POST',
+                            )
+                            with self.assertRaises(HTTPError) as err:
+                                urlopen(req, timeout=5)
+                            self.assertEqual(err.exception.code, 400)
+                            payload = json.loads(err.exception.read().decode('utf-8'))
+                            if expect_code is not None:
+                                self.assertEqual(payload.get('reject_code'), expect_code)
+                            self.assertFalse(op_path.is_file())
+                finally:
+                    self._shutdown(server, thread)
+
     def test_same_origin_execute_rejects_without_structure_params(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

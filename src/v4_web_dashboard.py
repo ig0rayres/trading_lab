@@ -1865,7 +1865,7 @@ def make_handler(root, token=None, operator_session=None, connect_factory=None):
                 try:
                     from operation_params import save_settings as save_operation
 
-                    saved = save_operation(root, body if isinstance(body, dict) else {})
+                    saved = save_operation(root, body)
                 except ValueError as exc:
                     send_json_response(self, 400, {'reject_code': str(exc)})
                     return

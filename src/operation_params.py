@@ -41,7 +41,12 @@ def _settings_path(root: Path) -> Path:
     return _intel_dir(root) / _SETTINGS_NAME
 
 
-def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
+def _maybe_copy_timesfm_stop(
+    root: Path,
+    out: dict[str, Any],
+    *,
+    persist: bool = True,
+) -> dict[str, Any]:
     if out.get('stop_pct') is not None:
         return out
     try:
@@ -57,6 +62,8 @@ def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
         return out
     out = dict(out)
     out['stop_pct'] = stop
+    if not persist:
+        return out
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {k: out[k] for k in DEFAULT_SETTINGS}
@@ -110,7 +117,7 @@ def _sanitize_loaded_settings(merged: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def load_settings(root: Path) -> dict[str, Any]:
+def load_settings(root: Path, *, persist_timesfm_copy: bool = True) -> dict[str, Any]:
     root = Path(root)
     out = dict(DEFAULT_SETTINGS)
     path = _settings_path(root)
@@ -125,7 +132,7 @@ def load_settings(root: Path) -> dict[str, Any]:
                     out[key] = val
             return _sanitize_loaded_settings(out)
         return out
-    return _maybe_copy_timesfm_stop(root, out)
+    return _maybe_copy_timesfm_stop(root, out, persist=persist_timesfm_copy)
 
 
 def _reject_non_number(val: Any, code: str) -> float:
@@ -214,7 +221,7 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     for key in body:
         if key not in _KNOWN_KEYS:
             raise ValueError('UNKNOWN_FIELD')
-    current = load_settings(root)
+    current = load_settings(root, persist_timesfm_copy=False)
     merged = dict(current)
     for key, val in body.items():
         merged[key] = val

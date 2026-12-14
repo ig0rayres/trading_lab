@@ -211,6 +211,7 @@ class N974CandidatesQueueTests(unittest.TestCase):
             op.save_settings(
                 root,
                 {
+                    'structure_detector': 'fractal',
                     'structure_pivot_bars': 24,
                     'structure_atr_k': 1.0,
                     'structure_queue_enabled': False,

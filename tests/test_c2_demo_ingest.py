@@ -43,6 +43,7 @@ def _seed_structure_settings(root: Path) -> None:
         {
             'target_r': 2.0,
             'min_reward_risk': 0.5,
+            'structure_detector': 'fractal',
             'structure_pivot_bars': 2,
             'structure_atr_k': 1.0,
         },

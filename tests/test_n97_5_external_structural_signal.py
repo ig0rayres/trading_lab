@@ -165,6 +165,7 @@ class N975WorkerTests(unittest.TestCase):
         op.save_settings(
             root,
             {
+                'structure_detector': 'fractal',
                 'structure_pivot_bars': PIVOT,
                 'structure_atr_k': ATR_K,
                 'target_r': 2.0,
@@ -286,6 +287,7 @@ class N975WorkerTests(unittest.TestCase):
             op.save_settings(
                 root,
                 {
+                    'structure_detector': 'fractal',
                     'structure_pivot_bars': PIVOT,
                     'structure_atr_k': ATR_K,
                     'target_r': 2.0,

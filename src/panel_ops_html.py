@@ -1335,7 +1335,9 @@ async function saveOperationSettings(ev){
     target_r:form.target_r.value===''?2:Number(form.target_r.value),
     min_reward_risk:form.min_reward_risk.value===''?2:Number(form.min_reward_risk.value),
     risk_pct:form.risk_pct.value===''?null:Number(form.risk_pct.value),
+    structure_detector:form.structure_detector.value===''?null:form.structure_detector.value,
     structure_pivot_bars:form.structure_pivot_bars.value===''?null:parseInt(form.structure_pivot_bars.value,10),
+    structure_zigzag_m:form.structure_zigzag_m.value===''?null:Number(form.structure_zigzag_m.value),
     structure_atr_k:form.structure_atr_k.value===''?null:Number(form.structure_atr_k.value),
     structure_queue_enabled:form.structure_queue_enabled.checked};
   const res=await fetch('/api/operation/settings',{
@@ -1423,6 +1425,7 @@ _CRITERIA_REASON_PT: dict[str, str] = {
     'CRITERIA_NOT_SET': 'critérios vazios: só sugestão',
     'STRUCTURE_PARAMS_UNSET': 'parâmetros de estrutura não definidos',
     'STRUCTURE_ATR_K_UNSET': 'folga ATR (K) não definida',
+    'STRUCTURE_ZIGZAG_M_UNSET': 'múltiplo ATR do zigzag (M) não definido',
     'STRUCTURE_QUEUE_DISABLED': 'fila estrutural ainda não liberada',
     'NO_STRUCTURE': 'estrutura indisponível',
     'STOP_IN_MODEL_BAND': 'stop dentro da faixa do modelo',
@@ -1547,7 +1550,12 @@ def _operation_settings_form(block: dict[str, Any]) -> str:
     target_r = esc(operation.get('target_r') if operation.get('target_r') is not None else 2)
     min_rr = esc(operation.get('min_reward_risk') if operation.get('min_reward_risk') is not None else 2)
     risk_pct = '' if operation.get('risk_pct') is None else esc(operation.get('risk_pct'))
+    detector = operation.get('structure_detector')
+    sel_empty = '' if detector in ('fractal', 'zigzag') else 'selected'
+    sel_fractal = 'selected' if detector == 'fractal' else ''
+    sel_zigzag = 'selected' if detector == 'zigzag' else ''
     pivot = '' if operation.get('structure_pivot_bars') is None else esc(operation.get('structure_pivot_bars'))
+    zz_m = '' if operation.get('structure_zigzag_m') is None else esc(operation.get('structure_zigzag_m'))
     atr_k = '' if operation.get('structure_atr_k') is None else esc(operation.get('structure_atr_k'))
     queue_on = '' if not operation.get('structure_queue_enabled') else 'checked'
     return (
@@ -1559,8 +1567,16 @@ def _operation_settings_form(block: dict[str, Any]) -> str:
         f'<input name="min_reward_risk" type="number" step="any" value="{min_rr}"></label><br>'
         '<label>Risco por operação (% equity paper) '
         f'<input name="risk_pct" type="number" step="any" value="{risk_pct}"></label><br>'
-        '<label>Barras de pivô (1h, cada lado) '
+        '<label>Detector de estrutura '
+        '<select name="structure_detector">'
+        f'<option value="" {sel_empty}>não definido</option>'
+        f'<option value="fractal" {sel_fractal}>fractal (pivô por barras)</option>'
+        f'<option value="zigzag" {sel_zigzag}>zigzag (reversão por ATR)</option>'
+        '</select></label><br>'
+        '<label>Barras de pivô, só fractal (1h, cada lado) '
         f'<input name="structure_pivot_bars" type="number" step="1" value="{pivot}"></label><br>'
+        '<label>Múltiplo ATR da reversão M, só zigzag '
+        f'<input name="structure_zigzag_m" type="number" step="any" value="{zz_m}"></label><br>'
         '<label>Folga ATR (K) '
         f'<input name="structure_atr_k" type="number" step="any" value="{atr_k}"></label><br>'
         f'<label><input type="checkbox" name="structure_queue_enabled" {queue_on}> '

@@ -176,11 +176,17 @@ def _exit_min_risk_pct(load: Callable[..., Any] | None) -> float:
 
 
 def _compose_param_reason(
+    detector: str | None,
     pivot_bars: int | None,
+    zigzag_m: float | None,
     structure_atr_k: float | None,
 ) -> str | None:
-    if _positive_int(pivot_bars) is None:
+    if detector not in ('fractal', 'zigzag'):
         return 'STRUCTURE_PARAMS_UNSET'
+    if detector == 'fractal' and _positive_int(pivot_bars) is None:
+        return 'STRUCTURE_PARAMS_UNSET'
+    if detector == 'zigzag' and _positive_float(zigzag_m) is None:
+        return 'STRUCTURE_ZIGZAG_M_UNSET'
     if _positive_float(structure_atr_k) is None:
         return 'STRUCTURE_ATR_K_UNSET'
     return None
@@ -270,14 +276,31 @@ def _compose_swing_raw(
     *,
     side: str,
     entry: float,
-    pivot_bars: int,
+    detector: str,
+    pivot_bars: int | None,
+    zigzag_m: float | None,
     structure_atr_k: float,
     load: Callable[..., Any] | None,
 ) -> Any:
     exit_mod = _load_exit_module(load)
     atr_val, _ = exit_mod.atr_of(_bars_for_atr(bars), exit_mod.ATR_BARS)
-    from structural_levels import structure_levels  # noqa: PLC0415
+    from structural_levels import (  # noqa: PLC0415
+        StructureOutcome,
+        structure_levels,
+        structure_levels_zigzag,
+    )
 
+    if detector == 'zigzag':
+        if float(atr_val) <= 0:
+            return StructureOutcome(None, None, 'NO_STRUCTURE')
+        return structure_levels_zigzag(
+            bars,
+            side=side,
+            entry=float(entry),
+            threshold=float(zigzag_m) * float(atr_val),
+            atr_k=float(structure_atr_k),
+            atr=float(atr_val),
+        )
     return structure_levels(
         bars,
         side=side,
@@ -293,7 +316,9 @@ def compose_structural_levels(
     *,
     side: str,
     entry: float,
+    detector: str | None = None,
     pivot_bars: int | None,
+    zigzag_m: float | None = None,
     structure_atr_k: float | None,
     target_r: float,
     min_rr: float,
@@ -302,15 +327,17 @@ def compose_structural_levels(
     target_only: bool = False,
     load: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    param_reason = _compose_param_reason(pivot_bars, structure_atr_k)
+    param_reason = _compose_param_reason(detector, pivot_bars, zigzag_m, structure_atr_k)
     if param_reason:
         return {'reason': param_reason}
-    assert pivot_bars is not None and structure_atr_k is not None
+    assert detector is not None and structure_atr_k is not None
     raw = _compose_swing_raw(
         bars,
         side=side,
         entry=entry,
-        pivot_bars=int(pivot_bars),
+        detector=detector,
+        pivot_bars=None if pivot_bars is None else int(pivot_bars),
+        zigzag_m=None if zigzag_m is None else float(zigzag_m),
         structure_atr_k=float(structure_atr_k),
         load=load,
     )
@@ -549,7 +576,9 @@ def _attach_structural_ticket(
         bars,
         side=side,
         entry=entry,
+        detector=op.get('structure_detector'),
         pivot_bars=op.get('structure_pivot_bars'),
+        zigzag_m=op.get('structure_zigzag_m'),
         structure_atr_k=op.get('structure_atr_k'),
         stop_ref=row.get('stop_ref'),
         q90_max=row.get('q90_max'),
@@ -569,10 +598,14 @@ def _attach_structural_ticket(
 def timesfm_structure_block_reason(root: Path) -> str:
     """Blocker for TimesFM tickets (no percent stop; structural params only)."""
     raw = _raw_operation_settings(root)
-    if _positive_int(raw.get('structure_pivot_bars')) is None:
-        return 'STRUCTURE_PARAMS_UNSET'
-    if _positive_float(raw.get('structure_atr_k')) is None:
-        return 'STRUCTURE_ATR_K_UNSET'
+    param_reason = _compose_param_reason(
+        raw.get('structure_detector'),
+        raw.get('structure_pivot_bars'),
+        raw.get('structure_zigzag_m'),
+        raw.get('structure_atr_k'),
+    )
+    if param_reason:
+        return param_reason
     if not bool(raw.get('structure_queue_enabled', False)):
         return 'STRUCTURE_QUEUE_DISABLED'
     return 'NO_STRUCTURE'

@@ -64,6 +64,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             _swing_fixture_bars(),
             side='buy',
             entry=105.0,
+            detector='fractal',
             pivot_bars=None,
             structure_atr_k=ATR_K_FIXTURE,
             target_r=2.0,
@@ -77,6 +78,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             _swing_fixture_bars(),
             side='buy',
             entry=105.0,
+            detector='fractal',
             pivot_bars=PIVOT_FIXTURE,
             structure_atr_k=None,
             target_r=2.0,
@@ -93,6 +95,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             bars,
             side='buy',
             entry=entry,
+            detector='fractal',
             pivot_bars=PIVOT_FIXTURE,
             structure_atr_k=ATR_K_FIXTURE,
             target_r=2.0,
@@ -129,6 +132,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             bars,
             side='sell',
             entry=entry,
+            detector='fractal',
             pivot_bars=PIVOT_FIXTURE,
             structure_atr_k=ATR_K_FIXTURE,
             target_r=2.0,
@@ -154,6 +158,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             bars,
             side='buy',
             entry=105.0,
+            detector='fractal',
             pivot_bars=PIVOT_FIXTURE,
             structure_atr_k=ATR_K_FIXTURE,
             target_r=2.0,
@@ -167,6 +172,7 @@ class N973ComposeStructuralLevelsTests(unittest.TestCase):
             bars,
             side='buy',
             entry=105.0,
+            detector='fractal',
             pivot_bars=PIVOT_FIXTURE,
             structure_atr_k=ATR_K_FIXTURE,
             stop_ref=stop_px - 1.0,
@@ -280,6 +286,7 @@ class N973QueueSwitchTests(unittest.TestCase):
             op.save_settings(
                 root,
                 {
+                    'structure_detector': 'fractal',
                     'structure_pivot_bars': 24,
                     'structure_atr_k': 1.0,
                     'structure_queue_enabled': False,
@@ -320,6 +327,7 @@ class N973QueueSwitchTests(unittest.TestCase):
             op.save_settings(
                 root,
                 {
+                    'structure_detector': 'fractal',
                     'structure_pivot_bars': 24,
                     'structure_atr_k': 1.0,
                     'structure_queue_enabled': False,

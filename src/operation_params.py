@@ -22,10 +22,13 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     'target_r': 2.0,
     'min_reward_risk': 2.0,
     'risk_pct': None,
+    'structure_detector': None,
     'structure_pivot_bars': None,
+    'structure_zigzag_m': None,
     'structure_atr_k': None,
     'structure_queue_enabled': False,
 }
+STRUCTURE_DETECTORS: tuple[str, ...] = ('fractal', 'zigzag')
 _KNOWN_KEYS = frozenset(DEFAULT_SETTINGS)
 
 
@@ -134,6 +137,20 @@ def _validate_structure_atr_k(val: Any) -> float | None:
     return _validate_positive(val, 'structure_atr_k')
 
 
+def _validate_structure_detector(val: Any) -> str | None:
+    if val is None:
+        return None
+    if val not in STRUCTURE_DETECTORS:
+        raise ValueError('INVALID_STRUCTURE_DETECTOR')
+    return val
+
+
+def _validate_structure_zigzag_m(val: Any) -> float | None:
+    if val is None:
+        return None
+    return _validate_positive(val, 'structure_zigzag_m')
+
+
 def _validate_structure_queue(val: Any) -> bool:
     if not isinstance(val, bool):
         raise ValueError('INVALID_STRUCTURE_QUEUE_ENABLED')
@@ -155,7 +172,9 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         'target_r': _validate_positive(merged.get('target_r', 2.0), 'target_r'),
         'min_reward_risk': _validate_positive(merged.get('min_reward_risk', 2.0), 'min_reward_risk'),
         'risk_pct': _validate_risk_pct(merged.get('risk_pct')),
+        'structure_detector': _validate_structure_detector(merged.get('structure_detector')),
         'structure_pivot_bars': _validate_structure_pivot(merged.get('structure_pivot_bars')),
+        'structure_zigzag_m': _validate_structure_zigzag_m(merged.get('structure_zigzag_m')),
         'structure_atr_k': _validate_structure_atr_k(merged.get('structure_atr_k')),
         'structure_queue_enabled': _validate_structure_queue(
             merged.get('structure_queue_enabled', False),

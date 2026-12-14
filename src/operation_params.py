@@ -182,7 +182,7 @@ def _validate_structure_pivot(val: Any) -> int | None:
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')
     try:
         num = int(val)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS') from None
     if num <= 0:
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')

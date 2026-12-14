@@ -137,6 +137,26 @@ class OperationParamsInvalidNumberTests(unittest.TestCase):
             self.assertEqual(loaded.get('min_reward_risk'), mod.DEFAULT_SETTINGS['min_reward_risk'])
             self.assertIsNone(loaded.get('stop_pct'))
 
+    def test_loaded_overflowing_pivot_bars_uses_default(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            path = root / 'intelligence' / 'operation_settings.json'
+            path.parent.mkdir(parents=True)
+            path.write_text('{"structure_pivot_bars": 1e400, "risk_pct": 2.0}', encoding='utf-8')
+            loaded = mod.load_settings(root)
+            self.assertEqual(
+                loaded.get('structure_pivot_bars'), mod.DEFAULT_SETTINGS['structure_pivot_bars']
+            )
+            self.assertEqual(loaded.get('risk_pct'), 2.0)
+
+    def test_save_overflowing_pivot_bars_rejected(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(ValueError) as ctx:
+                mod.save_settings(Path(d), {'structure_pivot_bars': float('inf')})
+            self.assertEqual(str(ctx.exception), 'INVALID_STRUCTURE_PIVOT_BARS')
+
 
 class OperationParamsValidationTests(unittest.TestCase):
     def test_stop_pct_invalid_ranges(self):

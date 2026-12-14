@@ -630,7 +630,7 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
 
     def test_not_a_weekday_blocker_is_na(self):
         mod = crit
-        fixed = '2026-10-31'
+        fixed = '2026-10-27'
         day = {
             'session': fixed,
             'candidates': [

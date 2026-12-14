@@ -67,6 +67,7 @@ class DayRadarTests(unittest.TestCase):
         self.assertEqual(o['session'],'2026-10-27')
         self.assertIn('OUTSIDE_ORB_WINDOW',o['candidates'][0]['blockers'])
         self.assertIsNone(o['candidates'][0]['research_setup'])
+        self.assertEqual(o['broker_orders_sent'],0)
     def test_run_weekend_skips_fetch(self):
         sat=datetime(2026,10,31,11,0,tzinfo=ZoneInfo('America/New_York'))
         calls=[]
@@ -76,6 +77,7 @@ class DayRadarTests(unittest.TestCase):
         o=run(['AAPL'],now_utc=sat.astimezone(timezone.utc),fetch=track,output=None)
         self.assertEqual(calls,[])
         self.assertIn('NOT_A_WEEKDAY',o['candidates'][0]['blockers'])
+        self.assertEqual(o['broker_orders_sent'],0)
     def test_data_failure(self):
         def bad(s,t):raise RuntimeError('network')
         r=run(['AAPL'],now_utc=self.now.astimezone(timezone.utc),fetch=bad,output=None)

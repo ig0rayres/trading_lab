@@ -628,6 +628,33 @@ class TimesFmCriteriaStrengthOrbMomentumTests(unittest.TestCase):
         by_id = {it['id']: it['status'] for it in scored['items']}
         self.assertEqual(by_id.get('orb'), 'pass')
 
+    def test_not_a_weekday_blocker_is_na(self):
+        mod = crit
+        fixed = '2026-10-31'
+        day = {
+            'session': fixed,
+            'candidates': [
+                {
+                    'symbol': 'AAPL',
+                    'session': fixed,
+                    'blockers': ['NOT_A_WEEKDAY'],
+                    'research_setup': None,
+                }
+            ],
+        }
+        ctx = mod.build_context(
+            signal=_base_signal(),
+            scan_rows=[_forecast()],
+            annotation={'agreement': 'concorda', 'as_of': '2026-01-01T00:00:00+00:00'},
+            settings={'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False},
+            operation={'min_reward_risk': 2.0},
+            day_report=day,
+        )
+        with patch.object(mod, '_ny_now', return_value=_orb_ny_open(fixed)):
+            scored = mod.score_context(ctx)
+        by_id = {it['id']: it['status'] for it in scored['items']}
+        self.assertEqual(by_id.get('orb'), 'na')
+
     def test_same_session_outside_quotes_window_is_na(self):
         mod = crit
         fixed = '2026-10-27'

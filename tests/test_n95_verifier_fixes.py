@@ -275,6 +275,38 @@ class N95SituationJournalTests(unittest.TestCase):
             self.assertNotEqual(label, 'adiada para abertura')
             self.assertEqual(label, '—')
 
+    def test_open_defer_stays_adiada_para_abertura(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            fid = 'tfmm-AAPL-B-defer-only'
+            wh = _situation_journal_wh(root, fid)
+            _write_situation_journal(
+                wh,
+                [
+                    {
+                        'at': '2026-12-08T09:00:00+00:00',
+                        'file_id': fid,
+                        'event': 'DEFERRED_UNTIL_OPEN',
+                        'defer_reason': 'MARKET_CLOSED',
+                        'kind': 'entry',
+                        'symbol': 'AAPL',
+                        'side': 'buy',
+                    },
+                    {
+                        'at': '2026-12-08T09:05:00+00:00',
+                        'file_id': fid,
+                        'result': {
+                            'status': 'DEFERRED_UNTIL_OPEN',
+                            'reasons': ['MARKET_CLOSED'],
+                            'orders_sent': 0,
+                        },
+                    },
+                ],
+            )
+            index = build_timesfm_execute_situation_index(root)
+            label = timesfm_execute_situation_from_index(index, symbol='AAPL', side='buy')
+            self.assertEqual(label, 'adiada para abertura')
+
 
 class N95SituationIndexOncePerPageTests(unittest.TestCase):
     def test_situation_index_built_once_for_two_tables(self):

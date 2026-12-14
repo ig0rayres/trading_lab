@@ -10,6 +10,7 @@ import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
@@ -89,6 +90,40 @@ class N988ShortingStillEnforcedTests(unittest.TestCase):
                    'shorting_enabled': False}
         reasons = account_gate(account, [], [], {**NEWS, 'side': 'sell'}, Decimal(5))
         self.assertIn('SHORTING_DISABLED', reasons)
+
+
+class N992RunnerShortingTests(unittest.TestCase):
+    """N99.2 (F-034): the signal runner refuses a US-equity sell when the paper account has no shorting."""
+
+    SELL = {'symbol': 'AAPL', 'side': 'sell', 'market': 'US_EQUITY', 'signal_id': 'n99-2-sell',
+            'entry': '100', 'stop': '102', 'target': '96', 'quantity': 1}
+    BUY = {'symbol': 'AAPL', 'side': 'buy', 'market': 'US_EQUITY', 'signal_id': 'n99-2-buy',
+           'entry': '100', 'stop': '98', 'target': '104', 'quantity': 1}
+
+    def _reasons(self, ticket, shorting):
+        from src import signal_paper_runner as runner
+        from src.risk_control_flags import TIGHT_DEFAULTS
+
+        account = {'status': 'ACTIVE', 'currency': 'USD', 'trading_blocked': False,
+                   'cash': '5000', 'equity': '5000'}
+        if shorting is not None:
+            account['shorting_enabled'] = shorting
+        env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5'}
+        with patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS), create=True), \
+                patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
+            return runner.risk_check(dict(ticket), account, [], [], Decimal(5), env)
+
+    def test_sell_refused_when_shorting_disabled(self):
+        self.assertIn('SHORTING_DISABLED', self._reasons(self.SELL, False))
+
+    def test_sell_refused_when_shorting_field_missing(self):
+        self.assertIn('SHORTING_DISABLED', self._reasons(self.SELL, None))
+
+    def test_sell_not_refused_for_shorting_when_enabled(self):
+        self.assertNotIn('SHORTING_DISABLED', self._reasons(self.SELL, True))
+
+    def test_buy_never_uses_shorting_reason(self):
+        self.assertNotIn('SHORTING_DISABLED', self._reasons(self.BUY, False))
 
 
 if __name__ == '__main__':

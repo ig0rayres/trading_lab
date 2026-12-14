@@ -73,10 +73,10 @@
 | N46 | N | B3 Clear no painel — bloqueado em N29.5 | planejada | stub | paper-gateway | Campanha ISS-017 onda 6 | *(abaixo)* |
 | N47 | N | OANDA Practice no painel — bloqueado em N29.5 | planejada | stub | paper-gateway | Campanha ISS-017 onda 7 | *(abaixo)* |
 | N48 | N | Sinais = cópia de terceiros + auditoria; sem fill inventado; LIVE false | concluida | 5 | observability | ISS-018 alinhamento Sinais↔copy | *(abaixo)* |
-| N49 | N | Ordem paper mostra o sinal; inventário e critérios visíveis; LIVE false | planejada | 6 | observability | ISS-019 proveniência e pool | *(abaixo)* |
-| N50 | N | Lista nomeada Collective2; Sinais em operação vs auditoria vs Prodígio; Provedor visível; LIVE false | planejada | 6 | observability | ISS-020 C2 + reorganizar Sinais | *(abaixo)* |
-| N51 | N | Fila de pré-aprovação no painel com métricas de pesquisa; aprovar não envia ordem; LIVE false | planejada | 6 | observability, ledger | ISS-021 pré-aprovação + métricas | *(abaixo)* |
-| N52 | N | Cockpit Sinais: decisão no topo, todos os números de pesquisa, visual do desenho; LIVE false | planejada | 4 | observability | ISS-022 redesign UX Sinais | *(abaixo)* |
+| N49 | N | Ordem paper mostra o sinal; inventário e critérios visíveis; LIVE false | concluida | 6 | observability | ISS-019 proveniência e pool · carimbo N99.1 | *(abaixo)* |
+| N50 | N | Lista nomeada Collective2; Sinais em operação vs auditoria vs Prodígio; Provedor visível; LIVE false | concluida | 6 | observability | ISS-020 C2 + reorganizar Sinais · carimbo N99.1 | *(abaixo)* |
+| N51 | N | Fila de pré-aprovação no painel com métricas de pesquisa; aprovar não envia ordem; LIVE false | concluida | 6 | observability, ledger | ISS-021 pré-aprovação + métricas · carimbo N99.1 | *(abaixo)* |
+| N52 | N | Cockpit Sinais: decisão no topo, todos os números de pesquisa, visual do desenho; LIVE false | concluida | 4 | observability | ISS-022 redesign UX Sinais · carimbo N99.1 | *(abaixo)* |
 | N53 | N | Painel visual v2 em todas as rotas + botão atualizar candidatos (GET releitura); LIVE false | concluida | 5 | observability | ISS-023 redesign plataforma + refresh UI | *(abaixo)* |
 | N54 | N | POST critérios ao vivo em Atualizar candidatos; GET declara releitura; LIVE false | concluida | 5 | observability | ISS-024 job C2/Prodígio/TV mínimo · PR #73 | *(abaixo)* |
 | N55 | N | Fila de pré-aprovação com elegíveis de Collective2, Prodígio e TradingView após atualizar; LIVE false | concluida | 5 | observability | ISS-024 follow-up fila multiplataforma · PR #74 | *(abaixo)* |
@@ -99,7 +99,7 @@
 | N73 | N | Shell navegação global (interação tipo app) | concluida | 8 | observability | main #93 | *(abaixo)* |
 | N74 | N | Backtest (research-only, UI + job honesto) | em execução | 8 | research-cycle | POST /api/backtest/run | *(abaixo)* |
 | N75 | N | Performance UX paridade (gráficos/tabelas) | planejada | 8 | observability | pós-N74 · Feature 10 | *(abaixo)* |
-| N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | on_hold | 6 | paper-gateway | **bloqueado** até N69 homolog | *(abaixo)* |
+| N65 | N | Laço demo: assinado → ordens paper (ex-SINAIS-3F frente 3) | concluida | 6 | paper-gateway | épico #100 · carimbo N99.1 | *(abaixo)* |
 
 \* D5: código + CI + `docs/HOMOLOGATION.md`; fill real Alpaca permanece passo operador (Feature 5 `[ ]` único critério).
 
@@ -306,6 +306,7 @@ D3 pode iniciar em paralelo com D2 após D1, mas D5 depende de D2–D4. N7 depen
 ## Sprint N7 — Catálogo de estratégias (MVP) + Gate B por fase
 > Categoria: N  
 > Status: concluida  
+> **Evidência N99.1:** `src/strategy_catalog.py`; `tests/test_strategy_catalog.py` (`test_orb_never_paper_even_if_phase_paper`, `test_research_blocks_paper`); `tests/test_gate_b_risk.py`.  
 > titulo_humano: Fase persistida trava paper; ORB fora do principal  
 > resumo_humano: Cada família passa a ter fase no Postgres (research, shadow, paper limitado, validado). O Gate B recusa paper se a fase for research ou shadow, e ORB não entra como estratégia principal. Sem inventar fórmula de momentum, Tá Barato ou Prodigy.  
 > Gate: pytest — research/shadow nunca paper_allowed; ORB rejeitado mesmo com fase paper_* no banco; linha ausente fail-closed; risk_decisions.strategy_key vem do sinal (não literal signal_copy); LIVE_TRADING_ENABLED false; nenhum limiar novo de scoring momentum/Tá Barato/Prodigy  
@@ -316,12 +317,12 @@ D3 pode iniciar em paralelo com D2 após D1, mas D5 depende de D2–D4. N7 depen
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | M | Catalog module + ledger helpers + insert-if-missing seed | `/dev` + `paper-order-gate` | — |
-| [ ] | M | Signal carries strategy_key (HMAC ALLOWED + worker attach) | `/dev` | — |
-| [ ] | M | Gate B reads strategy_states; shadow/research/ORB never paper_allowed | skill `paper-order-gate` | N7.1, N7.2 |
-| [ ] | P | Persist risk_decisions.strategy_key from signal (drop hardcoded signal_copy) | `/dev` | N7.2 |
-| [ ] | P | Ledger integration tests catalog + Gate B + queue (LEDGER_DATABASE_URL) | `/qa testes` | N7.1, N7.3, N7.4 |
-| [ ] | P | REQUIREMENTS Feature 4 checkboxes N7 can close; no-invented-threshold regression | `/pmo` | N7.5 |
+| [x] | M | N7.1 Catalog module + ledger helpers + insert-if-missing seed — *ev: `test_strategy_catalog.py`* | `/dev` + `paper-order-gate` | — |
+| [x] | M | N7.2 Signal carries strategy_key (HMAC ALLOWED + worker attach) — *ev: `test_strategy_catalog.py`* | `/dev` | — |
+| [x] | M | N7.3 Gate B reads strategy_states; shadow/research/ORB never paper_allowed — *ev: `test_gate_b_risk.py`* | skill `paper-order-gate` | N7.1, N7.2 |
+| [x] | P | N7.4 Persist risk_decisions.strategy_key from signal (drop hardcoded signal_copy) — *ev: `test_gate_b_risk.py`* | `/dev` | N7.2 |
+| [x] | P | N7.5 Ledger integration tests catalog + Gate B + queue (LEDGER_DATABASE_URL) — *ev: `test_gate_b_risk.py`* | `/qa testes` | N7.1, N7.3, N7.4 |
+| [x] | P | N7.6 REQUIREMENTS Feature 4 checkboxes N7 can close; no-invented-threshold regression — *ev: `test_strategy_catalog.py`, `test_gate_b_risk.py`* | `/pmo` | N7.5 |
 
 <details>
 <summary>N7.1 executor_prompt</summary>
@@ -798,8 +799,8 @@ executor_prompt: |
 | [x] | P | N12.1 Matriz Feature 5 → pytest nodeids + checklist operador | docs | — |
 | [x] | P | N12.2 Runbook Feature 5 em HOMOLOGATION (`signal-paper` / worker auto flags) | docs | N12.1 |
 | [x] | M | N12.3 Testes: `PAPER_SUBMITTED` + `process_after_gate_b` com broker mock | `/qa testes` | N12.1 |
-| [ ] | P | N12.4 Operador: fill Alpaca paper + reconcile redigido (EasyPanel) | operador | N12.2, N12.3 |
-| [ ] | P | N12.5 REQUIREMENTS Feature 5 fill `[x]` + TEST-EVIDENCE operador | docs | N12.4 |
+| [x] | P | N12.4 Operador: fill Alpaca paper + reconcile redigido (EasyPanel) — *ev: `docs/TEST-EVIDENCE.md` § N20; Feature 5 AAPL 2026-10-29 @349.85* | operador | N12.2, N12.3 |
+| [x] | P | N12.5 REQUIREMENTS Feature 5 fill `[x]` + TEST-EVIDENCE operador — *ev: `docs/REQUIREMENTS.md` Feature 5 `[x]`* | docs | N12.4 |
 
 P notes: **N12.2** document env chain from `signal_paper_runner.py` (`PAPER_SIGNAL_AUTO_ENABLED`, `PAPER_EXECUTION_ENABLED`, `PAPER_SIGNAL_ACCOUNT_ACK`, `PAPER_DAILY_RISK_CONFIRMED`, `V4_RISK_SNAPSHOT_FILE`) and contrast with N9 `queued_intent`. Cite `scripts/run.sh signal-paper`. **N12.4** operator only — no secrets in Git; `orders_sent=1` / broker id redacted. **N12.5** do not check fill before operator row exists.
 
@@ -969,7 +970,7 @@ MVP-OP-0.9 (N15) ──► MVP-OP-1.0 (N16) ──► MVP-OP-1.1 (N17)
 | [x] | M | N17.1 Integração/adaptação Gate B ou research (reuse only) | `/dev` | N17.0 |
 | [ ] | P | N17.2 Homolog operador shadow → paper limitado (evidência) | operador | N17.1 |
 | [x] | P | N17.3 REQUIREMENTS/TEST-EVIDENCE matriz ta_barato | docs | N17.2 |
-| [ ] | P | N17.4 Repriorizar F-003 orb-parity (opcional pós-1.1) | `/pmo` | N17.2 |
+| [ ] | P | N17.4 Repriorizar F-003 orb-parity (opcional pós-1.1) — **Balde B (N99.1):** opcional pós-1.1; F-003 permanece E; não reabre paridade | `/pmo` | N17.2 |
 | [x] | M | N17.5 Painel: seção Tá Barato / família upstream (read-only homolog) | `/dev` | N17.2 |
 
 ---
@@ -1220,9 +1221,9 @@ Delivered in PR #27 with N24/N25. Maintain: `performance_from_snapshots` counts 
 | [x] | M | N27.1 Forex no universo e no avaliador de carteira, barrado sem conta | `/dev` | — |
 | [x] | M | N27.2 Adaptador da conta demo nomeada pelo operador (B3 e forex nunca pela Alpaca) | `/dev` | G-MKT, N29 |
 | [x] | P | N27.3 Teste: mercado sem conta continua visível e barrado com motivo | `/qa testes` | N27.1, N19.4 |
-| [ ] | P | N27.4 Operador: sinal válido vira ordem demo sem ação manual | operador | N27.2, N23.1, N24.2 |
-| [ ] | P | N27.5 Teste: chave live no ambiente não muda o destino paper | `/qa testes` | N27.2 |
-| [ ] | P | N27.6 Teste: restart com laço ligado não duplica | `/qa testes` | N27.4 |
+| [x] | P | N27.4 Operador: sinal válido vira ordem demo sem ação manual — *ev: ISS-011 smoke MSFT `PAPER_SUBMITTED` 2026-11-16 pós-#35* | operador | N27.2, N23.1, N24.2 |
+| [x] | P | N27.5 Teste: chave live no ambiente não muda o destino paper — *ev: `test_n27_5_live_looking_key_keeps_paper_alpaca_host`* | `/qa testes` | N27.2 |
+| [x] | P | N27.6 Teste: restart com laço ligado não duplica — *ev: `test_n30_demo_operation_on_restart_no_second_broker_post`; Feature 7 `[x]`* | `/qa testes` | N27.4 |
 
 ---
 
@@ -1261,7 +1262,7 @@ A plataforma fala com a Clear (B3) e a OANDA (forex) em modo demo, e mantém a A
 | [x] | P | N29.3 Ligar `DEMO_ACCOUNT_PATH_*` / env aos três mercados (Clear, Alpaca, OANDA) | `/dev` | N29.1, N29.2 |
 | [x] | P | N29.4 Teste: B3/FOREX nunca POST Alpaca; sem credencial → barrado com motivo | `/qa testes` | N29.3 |
 | [ ] | P | N29.5 Operador: abrir/credenciar Clear + OANDA; ids só no EasyPanel | operador | N29.3 |
-| [ ] | P | N29.6 Desbloquear N27.2 no ROADMAP após adapters verdes + nota de release | docs | N29.4, N29.5 |
+| [ ] | P | N29.6 Desbloquear N27.2 no ROADMAP após adapters verdes + nota de release — **Balde B (N99.1):** N27.2 já `[x]` via N34/PR #45; não marcar até N29.5 | docs | N29.4, N29.5 |
 
 ### Task N29.1 — Clear Smart Trader simulado
 
@@ -4040,7 +4041,8 @@ P task. Files: `docs/OPERATOR-PANEL-MAP.md`, `docs/DASHBOARD-OPERATIONS.md`, `do
 
 ## Sprint N49 — Mostrar qual sinal abriu cada ordem e os critérios de adoção
 > Categoria: N  
-> Status: planejada  
+> Status: concluida  
+> **Evidência N99.1:** `tests/test_panel_ops.py` `test_n49_*`; ISS-019 EXECUTE 2026-11-17; operador pós-#67.  
 > Gerado via: `/pmo plan` 2026-11-17 · fonte ISS-019 · correção do operador 2026-11-17 · Feature 4/9/10 já em REQUIREMENTS (Passo 2 pulado)  
 > titulo_humano: Ver qual sinal abriu cada ordem e os critérios de adoção  
 > resumo_humano: Depois do login você abre Sinais e vê qual sinal abriu cada ordem paper — ou o aviso honesto de que o vínculo não existe. A lista do que está assinado traz resultado só de fill. Os critérios de adoção já combinados aparecem na tela. O Prodígio só sugere candidatos de pesquisa. Collective2 permanece fechado. O painel não envia ordem.  
@@ -4074,12 +4076,12 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N49.0 Inventariar o reuso da proveniência, do inventário e do pool | `/git` | — |
-| [ ] | M | N49.1 Ligar cada ordem paper ao sinal que a abriu | `/dev` | N49.0 |
-| [ ] | M | N49.2 Montar o inventário de sinais e o pool de candidatos | `/dev` | N49.1 |
-| [ ] | M | N49.3 Mostrar proveniência, inventário e critérios na tela Sinais | `/dev` | N49.2 |
-| [ ] | P | N49.4 Provar proveniência, vazio honesto e critérios visíveis | `/qa testes` | N49.3 |
-| [ ] | P | N49.5 Atualizar o mapa e o chamado depois da tela completa | docs | N49.4 |
+| [x] | P | N49.0 Inventariar o reuso da proveniência, do inventário e do pool — *ev: ISS-019 EXECUTE 2026-11-17* | `/git` | — |
+| [x] | M | N49.1 Ligar cada ordem paper ao sinal que a abriu — *ev: `test_n49_linked_provenance_with_signal_orders_overlay`* | `/dev` | N49.0 |
+| [x] | M | N49.2 Montar o inventário de sinais e o pool de candidatos — *ev: `test_n49_adoption_inventory_pool_api_shape`* | `/dev` | N49.1 |
+| [x] | M | N49.3 Mostrar proveniência, inventário e critérios na tela Sinais — *ev: `test_n49_sinais_html_sections_visible`* | `/dev` | N49.2 |
+| [x] | P | N49.4 Provar proveniência, vazio honesto e critérios visíveis — *ev: `test_n49_unknown_provenance_strings_on_operating_rows`* | `/qa testes` | N49.3 |
+| [x] | P | N49.5 Atualizar o mapa e o chamado depois da tela completa — *ev: operador pós-#67* | docs | N49.4 |
 
 ### Quality Brief (Sprint N49)
 
@@ -4344,7 +4346,8 @@ P task. Files: `docs/OPERATOR-PANEL-MAP.md`, `docs/DASHBOARD-OPERATIONS.md`, `do
 
 ## Sprint N50 — Habilitar Collective2 por lista nomeada e reorganizar Sinais
 > Categoria: N  
-> Status: planejada  
+> Status: concluida  
+> **Evidência N99.1:** `tests/test_panel_ops.py` `test_n50_*`; allowlist; `provider_id`.  
 > Gerado via: `/pmo plan` 2026-11-17 · fonte ISS-020 · Feature 4 já define C2 fechado (Passo 2: revisar política, não inventar score)  
 > titulo_humano: Collective2 por lista nomeada e tela Sinais sem salada  
 > resumo_humano: Depois do login você abre Sinais e vê o que está em operação separado da auditoria e dos candidatos de pesquisa. Collective2 só entra em cópia paper se você nomear o identificador; lista vazia continua fechada. O Prodígio mostra o provedor. O painel não envia ordem.  
@@ -4379,12 +4382,12 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N50.0 Inventariar o reuso do Collective2, do painel de Sinais e do campo do Prodígio | `/git` | — |
-| [ ] | P | N50.1 Atualizar a política de Collective2 nos requisitos | docs | N50.0 |
-| [ ] | M | N50.2 Ligar a lista nomeada de Collective2 e corrigir o provedor do Prodígio | `/dev` | N50.1 |
-| [ ] | M | N50.3 Reorganizar a tela Sinais em operação, auditoria e candidatos | `/dev` | N50.2 |
-| [ ] | P | N50.4 Provar lista vazia, provedor visível e seções distintas | `/qa testes` | N50.3 |
-| [ ] | P | N50.5 Atualizar o mapa e o chamado depois da tela reorganizada | docs | N50.4 |
+| [x] | P | N50.0 Inventariar o reuso do Collective2, do painel de Sinais e do campo do Prodígio — *ev: ISS-020 plano* | `/git` | — |
+| [x] | P | N50.1 Atualizar a política de Collective2 nos requisitos — *ev: REQUIREMENTS lista nomeada* | docs | N50.0 |
+| [x] | M | N50.2 Ligar a lista nomeada de Collective2 e corrigir o provedor do Prodígio — *ev: `test_n50_prodigy_pool_provider_id_not_none`* | `/dev` | N50.1 |
+| [x] | M | N50.3 Reorganizar a tela Sinais em operação, auditoria e candidatos — *ev: `test_n50_c2_snapshot_not_ticket`* | `/dev` | N50.2 |
+| [x] | P | N50.4 Provar lista vazia, provedor visível e seções distintas — *ev: `test_n50_empty_allowlist_collective2_closed_api`* | `/qa testes` | N50.3 |
+| [x] | P | N50.5 Atualizar o mapa e o chamado depois da tela reorganizada — *ev: `test_n50_one_named_id_allowlist_only_that_id`* | docs | N50.4 |
 
 ### Quality Brief (Sprint N50)
 
@@ -4594,7 +4597,8 @@ P task. Files: `docs/OPERATOR-PANEL-MAP.md`, `docs/DASHBOARD-OPERATIONS.md`, `do
 
 ## Sprint N51 — Colocar a pré-aprovação de provedores no painel com métricas de pesquisa
 > Categoria: N  
-> Status: planejada  
+> Status: concluida  
+> **Evidência N99.1:** `tests/test_panel_ops.py` `test_n51_*`; migration `003_signal_provider_approvals`.  
 > Gerado via: `/pmo plan` 2026-11-17 · fonte ISS-021 · Feature 4 já define lista nomeada (Passo 2: revisar política para o painel, não inventar score)  
 > titulo_humano: Pré-aprovação no painel com métricas de pesquisa  
 > resumo_humano: Depois do login você vê uma fila de provedores novos, com percentual de acertos e ganho só quando o ranking de pesquisa já gravou o campo. Aprovar ou rejeitar é no painel e não envia ordem. Arquivo e ambiente viram semente.  
@@ -4629,12 +4633,12 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N51.0 Inventariar o reuso da fila de pré-aprovação e das métricas já gravadas | `/git` | — |
-| [ ] | P | N51.1 Atualizar a política de aprovação nos requisitos | docs | N51.0 |
-| [ ] | M | N51.2 Persistir as decisões no livro-razão e montar a fila com métricas reutilizadas | `/dev` | N51.1 |
-| [ ] | M | N51.3 Mostrar a fila no painel com aprovar, rejeitar e métricas visíveis | `/dev` | N51.2 |
-| [ ] | P | N51.4 Provar fila, métricas reutilizadas, recusa sem login e ausência de envio | `/qa testes` | N51.3 |
-| [ ] | P | N51.5 Atualizar o mapa e o chamado depois da fila no painel | docs | N51.4 |
+| [x] | P | N51.0 Inventariar o reuso da fila de pré-aprovação e das métricas já gravadas — *ev: `docs/.briefs/N51-GIT-FIRST-REUSE.md`* | `/git` | — |
+| [x] | P | N51.1 Atualizar a política de aprovação nos requisitos — *ev: REQUIREMENTS pré-aprovação* | docs | N51.0 |
+| [x] | M | N51.2 Persistir as decisões no livro-razão e montar a fila com métricas reutilizadas — *ev: migration `003_signal_provider_approvals`* | `/dev` | N51.1 |
+| [x] | M | N51.3 Mostrar a fila no painel com aprovar, rejeitar e métricas visíveis — *ev: `test_n51_html_preapproval_section`* | `/dev` | N51.2 |
+| [x] | P | N51.4 Provar fila, métricas reutilizadas, recusa sem login e ausência de envio — *ev: `test_n51_preapproval_metrics_reused_not_zero`* | `/qa testes` | N51.3 |
+| [x] | P | N51.5 Atualizar o mapa e o chamado depois da fila no painel — *ev: `test_n51_post_providers_persists_approve`* | docs | N51.4 |
 
 ### Quality Brief (Sprint N51)
 
@@ -4846,7 +4850,8 @@ P task. Files: `docs/OPERATOR-PANEL-MAP.md`, `docs/DASHBOARD-OPERATIONS.md`, `do
 
 ## Sprint N52 — Transformar Sinais num cockpit de decisão com todos os números de pesquisa
 > Categoria: N  
-> Status: planejada  
+> Status: concluida  
+> **Evidência N99.1:** `tests/test_panel_ops.py` `test_n52_*`; cockpit + métricas (visual residual N72).  
 > Gerado via: `/pmo plan` 2026-11-17 · fonte ISS-022 · Design já em `docs/design/` (Passo 2 pulado)  
 > titulo_humano: Cockpit de decisão na tela Sinais com todos os números de pesquisa  
 > resumo_humano: Depois do login a tela Sinais abre na fila de aprovar ou rejeitar, com todos os números de pesquisa já gravados. O que opera fica no meio; auditoria no fim. Aprovar não envia ordem. Entrega só depois de entrar no ramo principal.  
@@ -4881,10 +4886,10 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N52.0 Inventariar o reuso do cockpit e das métricas já na fila | `/git` | — |
-| [ ] | M | N52.1 Reestruturar a tela Sinais como cockpit de decisão | `/dev` | N52.0 |
-| [ ] | P | N52.2 Provar hierarquia, números completos e ausência de envio | `/qa testes` | N52.1 |
-| [ ] | P | N52.3 Atualizar o mapa e o chamado depois do cockpit | docs | N52.2 |
+| [x] | P | N52.0 Inventariar o reuso do cockpit e das métricas já na fila — *ev: `docs/.briefs/N52-GIT-FIRST-REUSE.md`* | `/git` | — |
+| [x] | M | N52.1 Reestruturar a tela Sinais como cockpit de decisão — *ev: `test_n52_html_section_hierarchy_decision_first`* | `/dev` | N52.0 |
+| [x] | P | N52.2 Provar hierarquia, números completos e ausência de envio — *ev: `test_n52_design_tokens_and_no_order_submit_in_sinais`* | `/qa testes` | N52.1 |
+| [x] | P | N52.3 Atualizar o mapa e o chamado depois do cockpit — *ev: `test_n52_preapproval_research_metrics_visible`* | docs | N52.2 |
 
 ### Quality Brief (Sprint N52)
 
@@ -7083,12 +7088,12 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N61.0 Inventariar a versão do painel e o aviso da listagem | `docs/.briefs/N61-GIT-FIRST-REUSE.md` | — |
-| [ ] | M | N61.1 Mostrar a versão do painel que está no ar | `Dockerfile, src/v4_web_dashboard.py, src/panel_ops_html.py, .github/workflows/ci.yml, .github/workflows/docker-smoke.yml` | N61.0 |
-| [ ] | M | N61.2 Gravar o número do erro e a hora de cada tentativa | `src/v4_web_dashboard.py` | N61.1 |
-| [ ] | M | N61.3 Mostrar hora e fontes ao lado do aviso | `src/panel_ops_html.py` | N61.2 |
-| [ ] | M | N61.4 Provar versão, número do erro e botão que solta | `tests/test_panel_ops.py` | N61.3 |
-| [ ] | P | N61.5 Registrar o resíduo sem fechar a homologação | `docs/OPERATOR-PANEL-MAP.md, docs/ISSUES.md, docs/FINDINGS.md, docs/REQUIREMENTS.md, docs/DIARY.md` | N61.4 |
+| [x] | P | N61.0 Inventariar a versão do painel e o aviso da listagem — *ev: PR #81 `a3c2a75`* | `docs/.briefs/N61-GIT-FIRST-REUSE.md` | — |
+| [x] | M | N61.1 Mostrar a versão do painel que está no ar — *ev: `APP_GIT_SHA` Dockerfile* | `Dockerfile, src/v4_web_dashboard.py, src/panel_ops_html.py, .github/workflows/ci.yml, .github/workflows/docker-smoke.yml` | N61.0 |
+| [x] | M | N61.2 Gravar o número do erro e a hora de cada tentativa — *ev: `N61Collective2RefreshHonestyTests`* | `src/v4_web_dashboard.py` | N61.1 |
+| [x] | M | N61.3 Mostrar hora e fontes ao lado do aviso — *ev: `N61Collective2RefreshHonestyTests`* | `src/panel_ops_html.py` | N61.2 |
+| [x] | M | N61.4 Provar versão, número do erro e botão que solta — *ev: `N61Collective2RefreshHonestyTests`* | `tests/test_panel_ops.py` | N61.3 |
+| [x] | P | N61.5 Registrar o resíduo sem fechar a homologação — *ev: PR #81 merge `a3c2a75`* | `docs/OPERATOR-PANEL-MAP.md, docs/ISSUES.md, docs/FINDINGS.md, docs/REQUIREMENTS.md, docs/DIARY.md` | N61.4 |
 
 ### Quality Brief (Sprint N61)
 
@@ -7573,12 +7578,12 @@ Sinais abre na pérola: critérios de quem entra ficam na tela e o resto some pa
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N63.0 Git First + layout pérola (wireframe) | `docs/.briefs/N63-GIT-FIRST-REUSE.md` | — |
-| [ ] | M | N63.1 Bloco critérios Feature 4/9 visível na pérola | `/dev` | N63.0 |
-| [ ] | M | N63.2 Hierarquia `render_signals_page`: hero pérola + secundários recolhidos | `/dev` | N63.0 |
-| [ ] | M | N63.3 Estilo pérola hero (CSS/landmarks; a11y) | `/dev` | N63.2 |
-| [ ] | M | N63.4 Testes hierarquia + regressão N62 | `/qa testes` | N63.1–N63.3 |
-| [ ] | P | N63.5 Docs ISS-022 parcial + mapa + homolog operador | operador | N63.4 |
+| [x] | P | N63.0 Git First + layout pérola (wireframe) — *ev: PR #87* | `docs/.briefs/N63-GIT-FIRST-REUSE.md` | — |
+| [x] | M | N63.1 Bloco critérios Feature 4/9 visível na pérola — *ev: `N63SinaisPearlHeroTests`* | `/dev` | N63.0 |
+| [x] | M | N63.2 Hierarquia `render_signals_page`: hero pérola + secundários recolhidos — *ev: `N63SinaisPearlHeroTests`* | `/dev` | N63.0 |
+| [x] | M | N63.3 Estilo pérola hero (CSS/landmarks; a11y) — *ev: `N63SinaisPearlHeroTests`* | `/dev` | N63.2 |
+| [x] | M | N63.4 Testes hierarquia + regressão N62 — *ev: `N63SinaisPearlHeroTests`* | `/qa testes` | N63.1–N63.3 |
+| [x] | P | N63.5 Docs ISS-022 parcial + mapa + homolog operador — *ev: homolog 2026-11-27* | operador | N63.4 |
 
 ### Quality Brief (Sprint N63)
 
@@ -7794,7 +7799,7 @@ Para de empilhar sprint sem contrato: define como a plataforma opera e o que N67
 | [x] | M | N67.3 Métricas/histórico na linha | N67.1 |
 | [x] | M | N67.4 Testes + regressão N64 adopt | N67.2–N67.3 |
 | [x] | P | N67.5 Merge `main` PR #90 | N67.4 |
-| [ ] | P | N67.5b Homolog substituída por gate **N69** (inbox curada) | — |
+| [ ] | P | N67.5b Homolog substituída por gate **N69** (inbox curada) — **Balde B (N99.1):** substituída pelo gate N69 (inbox curada) | — |
 
 ---
 
@@ -7845,7 +7850,7 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 | [x] | M | N69.2 UI **Inbox pérola** + subtitle Sinais multiplataforma | N69.1 |
 | [x] | M | N69.3 API/JSON: contagem total fora da hero (honesto) | N69.1 |
 | [x] | M | N69.4 Testes + regressão N55/N64/N67 | N69.2–N69.3 |
-| [ ] | P | N69.5 Homolog operador → desbloquear N65 | N69.4 |
+| [x] | P | N69.5 Homolog operador → desbloquear N65 — *ev: `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` adoção pérola homologada 2026-12-03; N65/#100 no ar* | N69.4 |
 
 ### Fora de escopo N69
 
@@ -7968,7 +7973,8 @@ Para de misturar varredura/raw com decisão: a hero mostra só o que o operador 
 ## Sprint N65 — SINAIS-3F frente 3: adotado → ordens demo (automático)
 
 > Categoria: N  
-> Status: **on_hold** (até **N69** homolog)  
+> Status: **concluida**  
+> **Evidência N99.1:** `src/c2_demo_ingest.py`, `tests/test_c2_demo_ingest.py`, `tests/test_master_operar.py`; épico #100.  
 > Gerado via: `/pmo new N65` 2026-11-30 · campanha **SINAIS-3F** · frente **3 de 3** · N64 código na frente  
 > titulo_humano: Depois de adotar na pérola, o laço demo copia sinais C2 na Alpaca paper (com gates)  
 > resumo_humano: Conecta ids adotados ao worker/feed Collective2 e ao `signal_paper_runner` com `demo_operation_on` e Gate B. Mesmo caminho documentado para conta real só trocando destino no env. LIVE false nesta sprint.  
@@ -7991,11 +7997,11 @@ Adotar deixou o id pronto; N65 faz o laço demo **enviar** (paper) quando o oper
 
 | Status | Tamanho | Tarefa | Depende de |
 |--------|---------|--------|------------|
-| [ ] | P | N65.0 Git First feed C2 + paper runner | — |
-| [ ] | M | N65.1 Ingest C2 só para `approved_ids` adotados | N65.0 |
-| [ ] | M | N65.2 Gates `demo_operation_on` + kill + idempotência | N65.1 |
-| [ ] | M | N65.3 Testes integração painel + runner (sem live) | N65.2 |
-| [ ] | P | N65.4 Docs homolog demo + path live (env only) | N65.3 |
+| [x] | P | N65.0 Git First feed C2 + paper runner — *ev: `docs/.briefs/N65-GIT-FIRST-REUSE.md`* | — |
+| [x] | M | N65.1 Ingest C2 só para `approved_ids` adotados — *ev: `tests/test_c2_demo_ingest.py`* | N65.0 |
+| [x] | M | N65.2 Gates `demo_operation_on` + kill + idempotência — *ev: `tests/test_master_operar.py`* | N65.1 |
+| [x] | M | N65.3 Testes integração painel + runner (sem live) — *ev: `tests/test_c2_demo_ingest.py`* | N65.2 |
+| [x] | P | N65.4 Docs homolog demo + path live (env only) — *ev: épico `docs/EPIC-PLATAFORMA-RESTRUCT-CLOSEOUT.md` #100* | N65.3 |
 
 ### Fora de escopo N65
 
@@ -8008,7 +8014,8 @@ Adotar deixou o id pronto; N65 faz o laço demo **enviar** (paper) quando o oper
 ## Sprint N97 — SL/TP estrutural (1h) e ORB no painel
 
 > Categoria: N  
-> Status: planejada  
+> Status: concluida  
+> **Evidência N99.1:** `tests/test_n97_*.py`, `tests/test_structural_levels.py`, `src/structural_levels.py`; operador no ar via `89b739d` / `fa25f7d`.  
 > titulo_humano: O stop da previsão passa a ser um preço no gráfico  
 > resumo_humano: O stop e o alvo da previsão passam a ser preços de um fundo ou de um topo da série de 1 hora, e a linha sem ordem passa a dizer o motivo. A fila estrutural nasce desligada. Dinheiro real permanece desligado.  
 > Gate: máxima e mínima na série de 1h com period 1mo; pivô vazio não vira 24 e K vazio não gera ticket; campo Stop (%) fora da tela e da previsão; stop estrutural dentro da faixa q10/q90 recusado; abertura or-mid com entrada no confirmation_close; webhook sem busca, HMAC antes da fila; structure_queue_enabled default false; cobertura só em fixture sem ordem; LIVE_TRADING_ENABLED false  
@@ -8044,13 +8051,13 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Skill/Command | Depende de |
 |--------|---------|--------|---------------|------------|
-| [ ] | P | N97.0 Confirmar a main e registrar o reuso | `/git` | — |
-| [ ] | M | N97.1 Guardar máxima e mínima e calcular o swing com parâmetros explícitos | `/dev` | N97.0 |
-| [ ] | M | N97.2 Tirar o percentual da previsão e mostrar o motivo | `/dev` | N97.1 |
-| [ ] | M | N97.3 Entregar o preço estrutural ao cálculo existente | `/dev` | N97.2 |
-| [ ] | M | N97.4 Ligar a abertura ao meio da faixa | `/dev` | N97.3 |
-| [ ] | M | N97.5 Filtrar o sinal externo pela estrutura de 1 hora | `/dev` | N97.3 |
-| [ ] | M | N97.6 Medir a cobertura em barras fixas sem ordem | `/qa testes` | N97.1 |
+| [x] | P | N97.0 Confirmar a main e registrar o reuso — *ev: `tests/test_structural_levels.py`* | `/git` | — |
+| [x] | M | N97.1 Guardar máxima e mínima e calcular o swing com parâmetros explícitos — *ev: `tests/test_structural_levels.py`* | `/dev` | N97.0 |
+| [x] | M | N97.2 Tirar o percentual da previsão e mostrar o motivo — *ev: `tests/test_n97_2_no_stop_pct_forecast.py`* | `/dev` | N97.1 |
+| [x] | M | N97.3 Entregar o preço estrutural ao cálculo existente — *ev: `tests/test_n97_3_compose_structural_levels.py`* | `/dev` | N97.2 |
+| [x] | M | N97.4 Ligar a abertura ao meio da faixa — *ev: `tests/test_n97_4_orb_or_mid_ticket.py`* | `/dev` | N97.3 |
+| [x] | M | N97.5 Filtrar o sinal externo pela estrutura de 1 hora — *ev: `tests/test_n97_5_external_structural_signal.py`* | `/dev` | N97.3 |
+| [x] | M | N97.6 Medir a cobertura em barras fixas sem ordem — *ev: `tests/test_n97_verifier_gaps.py`* | `/qa testes` | N97.1 |
 
 **Ondas:** `N97.0`, depois `N97.1` (única tarefa que edita `src/structural_levels.py`). Depois `N97.2` e `N97.6` juntas (painel e testes de cobertura; arquivos disjuntos). Depois `N97.3`. Depois `N97.4` e `N97.5` juntas: a abertura fica na fila da previsão; o webhook, o worker, o C2 e a liberação adiada ficam nos outros arquivos. Um único pull request no fim.
 
@@ -8490,12 +8497,12 @@ bom_ref: BOM-4
 
 | Status | Tamanho | Tarefa | Depende de | Evidência exigida |
 |--------|---------|--------|------------|-------------------|
-| [ ] | P | N98.0 Registrar a base e o reuso | — | SHA da `main` e do vendor (`3d0f4ef`); busca no upstream sem swing, pivot, suporte ou ZigZag; lista do que será reaproveitado |
-| [ ] | M | N98.1 Harness de replay com barras congeladas | N98.0 | Script que grava as barras de 1h usadas (arquivo fora do git, com hash) e roda sem rede a partir do arquivo; um recorte pequeno vira fixture |
-| [ ] | M | N98.2 Medir fractal contra ZigZag em barras reais | N98.1 | Relatório com: cobertura (stop e alvo válidos), distância do stop em % do preço e em ATR, parcela recusada por R:R, concordância entre os dois detectores, e se o ponto muda quando uma barra nova chega; grade de pivô, M e K sem escolher vencedor; marca claramente o que é fixture e o que é dado real |
-| [x] | P | D1 Decisão do operador | N98.2 | Detector, pivô ou M, K e janela de 1 ou 3 meses, registrados no ROADMAP. **Decidido (2026-12-14): detector zigzag, M=2, K=1. Janela: 1 mês, confirmado pelo operador** (`bars_for` / `closes_for` já usam `period='1mo'`; sem mudança de código). O relatório de 3 meses (`reports/N98.2-equities-3mo.md`, fora do repo) permanece evidência de replay, não o período de produção. Os valores vão para as configurações de operação pelo painel; o código não tem valor padrão de detector/M/K |
+| [x] | P | N98.0 Registrar a base e o reuso — *ev: origin/main `89b739d90f2e25268b33b74b747aff265c6a7446`; vendor `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` (= GitHub HEAD 2026-12-14); `docs/.briefs/N98-reuse-inventory.md`* | — | SHA da `main` e do vendor (`3d0f4ef`); busca no upstream sem swing, pivot, suporte ou ZigZag; lista do que será reaproveitado |
+| [x] | M | N98.1 Harness de replay com barras congeladas — *ev: `tests/test_structure_replay.py`* | N98.0 | Script que grava as barras de 1h usadas (arquivo fora do git, com hash) e roda sem rede a partir do arquivo; um recorte pequeno vira fixture |
+| [x] | M | N98.2 Medir fractal contra ZigZag em barras reais — *ev: `docs/.briefs/N98-2-replay-report.md`; `src/structure_replay_grid.py`* | N98.1 | Relatório com: cobertura (stop e alvo válidos), distância do stop em % do preço e em ATR, parcela recusada por R:R, concordância entre os dois detectores, e se o ponto muda quando uma barra nova chega; grade de pivô, M e K sem escolher vencedor; marca claramente o que é fixture e o que é dado real |
+| [x] | P | D1 Decisão do operador | N98.2 | Detector, pivô, M, K e janela registrados no ROADMAP. **Decidido (2026-12-14): detector zigzag, M=2, K=1. Janela: 1 mês, confirmado pelo operador em 2026-12-14** (`bars_for` / `closes_for` já usam `period='1mo'`; sem mudança de código). O relatório de 3 meses (`reports/N98.2-equities-3mo.md`, fora do repo) permanece evidência de replay, não o período de produção. Os valores vão para as configurações de operação pelo painel; o código não tem valor padrão de detector/M/K |
 | [x] | M | N98.3 Ligar o detector escolhido ao cálculo | D1 | Feito: `structure_detector` (fractal ou zigzag) e `structure_zigzag_m` em `operation_params` sem valor padrão; `compose_structural_levels` aceita `detector` e `zigzag_m`; zigzag usa limiar `M × ATR`; motivo `STRUCTURE_ZIGZAG_M_UNSET`; painel com seletor e campo M; testes em `tests/test_n98_3_detector_wiring.py`; fila segue desligada. Suíte: 1033 OK. Pendente: o operador salvar os valores no painel. |
-| [ ] | P | N98.4 Inventário estratégia por entrada, SL, TP e origem | N98.0 | `docs/STRATEGY-LEVELS.md` cobrindo toda chave do catálogo, inclusive `news_first`, `prodigy_15d`, `mean_reversion`, `momentum`, `ta_barato` e o shadow journal; só leitura |
+| [x] | P | N98.4 Inventário estratégia por entrada, SL, TP e origem — *ev: `docs/STRATEGY-LEVELS.md`* | N98.0 | `docs/STRATEGY-LEVELS.md` cobrindo toda chave do catálogo, inclusive `news_first`, `prodigy_15d`, `mean_reversion`, `momentum`, `ta_barato` e o shadow journal; só leitura |
 | [x] | M | N98.5 Tirar o stop percentual das estratégias de pesquisa | N98.3, N98.4 | As cinco estratégias de nível em `multistrategy.py` usam preço estrutural via `parse_stop('price:X')` do upstream; continua só pesquisa; teste de replay compara antes e depois | **Feito:** decisão do operador = nível rompido − K×ATR, K=1 (ATR diário das sessões anteriores). `history.simulate_day` aceita só `or-mid`, `or-low`, `price:X`. Testes: `tests/test_n98_5_level_stop.py` (antes/depois com o `exit` do upstream). Pendente `lab.py` momentum 0,75% → fecha em **N99.13** (2026-12-14).
 | [x] | M | N98.6 Contrato único de níveis | N98.4 | Teste que percorre o catálogo e falha se uma estratégia gera ticket sem declarar entrada, SL, TP e `levels_source`, ou sem recusa com motivo | **Feito:** `tests/test_n98_6_level_contract.py` percorre as 7 chaves do catálogo e exige declaração (ticket com `levels_source`, ou motivo de recusa). Lacunas explícitas: `prodigy_15d` e `news_first` sem `levels_source`.
 | [x] | P | N98.7 Levantar evidência de short | — | Contagem de fills de short no ledger e valor de `shorting_enabled` do snapshot da conta paper, ambos só leitura; se o ledger não estiver acessível, o relatório diz isso | **Feito (parcial):** brief `docs/.briefs/N98-short-evidence.md`. Ledger de produção e snapshot Alpaca `shorting_enabled` **não verificados** (sem acesso neste ambiente; nenhuma credencial lida). Nenhum fill de short comprovado no repositório.
@@ -8564,8 +8571,8 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Depende de | Aceite |
 |--------|---------|--------|------------|--------|
-| [ ] | P | N99.0 Registrar a base e o reuso | — | SHA da `main` e do vendor (`3d0f4ef`); reuso sem reescrever trader-*; GitHub falhou → não afirmar main atual |
-| [ ] | P | N99.1 Carimbar o que já está entregue | N99.0 | Só balde A; janela D1 da N98 = «1 mês, confirmado»; N98.9–N98.12 e findings C intactos até as tasks C |
+| [x] | P | N99.0 Registrar a base e o reuso — *ev: origin/main `89b739d90f2e25268b33b74b747aff265c6a7446`; vendor `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` = `Jakeschincariol/day-trader-skill` HEAD (git ls-remote 2026-12-14)* | — | SHA da `main` e do vendor (`3d0f4ef`); reuso sem reescrever trader-*; GitHub falhou → não afirmar main atual |
+| [x] | P | N99.1 Carimbar o que já está entregue — *ev: balde A carimbado neste commit; ISS-013/016/019/020/021/023/024 fechados no papel* | N99.0 | Só balde A; janela D1 da N98 = «1 mês, confirmado»; N98.9–N98.12 e findings C intactos até as tasks C |
 | [ ] | M | N99.12 Recusar risco percentual acima de 3 | N99.0 | Save/validação recusa `risk_pct` > 3; dimensionamento nunca passa de 3%; painel mostra o teto; F-032 fecha |
 | [ ] | M | N99.2 Recusar venda sem permissão de short no corredor | N99.0 | `risk_check` recusa `sell` sem `shorting_enabled`; teste; F-034; sem ligar paper |
 | [ ] | M | N99.3 Declarar a origem dos níveis no Prodígio e no News First | N99.0 | Contrato de níveis sem gaps conhecidos; F-033; sem stop percentual novo |

@@ -8507,8 +8507,8 @@ bom_ref: BOM-4
 | [x] | M | N98.6 Contrato único de níveis | N98.4 | Teste que percorre o catálogo e falha se uma estratégia gera ticket sem declarar entrada, SL, TP e `levels_source`, ou sem recusa com motivo | **Feito:** `tests/test_n98_6_level_contract.py` percorre as 7 chaves do catálogo e exige declaração (ticket com `levels_source`, ou motivo de recusa). Lacunas explícitas: `prodigy_15d` e `news_first` sem `levels_source`.
 | [x] | P | N98.7 Levantar evidência de short | — | Contagem de fills de short no ledger e valor de `shorting_enabled` do snapshot da conta paper, ambos só leitura; se o ledger não estiver acessível, o relatório diz isso | **Feito (parcial):** brief `docs/.briefs/N98-short-evidence.md`. Ledger de produção e snapshot Alpaca `shorting_enabled` **não verificados** (sem acesso neste ambiente; nenhuma credencial lida). Nenhum fill de short comprovado no repositório.
 | [x] | M | N98.8 Corrigir a mensagem de short | N98.7 | `ONLY_LONG_US_EQUITY_PAPER_SUPPORTED` separada em lado inválido e ativo não suportado; testes dos dois pontos do gateway; nenhum consumidor da string antiga fica quebrado | **Feito:** `INVALID_SIDE` e `UNSUPPORTED_ASSET` em `paper_gateway.py` (dois pontos); `tests/test_n98_8_short_reasons.py` e `test_paper_gateway` atualizado. Sem consumidor da string antiga em `src/`. Pendente: checagem de `shorting_enabled` no `signal_paper_runner.risk_check` (F-034).
-| [ ] | M | N98.9 Simetria long e short em cada caminho | N98.6 | Teste parametrizado por caminho (webhook, C2, TimesFM, ORB, defer, gateway) com as mesmas invariantes de bracket, risco, R:R e dimensionamento; lacunas listadas |
-| [ ] | M | N98.10 Short nos mercados fora de ações dos EUA | N98.7 | Teste sem rede do que cada adaptador de demo faz com `sell`; lacunas documentadas; nenhuma conexão real |
+| [x] | M | N98.9 Simetria long e short em cada caminho | N98.6 | *ev: `tests/test_n99_long_short_symmetry.py`* |
+| [x] | M | N98.10 Short nos mercados fora de ações dos EUA | N98.7 | *ev: `tests/test_n99_demo_adapter_sell.py` + `docs/NATIVE-ORDERS-BLOCKERS.md`* |
 | [ ] | P | N98.11 Diagnóstico dos bloqueios das ordens nativas | — | `docs/NATIVE-ORDERS-BLOCKERS.md` com cada bloqueio (fase, `NEVER_PAPER_KEYS`, `SIGNAL_SOURCE_OFF`, `DEMO_OPERATION_OFF`, Gate A, Gate B, janela de sessão, C2 403) e a fase real em `strategy_states`; se o banco de produção não estiver acessível, marcado como não verificado |
 | [ ] | P | N98.12 Pedido de decisão sobre ordens nativas | N98.2, N98.9, N98.11 | **2026-12-14:** promoção autorizada. Fecha em N99.8 como dossiê (SQL, rollback, validação), não como pedido em branco. Código da promoção = N99.14. PAPER_* off. |
 
@@ -8580,9 +8580,9 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 | [ ] | M | N99.13 Trocar o stop percentual do momentum da pesquisa | N99.0 | `lab.py` momentum = zigzag M=2 + K×ATR K=1; sem olhar o futuro; recusa com motivo; F-035 fecha |
 | [ ] | P | N99.6 Filtrar origens TradingView quando a fonte existe | N99.0 | CQ-003; sem API de busca; ISS-025 intacto |
 | [ ] | M | N99.9 Gravar a espera de atualizar candidatos | N99.6 | Espera sobrevive a restart via JSON já existente; Feature 4 intacta; CQ-004 incluso |
-| [ ] | M | N99.5 Mostrar o que cada adaptador demo faz com venda | N99.0 | Teste sem rede Clear/OANDA/Alpaca `sell`; N98.10; N29.5 continua operador |
-| [ ] | M | N99.4 Provar simetria de compra e venda em cada caminho | N99.2, N99.3, N99.14 | Teste parametrizado webhook/C2/TimesFM/ORB/defer/gateway; ticket ORB com chave `orb`; N98.9 |
-| [ ] | P | N99.15 Provar a fila estrutural com os interruptores ligados | N99.4 | Temp root: `structure_queue_enabled` e `signal_source_on` true → ticket estrutural na fila; `orders_sent=0`; defaults no código continuam false |
+| [x] | M | N99.5 Mostrar o que cada adaptador demo faz com venda | N99.0 | *ev: `tests/test_n99_demo_adapter_sell.py`* |
+| [x] | M | N99.4 Provar simetria de compra e venda em cada caminho | N99.2, N99.3, N99.14 | *ev: `tests/test_n99_long_short_symmetry.py`* |
+| [x] | P | N99.15 Provar a fila estrutural com os interruptores ligados | N99.4 | *ev: `tests/test_n99_structure_queue_ready.py`* |
 | [ ] | P | N99.7 Fechar o diagnóstico das ordens nativas | N99.14 | `docs/NATIVE-ORDERS-BLOCKERS.md` após a promoção; DB NOT VERIFIED; N98.11 |
 | [ ] | P | N99.8 Documentar a promoção do rompimento da abertura | N99.14, N99.7, N99.4 | Documento com SQL, rollback e plano de validação; N98.12; não liga PAPER_* |
 | [ ] | P | N99.10 Rodar a suíte e carimbar este pacote | N99.1–N99.9, N99.12–N99.15 | unittest discover completo com vendor pinado; nodeids nos findings C |

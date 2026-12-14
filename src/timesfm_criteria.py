@@ -152,8 +152,18 @@ def _read_day_report(root: Path | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _ny_now() -> datetime:
+    return datetime.now(ZoneInfo('America/New_York'))
+
+
 def _ny_session_today() -> str:
-    return datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+    return _ny_now().date().isoformat()
+
+
+def _orb_quotes_active() -> bool:
+    from day_radar import _quotes_due  # noqa: PLC0415
+
+    return _quotes_due(_ny_now())
 
 
 def _report_session(day_report: dict[str, Any]) -> str | None:
@@ -216,6 +226,8 @@ def orb_execution_setup_for_forecast(
     report_session = _report_session(day_report)
     if not report_session or report_session != today:
         return None
+    if not _orb_quotes_active():
+        return None
     sym = str(row.get('symbol') or '').upper()
     direction = str(row.get('direction') or 'flat').lower()
     if direction not in ('up', 'down'):
@@ -247,6 +259,8 @@ def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> st
         return 'na'
     report_session = _report_session(day_report)
     if not report_session or report_session != _ny_session_today():
+        return 'na'
+    if not _orb_quotes_active():
         return 'na'
     sym = str(signal.get('symbol') or '').upper()
     side_long = _signal_side_long(signal)

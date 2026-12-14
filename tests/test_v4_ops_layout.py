@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -75,6 +76,45 @@ class V4OpsLayoutTests(unittest.TestCase):
         exec_lines = [ln for ln in lines if ln.startswith('exec ')]
         self.assertEqual(len(exec_lines), 1)
         self.assertIn('v4-scheduler', exec_lines[0])
+
+    def test_day_radar_interval_non_numeric_and_zero_use_900(self):
+        ops = _REPO / 'scripts' / 'v4_ops_main.sh'
+        if not ops.is_file():
+            self.skipTest('v4_ops_main.sh missing')
+        body = ops.read_text(encoding='utf-8')
+        lines = body.splitlines()
+        snippet_lines: list[str] = []
+        depth = 0
+        started = False
+        for line in lines:
+            if line.startswith('_day_radar_interval_sec()'):
+                started = True
+            if started:
+                snippet_lines.append(line)
+                depth += line.count('{') - line.count('}')
+                if depth == 0 and line.strip() == '}':
+                    break
+        snippet = '\n'.join(snippet_lines)
+        self.assertTrue(snippet_lines)
+        cases = [('abc', '900'), ('0', '900'), ('600', '600')]
+        for raw, expected in cases:
+            with self.subTest(raw=raw):
+                proc = subprocess.run(
+                    ['bash', '-c', f'{snippet}; _day_radar_interval_sec'],
+                    env={'DAY_RADAR_INTERVAL_SEC': raw},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(proc.stdout.strip(), expected)
+        proc_default = subprocess.run(
+            ['bash', '-c', f'{snippet}; _day_radar_interval_sec'],
+            env={},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertEqual(proc_default.stdout.strip(), '900')
 
     def test_dockerfile_default_is_v4_ops(self):
         dockerfile = _REPO / 'Dockerfile'

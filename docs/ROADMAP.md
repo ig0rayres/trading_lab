@@ -8585,7 +8585,7 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 | [x] | P | N99.15 Provar a fila estrutural com os interruptores ligados | N99.4 | *ev: `tests/test_n99_structure_queue_ready.py`* |
 | [x] | P | N99.7 Fechar o diagnóstico das ordens nativas — *ev: `docs/NATIVE-ORDERS-BLOCKERS.md` atualizado pós-N99.14; DB NOT VERIFIED* | N99.14 | `docs/NATIVE-ORDERS-BLOCKERS.md` após a promoção; DB NOT VERIFIED; N98.11 |
 | [x] | P | N99.8 Documentar a promoção do rompimento da abertura — *ev: `docs/ORB-PAPER-DECISION.md`* | N99.14, N99.7, N99.4 | Documento com SQL, rollback e plano de validação; N98.12; não liga PAPER_* |
-| [ ] | P | N99.10 Rodar a suíte e carimbar este pacote | N99.1–N99.9, N99.12–N99.15 | unittest discover completo com vendor pinado; nodeids nos findings C |
+| [x] | P | N99.10 Rodar a suíte e carimbar este pacote — *ev: 1113 run, OK, 22 skipped (2026-12-14); `docs/TEST-EVIDENCE.md` § N99* | N99.1–N99.9, N99.12–N99.15 | unittest discover completo com vendor pinado; nodeids nos findings C |
 | [ ] | P | N99.11 Subir um único pacote na principal | N99.10 | Um PR, um merge, um rebuild; assunto descritivo; LIVE false; checklist operador |
 
 **Ondas (um implementador):** `N99.0` → `N99.1` → `N99.12` → `N99.2` → `N99.3` → `N99.14` → `N99.13` → `N99.6` → `N99.9` → `N99.5` → `N99.4` → `N99.15` → `N99.7` → `N99.8` → `N99.10` → `N99.11`.

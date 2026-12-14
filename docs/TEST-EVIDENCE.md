@@ -594,3 +594,18 @@ Frente `front/sinais-raw-path`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vend
 Novos módulos cobertos: `tests.test_market_defer`, `tests.test_tradingview_worker`, `TimesFmShortCandidateTests`, `N91PanelLongShortDeferTests`, `test_short_not_shortable_blocks_before_post`.
 
 `rg next_open src/market_defer.py src/tradingview_worker.py` → sem ocorrências. **Não** alegar fill real; HTTP/fila ≠ execução.
+
+## Pacote mestre N99 — build única (2026-12-14)
+
+Branch `feat/zigzag-structure` (contém N98.1–N98.8 e N99). Base `origin/main` `89b739d`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill` (pin `3d0f4ef`, igual ao HEAD do GitHub do skill em 2026-12-14).
+
+| Command | Result |
+|---------|--------|
+| `UPSTREAM_DIR=… PYTHONPATH=src python3 -m unittest discover -s tests` | **1113 run, OK** (22 skipped: testes que exigem `LEDGER_DATABASE_URL`/Postgres e numpy) |
+| `git diff origin/main -- src` com grep de `LIVE_TRADING_ENABLED` / `PAPER_EXECUTION_ENABLED` / `PAPER_SIGNAL_AUTO_ENABLED` em linhas adicionadas | nenhuma linha |
+| `git diff origin/main --name-only -- src/original.py vendor` | vazio |
+| `python3 src/lab.py --csv data/SYNTHETIC_SMOKE_ONLY.csv` | roda; momentum com `stop_rule=zigzag_swing_low_minus_k_atr` (dado sintético, não é desempenho) |
+
+Testes novos do pacote: `tests/test_n99_long_short_symmetry.py`, `tests/test_n99_demo_adapter_sell.py`, `tests/test_n99_structure_queue_ready.py`, `N992RunnerShortingTests`, `N993OperatorTicketProducerTests`, `N9914OrbTicketStrategyKeyTests`, `N9913MomentumStructuralStopTests`, `N996TradingViewOriginFilterTests`, `N999LiveCriteriaPersistedCooldownTests`, `OperationRiskBudgetTests` (teto 3%).
+
+Não verificado: fase do `orb` no banco de produção; `shorting_enabled` da conta paper; deploy. Nenhum fill alegado.

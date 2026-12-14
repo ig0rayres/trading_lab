@@ -28,6 +28,12 @@ ATR_K = 1.0
 # Paths deliberately not covered in this battery (must stay in sync with test_gap_registry).
 KNOWN_SYMMETRY_GAPS: dict[str, str] = {}
 
+# Exercised paths whose short side is limited to some markets (asserted below, fail-closed).
+KNOWN_MARKET_LIMITS: dict[str, str] = {
+    'signal_paper_runner': 'sell only on US_EQUITY',
+    'paper_gateway': 'us_equity only, both sides (UNSUPPORTED_ASSET otherwise)',
+}
+
 ALL_SIGNAL_PATHS = frozenset(
     {
         'tradingview_worker',
@@ -362,6 +368,31 @@ class N994SymmetryPathTests(unittest.TestCase):
             buy_reasons = runner.risk_check(dict(buy), account, [], [], FX, env)
         self.assertIn('SHORTING_DISABLED', sell_reasons)
         self.assertNotIn('SHORTING_DISABLED', buy_reasons)
+
+    def test_runner_sell_outside_us_equity_is_declared_limit(self):
+        """Declared market limit: the runner has a short branch only for US_EQUITY.
+
+        A sell with a valid short bracket on another market is refused as INVALID_TICKET,
+        while the mirrored buy passes the bracket check. Fail-closed, not silent.
+        """
+        from unittest.mock import patch
+
+        import signal_paper_runner as runner
+        from risk_control_flags import TIGHT_DEFAULTS
+
+        self.assertEqual(KNOWN_MARKET_LIMITS['signal_paper_runner'], 'sell only on US_EQUITY')
+        sell = {'symbol': 'BTCUSD', 'side': 'sell', 'market': 'CRYPTO', 'signal_id': 'n99-4-crypto-sell',
+                'entry': '100', 'stop': '102', 'target': '96', 'quantity': 1}
+        buy = {**sell, 'side': 'buy', 'signal_id': 'n99-4-crypto-buy', 'stop': '98', 'target': '104'}
+        account = {'status': 'ACTIVE', 'currency': 'USD', 'cash': '5000', 'equity': '5000',
+                   'shorting_enabled': True}
+        env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5'}
+        with patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS)), \
+                patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
+            sell_reasons = runner.risk_check(dict(sell), account, [], [], FX, env)
+            buy_reasons = runner.risk_check(dict(buy), account, [], [], FX, env)
+        self.assertIn('INVALID_TICKET', sell_reasons)
+        self.assertNotIn('INVALID_TICKET', buy_reasons)
 
 
 if __name__ == '__main__':

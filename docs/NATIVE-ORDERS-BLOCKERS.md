@@ -14,12 +14,13 @@ What changed in N99 for native orders:
 
 | Blocker | Set in (path:line) | Default | Who changes | When enabled / flipped |
 |--------|-------------------|---------|-------------|------------------------|
-| `NEVER_PAPER_KEYS` | `strategy_catalog.py:30` | `mean_reversion` (orb removed in N99.14) | Code release only | Key always gets `STRATEGY_NOT_PAPER` at Gate B |
+| `NEVER_PAPER_KEYS` | `strategy_catalog.py:31` | empty (N100.6); orb removed N99.14 | Code release only | No hard `STRATEGY_NOT_PAPER` keys in this branch |
 | `NON_PAPER_PHASES` | `strategy_catalog.py:31-32` | `research`, `shadow` | DB `strategy_states.phase` (operator) | `STRATEGY_PHASE_BLOCKED` at Gate B (`165-166`) |
 | `PAPER_PHASES` | `strategy_catalog.py:32` | `paper_limited`, `paper_validated` | DB phase (operator) | Required for Gate B pass (`167-168`) |
 | `STRATEGY_PHASE_UNKNOWN` | `resolve_strategy_phase` `134-144`; `gate_b_strategy_reject` `162-168` | No phase if no `LEDGER_DATABASE_URL` or missing row | Set `LEDGER_DATABASE_URL`; seed/promote in DB | Reject until phase resolves |
-| `STRATEGY_NOT_PAPER` | `gate_b_strategy_reject` | Hard block for `mean_reversion` | Code only | Never paper for that key |
-| TimesFM `strategy_key` tag | `timesfm_scan.ticket_strategy_key` (auto and manual ticket bodies) | `orb` when `levels_source='orb_upstream'`, else `signal_copy` | Enqueue code | ORB tickets follow the `orb` phase; native scan does **not** use `momentum`/`news_first` keys on the wire |
+| Native scan enqueue | `native_strategy_scan.py` | `provider: native_strategy` | Supervisor 900s collect; 30s `--submit` from snapshot | `orders_sent` always 0; sell non-US → `INVALID_TICKET` |
+| `STRUCTURE_QUEUE_DISABLED` | `operation_params` + native scan | default false | Panel operation settings | Blocks native enqueue like TimesFM structural |
+| TimesFM `strategy_key` tag | `timesfm_scan.ticket_strategy_key` | `orb` when `levels_source='orb_upstream'`, else `signal_copy` | Enqueue code | ORB/TimesFM path separate from `native_strategy_scan` (`momentum`, `ta_barato`, `mean_reversion`) |
 | Runner short gate | `signal_paper_runner.risk_check` | `SHORTING_DISABLED` if `shorting_enabled is not True` (US-equity sell) | Alpaca paper account setting | N99.2; sell on other markets is `INVALID_TICKET` (declared limit, `tests/test_n99_long_short_symmetry.py`) |
 | `SIGNAL_SOURCE_OFF` | `timesfm_scan.py:24,1346-1355` | `signal_source_on: false` in `timesfm_settings.json` | Panel / `save_settings` | `enqueue_once` exits; `enqueued=0`, `execution_authorized=false` |
 | `demo_ingest_blocked_reason` chain | `c2_demo_ingest.py:352-363`; called `timesfm_scan.py:1362-1372` | Blocks enqueue before C2 check | Env + `control_flags` | Live flag / kill / demo off / short secret stops native enqueue |
@@ -47,12 +48,12 @@ What changed in N99 for native orders:
 | Key | Default phase (`strategy_catalog.py:20-28`) | Paper via Gate B if DB matches default? |
 |-----|---------------------------------------------|----------------------------------------|
 | `news_first` | `research` | No (`NON_PAPER_PHASES`) |
-| `momentum` | `research` | No |
-| `ta_barato` | `research` | No |
+| `momentum` | `paper_limited` new installs (N100.6) | Yes when DB phase in `PAPER_PHASES` and gates pass |
+| `ta_barato` | `paper_limited` new installs (N100.6) | Yes when DB phase in `PAPER_PHASES` and gates pass |
 | `prodigy_15d` | `research` | No |
 | `signal_copy` | `paper_limited` | Yes, if phase in `PAPER_PHASES` and other gates pass |
 | `orb` | `paper_limited` for new installs (N99.14); production row NOT VERIFIED, expected `shadow` until the operator command | Yes once the row is `paper_limited` and other gates pass; `STRATEGY_PHASE_BLOCKED` while `shadow` |
-| `mean_reversion` | `shadow` | No (`NEVER_PAPER_KEYS` + `shadow`) |
+| `mean_reversion` | `paper_limited` new installs (N100.6) | Yes when DB phase in `PAPER_PHASES` and gates pass |
 
 ## Demo adapter sell (N99.5 / N98.10 — offline evidence)
 

@@ -1717,6 +1717,57 @@ def _strategy_phase_select_html(
     )
 
 
+def _paper_readiness_html(readiness: dict[str, Any] | None) -> str:
+    data = readiness if isinstance(readiness, dict) else {}
+    live = esc(str(data.get('live_trading_enabled') or 'absent'))
+    broker_auto = 'sim' if data.get('broker_auto_allowed') else 'não'
+    short_note = data.get('account_shorting_note_pt')
+    if data.get('account_shorting_enabled') is True:
+        shorting = 'sim (auditoria gravada)'
+    elif data.get('account_shorting_enabled') is False:
+        shorting = 'não (auditoria gravada)'
+    else:
+        shorting = 'desconhecido'
+    switch_rows = ''.join(
+        f'<tr><td class="mono">{esc(row.get("key"))}</td><td>{esc(row.get("state"))}</td></tr>'
+        for row in (data.get('switches') or [])
+        if isinstance(row, dict)
+    )
+    strat_rows = ''.join(
+        f'<tr><td class="mono">{esc(s.get("strategy_key"))}</td>'
+        f'<td>{esc(s.get("phase"))}</td>'
+        f'<td>{esc(", ".join(s.get("sides") or []))}</td>'
+        f'<td>{esc(", ".join(s.get("markets") or []))}</td>'
+        f'<td>{esc(s.get("blocker") or "—")}</td></tr>'
+        for s in (data.get('strategies') or [])
+        if isinstance(s, dict)
+    )
+    snap = data.get('native_scan_snapshot') if isinstance(data.get('native_scan_snapshot'), dict) else {}
+    snap_line = (
+        f'Snapshot nativo: {esc(snap.get("status"))} · '
+        f'oportunidades={esc(snap.get("opportunity_count"))} · '
+        f'as_of={esc(snap.get("as_of_utc") or "—")}'
+    )
+    note = f'<p class="muted">{esc(short_note)}</p>' if short_note else ''
+    return (
+        '<section class="panel-section"><h2>Prontidão paper (somente leitura)</h2>'
+        f'<p class="muted">Live: <b>{live}</b> (deve estar off). '
+        f'Broker auto (três PAPER_*): <b>{broker_auto}</b>. '
+        f'Venda US: <b>{esc(shorting)}</b>.</p>'
+        f'{note}'
+        f'<p class="warn">{esc(data.get("market_short_limit_pt") or "")}</p>'
+        f'<p class="muted">{snap_line}</p>'
+        '<h3>Interruptores</h3>'
+        '<table><thead><tr><th>Chave</th><th>Estado</th></tr></thead>'
+        f'<tbody>{switch_rows}</tbody></table>'
+        '<h3>Estratégias (bloqueio atual)</h3>'
+        '<table><thead><tr><th>Chave</th><th>Fase</th><th>Lados</th><th>Mercados</th><th>Bloqueio</th></tr></thead>'
+        f'<tbody>{strat_rows}</tbody></table>'
+        '<p class="muted">TimesFM: signal_source_on é fonte do scan TimesFM, não liga as três famílias nativas.</p>'
+        '</section>'
+    )
+
+
 def render_strategies_page(bundle: dict[str, Any]) -> str:
     catalog = bundle.get('strategy_catalog') or {}
     strategies = catalog.get('strategies') or []
@@ -1742,6 +1793,7 @@ def render_strategies_page(bundle: dict[str, Any]) -> str:
     )
     page_body = (
         f'{_workflow_steps_html("estrategias")}'
+        f'{_paper_readiness_html(bundle.get("paper_readiness"))}'
         '<table><thead><tr><th>Chave</th><th>Fase</th><th>Paper permitido</th><th></th></tr></thead>'
         f'<tbody>{rows}</tbody></table><p class="muted">{esc(disclaimer)}</p>'
         '<p class="muted">Sinais de terceiros (pérola) ficam no <a href="/sinais">Feed</a>.</p>'

@@ -130,6 +130,7 @@ def audit(account, positions, orders, fx, *, short_paper_enabled: bool | None = 
         'account_equity_usd': str(equity), 'account_cash_usd': str(cash),
         'open_positions': len(positions), 'long_market_exposure_usd': str(long_exposure),
         'open_orders': len(orders), 'short_symbols': short_symbols,
+        'account_shorting_enabled': account.get('shorting_enabled') is True,
         'flags': flags, 'paper_execution_authorized': False,
         'live_execution_authorized': False,
         'notes': ['Read-only snapshot; cannot enforce limits on future orders.',

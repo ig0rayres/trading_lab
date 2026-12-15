@@ -2334,4 +2334,222 @@ def build_panel_bundle(
         bundle['panel_lean'] = True
     else:
         bundle['timesfm'] = load_panel_timesfm(root)
+    timesfm_settings = (bundle.get('timesfm') or {}).get('settings') or {}
+    op_settings: dict[str, Any] = {}
+    try:
+        from operation_params import load_settings as load_operation  # noqa: PLC0415
+
+        op_settings = load_operation(root)
+    except ImportError:
+        op_settings = {}
+    audit_snap = load_paper_audit_snapshot(root)
+    bundle['paper_readiness'] = paper_readiness(
+        dict(os.environ),
+        strategy_catalog if isinstance(strategy_catalog, dict) else {},
+        {**op_settings, 'signal_source_on': timesfm_settings.get('signal_source_on')},
+        audit_snap,
+        root=root,
+        flags=flags,
+    )
     return bundle
+
+
+_PAPER_AUDIT_REL_PATHS = (
+    'paper/paper-audit.json',
+    'reports/paper/paper-audit.json',
+)
+
+_NATIVE_STRATEGY_PANEL: dict[str, dict[str, Any]] = {
+    'momentum': {
+        'sides': ('buy', 'sell'),
+        'markets': ('US_EQUITY',),
+        'scan_note': 'Candidatos do radar do dia (intraday US).',
+    },
+    'ta_barato': {
+        'sides': ('buy', 'sell'),
+        'markets': ('US_EQUITY', 'B3_EQUITY', 'CRYPTO'),
+        'scan_note': 'Universo TimesFM; venda só enfileira em US_EQUITY.',
+    },
+    'mean_reversion': {
+        'sides': ('buy', 'sell'),
+        'markets': ('US_EQUITY',),
+        'scan_note': 'Fechamentos diários só US_EQUITY (daily_closes).',
+    },
+}
+
+
+def load_paper_audit_snapshot(root: Path) -> dict[str, Any] | None:
+    root = Path(root)
+    for rel in _PAPER_AUDIT_REL_PATHS:
+        path = root / rel
+        if not path.is_file():
+            continue
+        try:
+            payload = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError, TypeError):
+            continue
+        return payload if isinstance(payload, dict) else None
+    return None
+
+
+def _env_tri_state(env: dict[str, str], key: str) -> str:
+    raw = str(env.get(key, '')).strip().lower()
+    if raw == 'true':
+        return 'on'
+    if raw in ('false', '0', 'no'):
+        return 'off'
+    return 'absent'
+
+
+def _paper_ack_state(env: dict[str, str]) -> str:
+    return 'yes' if env.get('PAPER_SIGNAL_ACCOUNT_ACK') == 'I_AUTHORIZE_ALPACA_PAPER_ONLY' else 'no'
+
+
+def _alpaca_host_state(env: dict[str, str]) -> str:
+    url = str(env.get('ALPACA_BASE_URL', '')).rstrip('/')
+    if not url:
+        return 'absent'
+    if url == 'https://paper-api.alpaca.markets':
+        return 'paper'
+    return 'other'
+
+
+def _credential_presence(env: dict[str, str]) -> str:
+    if env.get('ALPACA_API_KEY') and env.get('ALPACA_SECRET_KEY'):
+        return 'present'
+    return 'absent'
+
+
+def _native_snapshot_panel(root: Path, *, now: datetime) -> dict[str, Any]:
+    from native_strategy_scan import (  # noqa: PLC0415
+        _snapshot_path,
+        load_opportunities_snapshot,
+    )
+
+    path = _snapshot_path(root)
+    if not path.is_file():
+        return {'status': 'missing', 'opportunity_count': 0}
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+        as_of = str((payload or {}).get('as_of_utc') or '')
+    except (OSError, ValueError, TypeError):
+        return {'status': 'unreadable', 'opportunity_count': 0}
+    opps = load_opportunities_snapshot(root, now=now)
+    if opps is None:
+        return {'status': 'stale', 'as_of_utc': as_of, 'opportunity_count': 0}
+    return {'status': 'fresh', 'as_of_utc': as_of, 'opportunity_count': len(opps)}
+
+
+def _strategy_readiness_row(
+    row: dict[str, Any],
+    *,
+    settings: dict[str, Any],
+    never_paper: frozenset[str],
+) -> dict[str, Any]:
+    key = str(row.get('strategy_key') or '')
+    phase = str(row.get('phase') or 'research')
+    meta = _NATIVE_STRATEGY_PANEL.get(key, {})
+    blocker = _strategy_blocker_label(key, phase, settings=settings, never_paper=never_paper)
+    return {
+        'strategy_key': key,
+        'phase': phase,
+        'sides': list(meta.get('sides') or ('buy', 'sell')),
+        'markets': list(meta.get('markets') or ('—',)),
+        'scan_note': meta.get('scan_note'),
+        'blocker': blocker,
+    }
+
+
+def _strategy_blocker_label(
+    strategy_key: str,
+    phase: str,
+    *,
+    settings: dict[str, Any],
+    never_paper: frozenset[str],
+) -> str | None:
+    if strategy_key in never_paper:
+        return 'STRATEGY_NOT_PAPER'
+    if strategy_key in _NATIVE_STRATEGY_PANEL:
+        if not settings.get('structure_queue_enabled'):
+            return 'STRUCTURE_QUEUE_DISABLED'
+    try:
+        from strategy_catalog import PAPER_PHASES, gate_b_strategy_reject  # noqa: PLC0415
+
+        if phase not in PAPER_PHASES:
+            code = gate_b_strategy_reject({'strategy_key': strategy_key}, strategy_phase=phase)
+            return code or 'STRATEGY_PHASE_BLOCKED'
+    except ImportError:
+        if phase not in ('paper_limited', 'paper_validated'):
+            return 'STRATEGY_PHASE_BLOCKED'
+    return None
+
+
+def _paper_switch_rows(env: dict[str, str], settings: dict[str, Any], flags: dict[str, Any] | None) -> list[dict[str, str]]:
+    flags = flags or {}
+    rows = [
+        ('LIVE_TRADING_ENABLED', _env_tri_state(env, 'LIVE_TRADING_ENABLED')),
+        ('PAPER_EXECUTION_ENABLED', _env_tri_state(env, 'PAPER_EXECUTION_ENABLED')),
+        ('PAPER_SIGNAL_AUTO_ENABLED', _env_tri_state(env, 'PAPER_SIGNAL_AUTO_ENABLED')),
+        ('PAPER_SIGNAL_ACCOUNT_ACK', _paper_ack_state(env)),
+        ('PAPER_DAILY_RISK_CONFIRMED', _env_tri_state(env, 'PAPER_DAILY_RISK_CONFIRMED')),
+        ('PAPER_RECONCILE_LEDGER_APPLY', _env_tri_state(env, 'PAPER_RECONCILE_LEDGER_APPLY')),
+        ('PAPER_SHORT_ENABLED', _env_tri_state(env, 'PAPER_SHORT_ENABLED')),
+        ('ALPACA_BASE_URL', _alpaca_host_state(env)),
+        ('ALPACA_CREDENTIALS', _credential_presence(env)),
+        ('TV_WORKER_AUTOSTART', _env_tri_state(env, 'TV_WORKER_AUTOSTART')),
+        ('DAY_RADAR_AUTOSTART', _env_tri_state(env, 'DAY_RADAR_AUTOSTART')),
+        ('TIMESFM_ENABLED', _env_tri_state(env, 'TIMESFM_ENABLED')),
+        ('structure_queue_enabled', 'on' if settings.get('structure_queue_enabled') else 'off'),
+        ('signal_source_on', 'on' if settings.get('signal_source_on') else 'off'),
+        ('demo_operation_on', 'on' if flags.get('demo_operation_on') else 'off'),
+        ('kill_switch_on', 'on' if flags.get('kill_switch_on') else 'off'),
+    ]
+    return [{'key': key, 'state': state} for key, state in rows]
+
+
+def paper_readiness(
+    env: dict[str, str],
+    catalog: dict[str, Any],
+    settings: dict[str, Any],
+    audit: dict[str, Any] | None,
+    *,
+    root: Path | None = None,
+    now: datetime | None = None,
+    flags: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Read-only paper/demo readiness for /estrategias (no broker HTTP)."""
+    from paper_gateway_queue import broker_auto_allowed  # noqa: PLC0415
+
+    now = now or datetime.now(timezone.utc)
+    never_raw = catalog.get('never_paper_keys') or ()
+    never_paper = frozenset(str(k) for k in never_raw)
+    strategies = [
+        _strategy_readiness_row(row, settings=settings, never_paper=never_paper)
+        for row in (catalog.get('strategies') or [])
+        if isinstance(row, dict)
+    ]
+    shorting: Any
+    if audit is None:
+        shorting = 'audit_not_recorded'
+        shorting_note = (
+            'Auditoria paper ainda não gravada; a venda americana continua sujeita à permissão '
+            'da conta na hora do envio.'
+        )
+    else:
+        shorting = audit.get('account_shorting_enabled') is True
+        shorting_note = None
+    snap = _native_snapshot_panel(Path(root), now=now) if root is not None else {'status': 'unknown'}
+    return {
+        'live_trading_enabled': _env_tri_state(env, 'LIVE_TRADING_ENABLED'),
+        'broker_auto_allowed': broker_auto_allowed(env),
+        'switches': _paper_switch_rows(env, settings, flags),
+        'market_short_limit_pt': (
+            'US_EQUITY: venda no corredor exige shorting_enabled na conta paper. '
+            'B3_EQUITY e CRYPTO: só compra; venda → INVALID_TICKET.'
+        ),
+        'account_shorting_enabled': shorting,
+        'account_shorting_note_pt': shorting_note,
+        'native_scan_snapshot': snap,
+        'strategies': strategies,
+        'as_of_utc': now.astimezone(timezone.utc).isoformat(),
+    }

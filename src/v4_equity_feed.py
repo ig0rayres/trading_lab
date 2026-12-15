@@ -159,6 +159,10 @@ def parse_chart(payload, *, market, symbol, interval, now_seconds=None):
         prices = [quote[k][idx] for k in ('open', 'high', 'low', 'close')]
         if any(p is None for p in prices):
             continue  # explicit vendor missing bar, not a fabricated price
+        vol_raw = None
+        vol_list = quote.get('volume')
+        if isinstance(vol_list, list) and idx < len(vol_list):
+            vol_raw = vol_list[idx]
         op, hi, lo, cl = map(_price, prices)
         if Decimal(lo) > min(Decimal(op), Decimal(cl)) or Decimal(hi) < max(Decimal(op), Decimal(cl)):
             raise ValueError('INVALID_OHLC')
@@ -169,8 +173,14 @@ def parse_chart(payload, *, market, symbol, interval, now_seconds=None):
             continue
         if interval == '1h' and ts + period > now_seconds:
             continue
-        bars.append({'at_utc': dt.isoformat(), 'open': op, 'high': hi,
-                     'low': lo, 'close': cl, 'complete': True, 'verified': False})
+        bar = {'at_utc': dt.isoformat(), 'open': op, 'high': hi,
+               'low': lo, 'close': cl, 'complete': True, 'verified': False}
+        if vol_raw is not None:
+            try:
+                bar['volume'] = float(vol_raw)
+            except (TypeError, ValueError):
+                pass
+        bars.append(bar)
     if not bars:
         raise ValueError('NO_COMPLETED_BARS')
     return {

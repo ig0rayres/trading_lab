@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -16,6 +16,7 @@ import native_strategy_scan as nss  # noqa: E402
 from native_strategy_scan import run_once  # noqa: E402
 from operation_params import save_settings  # noqa: E402
 
+from market_opportunities import build_ta_barato_ticket, inspect  # noqa: E402
 from test_lab import _momentum_fixture  # noqa: E402
 
 
@@ -45,6 +46,34 @@ def _momentum_long_opp() -> dict:
             'levels_source': 'lab_momentum',
         },
     }
+
+
+def _ta_barato_inspect_bars() -> list[dict]:
+    start = datetime(2026, 1, 2, 15, 0, tzinfo=timezone.utc)
+    swing: list[float] = []
+    price = 100.0
+    direction = 1
+    for _ in range(30):
+        price += direction * 2.0
+        if price >= 118:
+            price, direction = 118.0, -1
+        elif price <= 92:
+            price, direction = 92.0, 1
+        swing.append(price)
+    closes = swing + [100.0, 100.0, 100.0, 100.0, 100.0, 93.0, 94.0]
+    bars = []
+    for i, close in enumerate(closes):
+        at = (start + timedelta(hours=i)).isoformat()
+        bars.append(
+            {
+                'at': at,
+                'close': close,
+                'high': close + 0.6,
+                'low': close - 0.6,
+                'volume': 1000.0 + float(i),
+            },
+        )
+    return bars
 
 
 def _ta_barato_short_b3() -> dict:
@@ -169,6 +198,124 @@ class NativeStrategyScanTests(unittest.TestCase):
                 exit_mod=exit_mod,
                 day_report=report,
                 bars_for=lambda _m, _s: (None, 'INJECTED_SKIP'),
-                daily_fetch=lambda _s: [],
+                opportunity_bars=lambda _m, _s: (None, False, 'INJECTED_SKIP'),
+                daily_fetch=lambda _s, _n: [],
             )
         fetch.assert_called()
+
+    def test_quality_unverified_blocks_ta_barato_collect(self):
+        from original import load_original
+
+        bars = _ta_barato_inspect_bars()
+        exit_mod = load_original().exit
+
+        def opp_bars(_market: str, _symbol: str):
+            return bars, False, None
+
+        with patch.dict(os.environ, self.env, clear=False):
+            opps = nss.collect_opportunities(
+                self.root,
+                now=NOW_US,
+                momentum_fetch=MagicMock(return_value=[]),
+                exit_mod=exit_mod,
+                day_report={'candidates': []},
+                opportunity_bars=opp_bars,
+                bars_for=lambda _m, _s: ([{'h': 1.0, 'l': 0.5, 'c': 0.8}] * 8, None),
+                daily_fetch=lambda _s, _n: [],
+            )
+        self.assertFalse(any(row.get('strategy_key') == 'ta_barato' for row in opps))
+        screen = inspect(
+            {
+                'market': 'US_EQUITY',
+                'symbol': 'AAPL',
+                'bars': bars,
+                'quality_verified': False,
+                'event_reviewed': False,
+            },
+        )
+        self.assertIn('QUALITY_UNVERIFIED', screen['issues'])
+        built = build_ta_barato_ticket(
+            {
+                'market': 'US_EQUITY',
+                'symbol': 'AAPL',
+                'bars': bars,
+                'quality_verified': False,
+                'event_reviewed': False,
+            },
+            side='buy',
+            operation_params={
+                'structure_detector': 'zigzag',
+                'structure_zigzag_m': 2.0,
+                'structure_atr_k': 1.0,
+                'target_r': 2.0,
+                'min_reward_risk': 0.1,
+            },
+        )
+        self.assertFalse(built.get('ok'))
+        self.assertEqual(built.get('reason'), 'QUALITY_UNVERIFIED')
+
+    def test_catalyst_not_reviewed_does_not_block_enqueue(self):
+        bars = _ta_barato_inspect_bars()
+        item = {
+            'market': 'US_EQUITY',
+            'symbol': 'AAPL',
+            'bars': bars,
+            'quality_verified': True,
+            'event_reviewed': False,
+        }
+        screen = inspect(item)
+        self.assertIn('CATALYST_NOT_REVIEWED', screen['issues'])
+        built = build_ta_barato_ticket(
+            item,
+            side='buy',
+            operation_params={
+                'structure_detector': 'zigzag',
+                'structure_zigzag_m': 2.0,
+                'structure_atr_k': 1.0,
+                'target_r': 2.0,
+                'min_reward_risk': 0.1,
+            },
+        )
+        self.assertTrue(built.get('ok'), built)
+        opp = {
+            'strategy_key': 'ta_barato',
+            'market': 'US_EQUITY',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'bar_key': 'tb',
+            'ticket': built['ticket'],
+        }
+        with patch.dict(os.environ, self.env, clear=False):
+            out = self._run(opportunities=[opp])
+        self.assertEqual(out['enqueued'], 1)
+
+    def test_submit_uses_snapshot_without_collect_or_fetch(self):
+        nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=NOW_US)
+        collect = MagicMock()
+        fetch_live = MagicMock()
+        with patch.dict(os.environ, self.env, clear=False):
+            with patch.object(nss, 'collect_opportunities', collect):
+                with patch('day_radar.fetch_live', fetch_live):
+                    out = run_once(
+                        self.root,
+                        submit=True,
+                        now=NOW_US,
+                        queue_dir=self.queue,
+                    )
+        collect.assert_not_called()
+        fetch_live.assert_not_called()
+        self.assertEqual(out['enqueued'], 1)
+
+    def test_submit_rejects_stale_snapshot(self):
+        stale = NOW_US - timedelta(seconds=901)
+        nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=stale)
+        with patch.dict(os.environ, {**self.env, 'DAY_RADAR_INTERVAL_SEC': '900'}, clear=False):
+            out = run_once(
+                self.root,
+                submit=True,
+                now=NOW_US,
+                queue_dir=self.queue,
+            )
+        self.assertEqual(out['status'], 'BLOCKED')
+        self.assertEqual(out['reject_code'], 'SNAPSHOT_STALE_OR_MISSING')
+        self.assertEqual(out['enqueued'], 0)

@@ -17,7 +17,22 @@ _BAR_PARSER = bars_from_yahoo
 _NATIVE_KEYS = ('momentum', 'ta_barato', 'mean_reversion')
 _DEDUPE_NAME = 'native_strategy_dedupe.json'
 _STATUS_NAME = 'native_strategy_scan.json'
+_SNAPSHOT_NAME = 'native_strategy_opportunities.json'
 _DEFAULT_QUEUE = Path(os.environ.get('PENDING_SIGNAL_QUEUE', '/app/reports/signals/pending'))
+
+
+def _day_radar_interval_sec() -> int:
+    try:
+        return int(os.environ.get('DAY_RADAR_INTERVAL_SEC', '900'))
+    except ValueError:
+        return 900
+
+
+def _capped_universe(root: Path) -> list[dict[str, str]]:
+    from timesfm_scan import _cap_universe, load_settings, universe  # noqa: PLC0415
+
+    settings = load_settings(Path(root))
+    return _cap_universe(universe(Path(root)), settings.get('max_symbols'))
 
 
 def _lab_bars_from_day_radar(bars: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -88,88 +103,124 @@ def _momentum_opportunities(
 
 
 def _ta_barato_opportunities(
-    root: Path,
+    entries: list[dict[str, str]],
     *,
-    bars_for: Callable[..., tuple[list[dict[str, float]] | None, str | None]],
+    opportunity_bars: Callable[..., tuple[list[dict[str, Any]] | None, bool, str | None]],
     operation_params: dict[str, Any],
 ) -> list[dict[str, Any]]:
     from market_opportunities import build_ta_barato_ticket
 
-    targets = (
-        ('US_EQUITY', 'AAPL'),
-        ('B3_EQUITY', 'PETR4.SA'),
-        ('CRYPTO', 'BTC-USD'),
-    )
     out: list[dict[str, Any]] = []
-    for market, symbol in targets:
-        hlc, err = bars_for(market, symbol)
-        if err or not hlc:
+    for row in entries:
+        market = str(row.get('market') or '').upper()
+        symbol = str(row.get('symbol') or '').upper()
+        if market not in {'US_EQUITY', 'B3_EQUITY', 'CRYPTO'} or not symbol:
             continue
-        bars = [{'at': f'2026-01-02T15:00:00+00:00', 'close': b['c'], 'high': b['h'], 'low': b['l'], 'volume': 1000.0} for b in hlc]
+        bars, quality, err = opportunity_bars(market, symbol)
+        if err or not bars:
+            continue
+        display = symbol.replace('.SA', '')
         for side in ('buy', 'sell'):
             item = {
                 'market': market,
-                'symbol': symbol.split('.')[0],
+                'symbol': display,
                 'bars': bars,
-                'quality_verified': True,
-                'event_reviewed': True,
+                'quality_verified': quality,
+                'event_reviewed': False,
             }
             built = build_ta_barato_ticket(item, side=side, operation_params=operation_params)
             if not built.get('ok'):
                 continue
-            ticket = built['ticket']
             out.append(
                 {
                     'strategy_key': 'ta_barato',
                     'market': market,
-                    'symbol': symbol.replace('.SA', ''),
+                    'symbol': display,
                     'side': side,
                     'bar_key': 'tb',
-                    'ticket': ticket,
+                    'ticket': built['ticket'],
                 },
             )
-            break
     return out
 
 
 def _mean_reversion_opportunities(
+    entries: list[dict[str, str]],
     *,
+    now: datetime,
     daily_fetch: Callable[..., list[float]],
-    structure_bars: list[dict[str, float]],
+    bars_for: Callable[..., tuple[list[dict[str, float]] | None, str | None]],
     operation_params: dict[str, Any],
     scanner: Any,
 ) -> list[dict[str, Any]]:
     from mean_reversion import build_mean_reversion_ticket
 
-    symbol = 'AAPL'
-    closes = daily_fetch(symbol)
-    if not closes:
-        return []
     out: list[dict[str, Any]] = []
-    for side in ('buy', 'sell'):
-        built = build_mean_reversion_ticket(
-            daily_closes=closes,
-            structure_bars=structure_bars,
-            side=side,
-            operation_params=operation_params,
-            market='US_EQUITY',
-            scanner=scanner,
-        )
-        if not built.get('ok'):
+    for row in entries:
+        if str(row.get('market') or '').upper() != 'US_EQUITY':
             continue
-        ticket = built['ticket']
-        out.append(
-            {
-                'strategy_key': 'mean_reversion',
-                'market': 'US_EQUITY',
-                'symbol': symbol,
-                'side': side,
-                'bar_key': 'mr',
-                'ticket': ticket,
-            },
-        )
-        break
+        symbol = str(row.get('symbol') or '').upper()
+        if not symbol:
+            continue
+        closes = daily_fetch(symbol, now)
+        if not closes:
+            continue
+        struct_bars, err = bars_for('US_EQUITY', symbol)
+        if err or not struct_bars:
+            continue
+        for side in ('buy', 'sell'):
+            built = build_mean_reversion_ticket(
+                daily_closes=closes,
+                structure_bars=struct_bars,
+                side=side,
+                operation_params=operation_params,
+                market='US_EQUITY',
+                scanner=scanner,
+            )
+            if not built.get('ok'):
+                continue
+            out.append(
+                {
+                    'strategy_key': 'mean_reversion',
+                    'market': 'US_EQUITY',
+                    'symbol': symbol,
+                    'side': side,
+                    'bar_key': 'mr',
+                    'ticket': built['ticket'],
+                },
+            )
     return out
+
+
+def fetch_upstream_daily_closes(symbol: str, now: datetime, scanner: Any) -> list[float]:
+    try:
+        path = scanner.chart_path(symbol, '3mo', '1d')
+        raw = scanner.yahoo_get(path)
+        series = scanner.parse_chart(raw, symbol)
+        pairs = scanner.daily_closes(series, now)
+    except Exception:
+        return []
+    return [close for _day, close in pairs]
+
+
+def _default_daily_fetch(symbol: str, now: datetime, scanner: Any) -> list[float]:
+    return fetch_upstream_daily_closes(symbol, now, scanner)
+
+
+def _default_bars_for(market: str, symbol: str, **kwargs: Any) -> tuple[list[dict[str, float]] | None, str | None]:
+    from timesfm_series import bars_for  # noqa: PLC0415
+
+    return bars_for(market, symbol, **kwargs)
+
+
+def _default_opportunity_bars(
+    market: str,
+    symbol: str,
+    **kwargs: Any,
+) -> tuple[list[dict[str, Any]] | None, bool, str | None]:
+    from timesfm_series import opportunity_bars_for  # noqa: PLC0415
+
+    return opportunity_bars_for(market, symbol, **kwargs)
 
 
 def collect_opportunities(
@@ -178,10 +229,12 @@ def collect_opportunities(
     now: datetime,
     momentum_fetch: Callable[..., list[dict[str, Any]]] | None = None,
     bars_for: Callable[..., tuple[list[dict[str, float]] | None, str | None]] | None = None,
+    opportunity_bars: Callable[..., tuple[list[dict[str, Any]] | None, bool, str | None]] | None = None,
     daily_fetch: Callable[..., list[float]] | None = None,
     exit_mod: Any | None = None,
     day_report: dict[str, Any] | None = None,
     scanner: Any | None = None,
+    series_cache: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     from day_radar import fetch_live
 
@@ -191,23 +244,27 @@ def collect_opportunities(
         from original import load_original
 
         exit_mod = load_original().exit
-    momentum_fetch = momentum_fetch or fetch_live
-    op = _operation_settings(root)
-    bars_fn = bars_for or _default_bars_for
-    daily_fn = daily_fetch or (lambda _sym: [])
     if scanner is None:
         from original import load_original
 
         scanner = load_original().scanner
-    struct_bars, _ = bars_fn('US_EQUITY', 'AAPL')
-    struct = struct_bars or []
+    momentum_fetch = momentum_fetch or fetch_live
+    op = _operation_settings(root)
+    cache = series_cache if series_cache is not None else {}
+    cache_kw = {'cache': cache}
+    bars_fn = bars_for or (lambda m, s: _default_bars_for(m, s, **cache_kw))
+    opp_fn = opportunity_bars or (lambda m, s: _default_opportunity_bars(m, s, **cache_kw))
+    daily_fn = daily_fetch or (lambda sym, clock: _default_daily_fetch(sym, clock, scanner))
+    entries = _capped_universe(root)
     opps: list[dict[str, Any]] = []
     opps.extend(_momentum_opportunities(report, now=now, fetch=momentum_fetch, exit_mod=exit_mod))
-    opps.extend(_ta_barato_opportunities(root, bars_for=bars_fn, operation_params=op))
+    opps.extend(_ta_barato_opportunities(entries, opportunity_bars=opp_fn, operation_params=op))
     opps.extend(
         _mean_reversion_opportunities(
+            entries,
+            now=now,
             daily_fetch=daily_fn,
-            structure_bars=struct,
+            bars_for=bars_fn,
             operation_params=op,
             scanner=scanner,
         ),
@@ -215,10 +272,45 @@ def collect_opportunities(
     return opps
 
 
-def _default_bars_for(market: str, symbol: str) -> tuple[list[dict[str, float]] | None, str | None]:
-    from timesfm_series import bars_for
+def _snapshot_path(root: Path) -> Path:
+    return Path(root) / 'intelligence' / _SNAPSHOT_NAME
 
-    return bars_for(market, symbol)
+
+def persist_opportunities_snapshot(root: Path, opportunities: list[dict[str, Any]], *, now: datetime) -> None:
+    path = _snapshot_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = {
+        'as_of_utc': now.astimezone(timezone.utc).isoformat(),
+        'opportunities': opportunities,
+    }
+    path.write_text(json.dumps(body, indent=2), encoding='utf-8')
+
+
+def _snapshot_stale(as_of_raw: str, now: datetime) -> bool:
+    try:
+        as_of = datetime.fromisoformat(str(as_of_raw).replace('Z', '+00:00'))
+        if as_of.tzinfo is None:
+            as_of = as_of.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return True
+    age = (now.astimezone(timezone.utc) - as_of.astimezone(timezone.utc)).total_seconds()
+    return age > _day_radar_interval_sec()
+
+
+def load_opportunities_snapshot(root: Path, *, now: datetime) -> list[dict[str, Any]] | None:
+    path = _snapshot_path(root)
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    if _snapshot_stale(str(payload.get('as_of_utc') or ''), now):
+        return None
+    opps = payload.get('opportunities')
+    return opps if isinstance(opps, list) else None
 
 
 def _operation_settings(root: Path) -> dict[str, Any]:
@@ -358,10 +450,22 @@ def run_once(
     skipped: list[dict[str, str]] = []
     if fx is None:
         return {'status': 'BLOCKED', 'reject_code': fx_err, 'enqueued': 0, 'orders_sent': 0, 'skipped': []}
-    collector = collect_fn or (
-        lambda **_: collect_opportunities(root, now=now, momentum_fetch=momentum_fetch)
+    opps = _resolve_opportunities(
+        root,
+        submit=submit,
+        now=now,
+        opportunities=opportunities,
+        collect_fn=collect_fn,
+        momentum_fetch=momentum_fetch,
     )
-    opps = opportunities if opportunities is not None else collector(root=root, now=now)
+    if opps is None:
+        return {
+            'status': 'BLOCKED',
+            'reject_code': 'SNAPSHOT_STALE_OR_MISSING',
+            'enqueued': 0,
+            'orders_sent': 0,
+            'skipped': [],
+        }
     sizer = size_fn or (lambda opp, f: _size_row(opp, f))
     enqueued = 0
     dedupe = _load_dedupe(root)
@@ -410,6 +514,27 @@ def run_once(
     }
     _persist_status(root, result)
     return result
+
+
+def _resolve_opportunities(
+    root: Path,
+    *,
+    submit: bool,
+    now: datetime,
+    opportunities: list[dict[str, Any]] | None,
+    collect_fn: Callable[..., list[dict[str, Any]]] | None,
+    momentum_fetch: Callable[..., list[dict[str, Any]]] | None,
+) -> list[dict[str, Any]] | None:
+    if opportunities is not None:
+        return opportunities
+    if submit:
+        return load_opportunities_snapshot(root, now=now)
+    collector = collect_fn or (
+        lambda **kw: collect_opportunities(root, now=now, momentum_fetch=momentum_fetch, **kw)
+    )
+    opps = collector(root=root, now=now)
+    persist_opportunities_snapshot(root, opps, now=now)
+    return opps
 
 
 def _persist_status(root: Path, payload: dict[str, Any]) -> None:

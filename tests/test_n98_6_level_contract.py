@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from strategy_catalog import KNOWN_STRATEGY_KEYS
 
 LEVELS_SOURCES_ALLOWED = frozenset({
-    'signal', 'structure_1h', 'structure_target', 'orb_upstream', 'operator_ticket',
+    'signal', 'structure_1h', 'structure_target', 'orb_upstream', 'operator_ticket', 'lab_momentum',
 })
 TICKET_FIELDS = ('ticket_entry', 'ticket_stop', 'ticket_target')
 REFUSAL_REASONS_ALLOWED = frozenset({
@@ -56,11 +56,26 @@ CONTRACT: dict[str, dict] = {
         'levels_source_gap': False,
         'producers': ('paper_gateway (manual)',),
     },
-    'momentum': {'ticket': False, 'refusal': 'STRATEGY_PHASE_BLOCKED', 'producers': ()},
-    'ta_barato': {'ticket': False, 'refusal': 'STRATEGY_PHASE_BLOCKED', 'producers': ()},
+    'momentum': {
+        'ticket': True,
+        'levels_source_gap': False,
+        'producers': ('native_strategy_scan (lab_momentum)',),
+        'levels_source': 'lab_momentum',
+    },
+    'ta_barato': {
+        'ticket': True,
+        'levels_source_gap': False,
+        'producers': ('native_strategy_scan (structure_1h)',),
+        'levels_source': 'structure_1h',
+    },
     # N99.14: TimesFM ORB overlay tickets carry strategy_key 'orb' and levels_source orb_upstream
     'orb': {'ticket': True, 'levels_source_gap': False, 'producers': ('timesfm_scan (orb overlay)',)},
-    'mean_reversion': {'ticket': False, 'refusal': 'STRATEGY_NOT_PAPER', 'producers': ()},
+    'mean_reversion': {
+        'ticket': True,
+        'levels_source_gap': False,
+        'producers': ('native_strategy_scan (structure_1h)',),
+        'levels_source': 'structure_1h',
+    },
 }
 
 KNOWN_LEVELS_SOURCE_GAPS: frozenset[str] = frozenset()
@@ -108,10 +123,11 @@ class N986CatalogCoverageTests(unittest.TestCase):
         gaps = {k for k, spec in CONTRACT.items() if spec['ticket'] and spec['levels_source_gap']}
         self.assertEqual(gaps, KNOWN_LEVELS_SOURCE_GAPS)
 
-    def test_momentum_and_ta_barato_are_research_only(self):
-        for key in ('momentum', 'ta_barato'):
-            self.assertFalse(CONTRACT[key]['ticket'], key)
-            self.assertEqual(CONTRACT[key]['refusal'], 'STRATEGY_PHASE_BLOCKED', key)
+    def test_n100_native_families_declare_ticket_producers(self):
+        for key in ('momentum', 'ta_barato', 'mean_reversion'):
+            spec = CONTRACT[key]
+            self.assertTrue(spec['ticket'], key)
+            self.assertIn(spec['levels_source'], LEVELS_SOURCES_ALLOWED, key)
 
 
 class N986ValidatorTests(unittest.TestCase):

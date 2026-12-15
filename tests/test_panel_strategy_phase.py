@@ -87,7 +87,7 @@ class StrategyPhaseControlTests(unittest.TestCase):
         finally:
             self._shutdown(server, thread)
 
-    def test_never_paper_key_hides_paper_phases(self):
+    def test_never_paper_empty_shows_paper_phases_for_mean_reversion(self):
         server, thread, base, _store = self._server()
         try:
             with urlopen(_get(base + '/estrategias', session='op-session-token'), timeout=3) as resp:
@@ -99,15 +99,8 @@ class StrategyPhaseControlTests(unittest.TestCase):
             )
             self.assertIsNotNone(block, 'mean_reversion phase select missing')
             select_html = block.group(0)
-            self.assertNotIn('value="paper_limited"', select_html)
-            self.assertNotIn('value="paper_validated"', select_html)
-            orb_block = re.search(
-                r'data-strategy-key="orb"[^>]*>.*?</select>',
-                html,
-                flags=re.DOTALL,
-            )
-            self.assertIsNotNone(orb_block)
-            self.assertIn('value="paper_limited"', orb_block.group(0))
+            self.assertIn('value="paper_limited"', select_html)
+            self.assertIn('value="paper_validated"', select_html)
         finally:
             self._shutdown(server, thread)
 

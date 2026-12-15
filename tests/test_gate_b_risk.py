@@ -90,11 +90,17 @@ class GateBRiskTest(unittest.TestCase):
         d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='shadow')
         self.assertEqual(d['reject_code'], 'STRATEGY_PHASE_BLOCKED')
 
-    def test_mean_reversion_not_paper(self):
+    def test_mean_reversion_paper_limited_passes_strategy_gate(self):
         sig = _signal()
         sig['strategy_key'] = 'mean_reversion'
         d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='paper_limited')
-        self.assertEqual(d['reject_code'], 'STRATEGY_NOT_PAPER')
+        self.assertNotIn(d.get('reject_code'), ('STRATEGY_NOT_PAPER', 'STRATEGY_PHASE_BLOCKED'))
+
+    def test_mean_reversion_shadow_blocked(self):
+        sig = _signal()
+        sig['strategy_key'] = 'mean_reversion'
+        d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='shadow')
+        self.assertEqual(d['reject_code'], 'STRATEGY_PHASE_BLOCKED')
 
     def test_missing_strategy_key(self):
         sig = _signal()

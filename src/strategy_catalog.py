@@ -17,22 +17,23 @@ KNOWN_STRATEGY_KEYS = frozenset(
     }
 )
 
+# Operator decisions 2026-12-15 (N100): momentum, ta_barato, mean_reversion seed paper_limited on new installs.
 DEFAULT_PHASE_BY_KEY = {
     'news_first': 'research',
-    'momentum': 'research',
-    'ta_barato': 'research',
+    'momentum': 'paper_limited',
+    'ta_barato': 'paper_limited',
     'prodigy_15d': 'research',
     'signal_copy': 'paper_limited',
     'orb': 'paper_limited',
-    'mean_reversion': 'shadow',
+    'mean_reversion': 'paper_limited',
 }
 
-NEVER_PAPER_KEYS = frozenset({'mean_reversion'})
+NEVER_PAPER_KEYS: frozenset[str] = frozenset()
 NON_PAPER_PHASES = frozenset({'research', 'shadow'})
 PAPER_PHASES = frozenset({'paper_limited', 'paper_validated'})
 
-# G-FORM (N17): no scoring module in pinned day-trader-skill for these keys.
-UPSTREAM_FORMULA_BLOCKED_KEYS = frozenset({'momentum', 'ta_barato'})
+# G-FORM (N17): prodigy_15d remains without upstream formula; momentum/ta_barato promoted in N100.
+UPSTREAM_FORMULA_BLOCKED_KEYS: frozenset[str] = frozenset()
 UPSTREAM_VENDOR_PIN = '3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd'
 
 

@@ -24,7 +24,7 @@ class DashboardTests(unittest.TestCase):
             self.assertIn('strategy_catalog', cp)
             self.assertIn('opportunities', cp)
             self.assertIn('ta_barato_shadow', cp)
-            self.assertEqual(cp['ta_barato_shadow']['upstream_formula'], 'BLOCKED')
+            self.assertEqual(cp['ta_barato_shadow']['upstream_formula'], 'LAB_SHADOW')
 
     def test_html_escapes_data(self):
         with tempfile.TemporaryDirectory() as d:

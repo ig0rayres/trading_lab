@@ -10,16 +10,16 @@ from strategy_catalog import UPSTREAM_FORMULA_BLOCKED_KEYS, upstream_formula_blo
 
 class N17UpstreamFormulaTests(unittest.TestCase):
     def test_g_form_blocked_keys(self):
-        self.assertIn('ta_barato', UPSTREAM_FORMULA_BLOCKED_KEYS)
-        self.assertIn('momentum', UPSTREAM_FORMULA_BLOCKED_KEYS)
-        self.assertTrue(upstream_formula_blocked('ta_barato'))
+        self.assertEqual(UPSTREAM_FORMULA_BLOCKED_KEYS, frozenset())
+        self.assertFalse(upstream_formula_blocked('ta_barato'))
+        self.assertFalse(upstream_formula_blocked('momentum'))
         self.assertFalse(upstream_formula_blocked('signal_copy'))
 
     def test_command_panel_ta_barato_shadow_not_run(self):
         with tempfile.TemporaryDirectory() as d:
             cp = command_panel(d)
             tb = cp['ta_barato_shadow']
-            self.assertEqual(tb['upstream_formula'], 'BLOCKED')
+            self.assertEqual(tb['upstream_formula'], 'LAB_SHADOW')
             self.assertFalse(tb.get('paper_authorized'))
             self.assertEqual(tb['status'], 'NOT_RUN')
 

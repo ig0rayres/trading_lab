@@ -527,7 +527,7 @@ class GateBLedgerIntegrationTest(unittest.TestCase):
                     (idempotency_key('tradingview', 'GATEB_SK_001'),),
                 )
                 sk_row = cur.fetchone()
-        self.assertEqual(phase_row[0], 'research')
+        self.assertEqual(phase_row[0], 'paper_limited')
         self.assertEqual(sk_row[0], 'momentum')
 
     @patch('risk_control_flags.demo_send_allowed', return_value=(True, None))

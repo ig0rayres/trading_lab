@@ -87,6 +87,16 @@ class StrategyPhaseControlTests(unittest.TestCase):
         finally:
             self._shutdown(server, thread)
 
+    def test_never_paper_key_hides_paper_phases(self):
+        from panel_ops_html import _strategy_phase_select_html
+
+        locked = _strategy_phase_select_html('orb', 'shadow', never_paper_keys=frozenset({'orb'}))
+        self.assertNotIn('value="paper_limited"', locked)
+        self.assertNotIn('value="paper_validated"', locked)
+        self.assertIn('value="shadow" selected', locked)
+        open_ = _strategy_phase_select_html('orb', 'shadow', never_paper_keys=frozenset())
+        self.assertIn('value="paper_limited"', open_)
+
     def test_never_paper_empty_shows_paper_phases_for_mean_reversion(self):
         server, thread, base, _store = self._server()
         try:

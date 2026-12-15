@@ -113,7 +113,7 @@ class PaperReadinessTests(unittest.TestCase):
         self.assertIn('TIMESFM_CRITERIA', html)
         self.assertIn('Critérios mínimo', html)
 
-    def test_min_criteria_from_timesfm_settings_note(self):
+    def test_criteria_note_says_native_tickets_skip_minimum(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             intel = root / 'intelligence'
@@ -123,9 +123,9 @@ class PaperReadinessTests(unittest.TestCase):
                 encoding='utf-8',
             )
             ready = paper_readiness(os.environ, _catalog(), _settings(), None, root=root, now=NOW)
-        self.assertIn('Critérios mínimo definido', ready['worker_criteria_note_pt'])
+        self.assertIn('só para sinais externos', ready['worker_criteria_note_pt'])
         html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready})
-        self.assertIn('Critérios mínimo definido', html)
+        self.assertIn('só para sinais externos', html)
 
 
 if __name__ == '__main__':

@@ -36,7 +36,7 @@ Definição **exata no código** (`src/timesfm_series.py`, `quality_verified_fro
 - **Coleta** (rede): supervisor do radar do dia, intervalo `DAY_RADAR_INTERVAL_SEC` (default 900 s), comando `native-strategies` sem `--submit`.
 - **Enfileiramento**: worker TV, intervalo `TV_WORKER_INTERVAL_SEC` (default 30 s), `native-strategies --submit` lê o snapshot em `intelligence/native_strategy_opportunities.json` (descarta snapshot mais velho que **2×** `DAY_RADAR_INTERVAL_SEC`, mesma regra do TimesFM).
 - **Universo**: **momentum** = candidatos `DAY_SYMBOLS` do radar do dia (intraday NY); **Tá Barato** e **mean reversion** = `timesfm_scan.universe(root)` com cap `max_symbols` — nas três famílias o enqueue/paper usa **somente `US_EQUITY`**.
-- **Critérios mínimo**: se `min_criteria` estiver definido nas operações, o worker TV aplica `evaluate_signal_criteria` também a tickets nativos (provider `native_strategy`), mesma regra geral TimesFM.
+- **Critérios mínimo**: vale só para sinais externos. Decisão do operador em 2026-12-15: momentum, Tá Barato e reversão média são as estratégias que alimentam a votação de critérios, então o ticket nativo (provider `native_strategy`) não passa por `evaluate_signal_criteria` no worker; decide pela fase, Gate B e risco (`tradingview_worker._is_native_strategy_signal`).
 
 ## Momentum e Tá Barato (parágrafos operador)
 

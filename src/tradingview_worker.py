@@ -173,6 +173,17 @@ def _blocked_result(errs: list[str]) -> dict[str, Any]:
     return {'status': 'BLOCKED', 'reasons': errs, 'orders_sent': 0}
 
 
+_NATIVE_STRATEGY_KEYS = frozenset({'momentum', 'ta_barato', 'mean_reversion'})
+
+
+def _is_native_strategy_signal(obj: dict[str, Any]) -> bool:
+    # Native tickets are the strategies the criteria vote is built from; phase + Gate B decide them.
+    return (
+        str(obj.get('provider', '')).lower() == 'native_strategy'
+        and str(obj.get('strategy_key', '')) in _NATIVE_STRATEGY_KEYS
+    )
+
+
 def _continue_after_validate(
     obj: dict[str, Any],
     path,
@@ -189,7 +200,10 @@ def _continue_after_validate(
 
     root = _dashboard_root()
     try:
-        crit_result = evaluate_signal_criteria(obj, root)
+        if _is_native_strategy_signal(obj):
+            crit_result = {'pass': True, 'reject_code': None}
+        else:
+            crit_result = evaluate_signal_criteria(obj, root)
     except Exception:
         minimum = load_tf_settings(root).get('min_criteria')
         if minimum is not None:

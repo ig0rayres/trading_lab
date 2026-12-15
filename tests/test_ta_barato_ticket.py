@@ -6,6 +6,7 @@ import sys
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
@@ -118,6 +119,18 @@ class TaBaratoTicketTests(unittest.TestCase):
         self.assertIn('CATALYST_NOT_REVIEWED', screen['issues'])
         out = build_ta_barato_ticket(item, side='buy', operation_params=_operation_params())
         self.assertTrue(out.get('ok'), out)
+
+    def test_d_tb_flags_block_both_sides(self):
+        for code in ('VOLATILITY_UNAVAILABLE', 'REVERSAL_UNCONFIRMED', 'DROP_BELOW_RADAR_THRESHOLD'):
+            for side, target, item in (
+                ('buy', 'market_opportunities.inspect', _long_item()),
+                ('sell', 'market_opportunities.screen_ta_barato_short', _short_item()),
+            ):
+                with self.subTest(code=code, side=side):
+                    with patch(target, return_value={'issues': ['CATALYST_NOT_REVIEWED', code]}):
+                        out = build_ta_barato_ticket(item, side=side, operation_params=_operation_params())
+                    self.assertFalse(out.get('ok'), out)
+                    self.assertEqual(out.get('reason'), code)
 
     def test_inspect_stays_shadow_orders_sent_zero(self):
         screen = inspect(_long_item())

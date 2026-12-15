@@ -178,12 +178,55 @@ class NativeStrategyScanTests(unittest.TestCase):
         reasons = {row['reason'] for row in out.get('skipped', [])}
         self.assertIn('STRUCTURE_QUEUE_DISABLED', reasons)
 
-    def test_short_b3_and_crypto_not_enqueued(self):
+    def test_short_b3_not_enqueued(self):
         with patch.dict(os.environ, self.env, clear=False):
             out = self._run(opportunities=[_ta_barato_short_b3()])
         self.assertEqual(out['enqueued'], 0)
         reasons = {row['reason'] for row in out.get('skipped', [])}
         self.assertIn('INVALID_TICKET', reasons)
+
+    def test_short_crypto_not_enqueued(self):
+        opp = {
+            **_momentum_long_opp(),
+            'market': 'CRYPTO',
+            'symbol': 'BTC-USD',
+            'side': 'sell',
+            'ticket': {**_momentum_long_opp()['ticket'], 'side': 'sell'},
+        }
+        with patch.dict(os.environ, self.env, clear=False):
+            out = self._run(opportunities=[opp])
+        self.assertEqual(out['enqueued'], 0)
+        self.assertEqual(list(self.queue.glob('*.json')), [])
+        reasons = {row['reason'] for row in out.get('skipped', [])}
+        self.assertIn('INVALID_TICKET', reasons)
+
+    def test_short_secret_skips_enqueue(self):
+        self.env['SIGNAL_COPY_SECRET'] = 's' * 23
+        out = self._run(opportunities=[_momentum_long_opp()])
+        self.assertEqual(out['enqueued'], 0)
+        self.assertEqual(list(self.queue.glob('*.json')), [])
+        reasons = {row['reason'] for row in out.get('skipped', [])}
+        self.assertIn('SIGNAL_COPY_SECRET_MISSING', reasons)
+
+    def test_fx_missing_blocks_submit_but_collect_persists_snapshot(self):
+        self.env['USD_BRL_REFERENCE'] = ''
+        out = self._run(opportunities=[_momentum_long_opp()])
+        self.assertEqual(out['reject_code'], 'FX_MISSING')
+        self.assertEqual(list(self.queue.glob('*.json')), [])
+        collected = self._run(submit=False, collect_fn=lambda **_k: [_momentum_long_opp()])
+        self.assertEqual(collected['status'], 'OK')
+        self.assertTrue(nss._snapshot_path(self.root).is_file())
+        reasons = {row['reason'] for row in collected.get('skipped', [])}
+        self.assertIn('FX_MISSING', reasons)
+
+    def test_both_sides_same_bar_dropped(self):
+        buy = {**_momentum_long_opp(), 'strategy_key': 'ta_barato'}
+        sell = {**buy, 'side': 'sell'}
+        other = {**buy, 'symbol': 'MSFT'}
+        errors: list[dict[str, str]] = []
+        kept = nss._drop_conflicting_sides([buy, sell, other], errors)
+        self.assertEqual(kept, [other])
+        self.assertEqual(errors, [{'strategy_key': 'ta_barato', 'symbol': 'AAPL', 'reason': 'BOTH_SIDES_SAME_BAR'}])
 
     def test_outside_existing_session_skips(self):
         with patch.dict(os.environ, self.env, clear=False):

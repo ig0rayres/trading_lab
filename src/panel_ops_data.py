@@ -2545,22 +2545,10 @@ def paper_readiness(
         shorting = audit.get('account_shorting_enabled') is True
         shorting_note = None
     snap = _native_snapshot_panel(Path(root), now=now) if root is not None else {'status': 'unknown'}
-    min_crit = None
-    if root is not None:
-        try:
-            from timesfm_scan import load_settings as load_tf_settings  # noqa: PLC0415
-
-            min_crit = load_tf_settings(Path(root)).get('min_criteria')
-        except (ImportError, OSError, TypeError, ValueError):
-            min_crit = None
     criteria_note = (
-        'Com Critérios mínimo definido nas operações, tickets nativos também passam por '
-        'evaluate_signal_criteria no worker TV (mesma regra TimesFM).'
-        if min_crit is not None
-        else (
-            'Critérios mínimo não definido; tickets nativos não são barrados por '
-            'TIMESFM_CRITERIA no worker.'
-        )
+        'Critérios mínimo vale só para sinais externos (TradingView). Momentum, Tá Barato e '
+        'reversão média são estratégias que alimentam essa votação; o ticket delas passa pela '
+        'fase, Gate B e risco, sem TIMESFM_CRITERIA no worker.'
     )
     return {
         'live_trading_enabled': _live_trading_display(env),

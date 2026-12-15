@@ -404,7 +404,36 @@ def collect_opportunities_bundle(
             collect_errors=collect_errors,
         ),
     )
-    return opps, collect_errors
+    return _drop_conflicting_sides(opps, collect_errors), collect_errors
+
+
+def _drop_conflicting_sides(
+    opps: list[dict[str, Any]],
+    collect_errors: list[dict[str, str]],
+) -> list[dict[str, Any]]:
+    sides: dict[tuple[str, str, str, str], set[str]] = {}
+    for opp in opps:
+        key = (
+            str(opp.get('strategy_key')),
+            str(opp.get('market')),
+            str(opp.get('symbol')),
+            str(opp.get('bar_key')),
+        )
+        sides.setdefault(key, set()).add(str(opp.get('side')).lower())
+    conflicted = {key for key, seen in sides.items() if {'buy', 'sell'} <= seen}
+    for sk, _market, symbol, _bar in sorted(conflicted):
+        collect_errors.append({'strategy_key': sk, 'symbol': symbol, 'reason': 'BOTH_SIDES_SAME_BAR'})
+    return [
+        opp
+        for opp in opps
+        if (
+            str(opp.get('strategy_key')),
+            str(opp.get('market')),
+            str(opp.get('symbol')),
+            str(opp.get('bar_key')),
+        )
+        not in conflicted
+    ]
 
 
 def _snapshot_path(root: Path) -> Path:
@@ -658,7 +687,7 @@ def run_once(
                 'skipped': [],
             }
     fx, fx_err = _fx_from_env()
-    if fx is None:
+    if fx is None and submit:
         return {'status': 'BLOCKED', 'reject_code': fx_err, 'enqueued': 0, 'orders_sent': 0, 'skipped': []}
     opps = _resolve_opportunities(
         root,
@@ -700,6 +729,9 @@ def run_once(
         )
         if gate:
             skipped.append({'symbol': str(opp.get('symbol')), 'reason': gate})
+            continue
+        if fx is None:
+            skipped.append({'symbol': str(opp.get('symbol')), 'reason': fx_err or 'FX_MISSING'})
             continue
         qty, err = sizer(opp, fx)
         if qty is None:

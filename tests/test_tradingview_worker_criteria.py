@@ -128,6 +128,39 @@ class TradingviewWorkerCriteriaGateTests(unittest.TestCase):
             f'Critérios abaixo do mínimo: {label}.',
         )
 
+    def test_native_strategy_skips_min_criteria_when_set(self):
+        import native_strategy_scan as nss
+
+        self._write_intel()
+        opp = {
+            'strategy_key': 'momentum',
+            'market': 'US_EQUITY',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'bar_key': '20261020T1500',
+            'ticket': {
+                'strategy_key': 'momentum',
+                'side': 'buy',
+                'ticket_entry': 100.0,
+                'ticket_stop': 99.0,
+                'ticket_target': 101.5,
+                'levels_source': 'lab_momentum',
+            },
+        }
+        body = nss._body_from_opportunity(opp, qty=1, now=datetime.now(timezone.utc))
+        body['provider_signature'] = sign(body, self.secret)
+        path = self.pending / 'native-crit.json'
+        path.write_text(json.dumps(body), encoding='utf-8')
+        with patch('tradingview_worker.broker_open_positions', return_value=[]):
+            with patch('tradingview_worker.is_us_market_open', return_value=True):
+                with patch(
+                    'tradingview_worker.process_after_gate_b',
+                    return_value={'status': 'QUEUED', 'orders_sent': 0},
+                ) as after_gate_b:
+                    result = process_one(path)
+        self.assertTrue(after_gate_b.called, result)
+        self.assertNotEqual(result.get('reject_code'), 'TIMESFM_CRITERIA_BELOW_MIN')
+
     def test_native_process_one_min_criteria_unset(self):
         import native_strategy_scan as nss
 

@@ -42,17 +42,80 @@ def signal(strategy,session,i):
 MOMENTUM_ZIGZAG_M=2.0
 MOMENTUM_ATR_K=1.0
 
-def momentum_structural_stop(history,entry,exit_mod):
+def momentum_short_signal(session,i):
+    """Short mirror of momentum long (operator decision 2026-12-15)."""
+    if i<5:return False
+    closes=[b['close'] for b in session[:i+1]]
+    vols=[b['volume'] for b in session[i-5:i]]
+    return closes[i]<min(closes[i-5:i]) and session[i]['volume']>1.5*statistics.mean(vols)
+
+def momentum_structural_stop(history,entry,exit_mod,side='buy'):
     """Stop from bars up to the signal bar only. Returns (stop, None) or (None, reason)."""
     from structural_levels import structure_levels_zigzag
     hl=[{'h':b['high'],'l':b['low'],'c':b['close']} for b in history]
     if len(hl)<2:return None,'NO_STRUCTURE_BARS'
     atr,_=exit_mod.atr_of(hl,exit_mod.ATR_BARS)
     if not atr or atr<=0:return None,'NO_ATR'
-    out=structure_levels_zigzag(hl,side='buy',entry=entry,threshold=MOMENTUM_ZIGZAG_M*atr,atr_k=MOMENTUM_ATR_K,atr=atr)
+    norm=str(side or 'buy').strip().lower()
+    zig_side='sell' if norm in {'sell','short','s'} else 'buy'
+    out=structure_levels_zigzag(hl,side=zig_side,entry=entry,threshold=MOMENTUM_ZIGZAG_M*atr,atr_k=MOMENTUM_ATR_K,atr=atr)
     if out.reason:return None,out.reason
-    if out.stop is None or not 0<out.stop<entry:return None,'STOP_NOT_BELOW_ENTRY'
+    if zig_side=='buy':
+        if out.stop is None or not 0<out.stop<entry:return None,'STOP_NOT_BELOW_ENTRY'
+    elif out.stop is None or not entry<out.stop:
+        return None,'STOP_NOT_ABOVE_ENTRY'
     return out.stop,None
+
+MOMENTUM_TICKET_TARGET_R=1.5
+
+def _momentum_signal_index(session,side):
+    for i in range(len(session)-2,4,-1):
+        fired=signal('momentum',session,i) if side=='buy' else momentum_short_signal(session,i)
+        if fired:return i
+    return None
+
+def _momentum_ticket_at_index(bars,session,idx,side_n,exit_mod,position):
+    if idx is None or idx+1>=len(session):
+        return {'ok':False,'reason':'NO_SIGNAL' if idx is None else 'NO_ENTRY_BAR'}
+    entry=session[idx+1]['open']
+    global_idx=position[id(session[idx])]
+    stop,reason=momentum_structural_stop(bars[:global_idx+1],entry,exit_mod,side=side_n)
+    if reason:return {'ok':False,'reason':reason}
+    risk=(entry-stop) if side_n=='buy' else (stop-entry)
+    target=entry+MOMENTUM_TICKET_TARGET_R*risk if side_n=='buy' else entry-MOMENTUM_TICKET_TARGET_R*risk
+    return {'ok':True,'signal_bar':session[idx]['timestamp'],
+        'ticket':{'strategy_key':'momentum','side':side_n,'ticket_entry':entry,
+            'ticket_stop':stop,'ticket_target':target,'levels_source':'lab_momentum'}}
+
+def build_momentum_ticket(bars,*,side='buy',exit_mod=None,session_day=None,last_completed_bar_only=False):
+    """Pure ticket from closed bars; stop history matches simulate (bars through signal bar)."""
+    side_n='sell' if str(side).lower() in {'sell','short','s'} else 'buy'
+    if exit_mod is None:
+        from original import load_original
+        exit_mod=load_original().exit
+    sessions={}
+    for b in bars:sessions.setdefault(b['session'],[]).append(b)
+    position={id(b):k for k,b in enumerate(bars)}
+    if session_day is not None:
+        ss=sessions.get(session_day)
+        if not ss:
+            return {'ok':False,'reason':'NO_SIGNAL'}
+        if last_completed_bar_only:
+            if len(ss)<7:
+                return {'ok':False,'reason':'INSUFFICIENT_SESSION'}
+            idx=len(ss)-2
+            fired=signal('momentum',ss,idx) if side_n=='buy' else momentum_short_signal(ss,idx)
+            if not fired:
+                return {'ok':False,'reason':'NO_SIGNAL'}
+            return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
+        idx=_momentum_signal_index(ss,side_n)
+        return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
+    for day in sorted(sessions.keys(),reverse=True):
+        ss=sessions[day]
+        idx=_momentum_signal_index(ss,side_n)
+        if idx is None:continue
+        return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
+    return {'ok':False,'reason':'NO_SIGNAL'}
 
 def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5,exit_mod=None,refusals=None):
     """stop_pct applies to orb/vwap only; momentum uses momentum_structural_stop (no percent)."""

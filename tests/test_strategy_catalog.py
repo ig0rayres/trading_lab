@@ -10,8 +10,18 @@ class StrategyCatalogTest(unittest.TestCase):
     def test_default_phases_match_dbml_families(self):
         self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['signal_copy'], 'paper_limited')
         self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['orb'], 'paper_limited')
-        self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['mean_reversion'], 'shadow')
+        self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['momentum'], 'paper_limited')
+        self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['ta_barato'], 'paper_limited')
+        self.assertEqual(sc.DEFAULT_PHASE_BY_KEY['mean_reversion'], 'paper_limited')
         self.assertEqual(len(sc.DEFAULT_PHASE_BY_KEY), len(sc.KNOWN_STRATEGY_KEYS))
+
+    def test_n100_paper_limited_seed_keys(self):
+        for key in ('momentum', 'ta_barato', 'mean_reversion'):
+            self.assertEqual(sc.DEFAULT_PHASE_BY_KEY[key], 'paper_limited')
+
+    def test_n100_lock_sets_empty(self):
+        self.assertEqual(sc.NEVER_PAPER_KEYS, frozenset())
+        self.assertEqual(sc.UPSTREAM_FORMULA_BLOCKED_KEYS, frozenset())
 
     def test_orb_paper_limited_allowed(self):
         code = sc.gate_b_strategy_reject(
@@ -27,13 +37,19 @@ class StrategyCatalogTest(unittest.TestCase):
         )
         self.assertEqual(code, 'STRATEGY_PHASE_BLOCKED')
 
-    def test_mean_reversion_never_paper_even_if_phase_paper(self):
-        self.assertEqual(sc.NEVER_PAPER_KEYS, frozenset({'mean_reversion'}))
+    def test_mean_reversion_paper_limited_allowed(self):
         code = sc.gate_b_strategy_reject(
             {'strategy_key': 'mean_reversion'},
             strategy_phase='paper_limited',
         )
-        self.assertEqual(code, 'STRATEGY_NOT_PAPER')
+        self.assertIsNone(code)
+
+    def test_mean_reversion_shadow_blocked(self):
+        code = sc.gate_b_strategy_reject(
+            {'strategy_key': 'mean_reversion'},
+            strategy_phase='shadow',
+        )
+        self.assertEqual(code, 'STRATEGY_PHASE_BLOCKED')
 
     def test_research_blocks_paper(self):
         code = sc.gate_b_strategy_reject(

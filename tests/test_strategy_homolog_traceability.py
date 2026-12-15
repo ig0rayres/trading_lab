@@ -30,13 +30,15 @@ class StrategyHomologTraceabilityTests(unittest.TestCase):
         for key in KNOWN_STRATEGY_KEYS:
             self.assertIn(key, DEFAULT_PHASE_BY_KEY)
 
-    def test_never_paper_keys_are_shadow_family(self):
-        for key in NEVER_PAPER_KEYS:
-            self.assertEqual(DEFAULT_PHASE_BY_KEY[key], 'shadow')
+    def test_never_paper_keys_empty_after_n100(self):
+        self.assertEqual(NEVER_PAPER_KEYS, frozenset())
 
-    def test_default_paper_limited_keys_are_signal_copy_and_orb(self):
+    def test_default_paper_limited_keys_include_n100_families(self):
         paper_limited = sorted(k for k, ph in DEFAULT_PHASE_BY_KEY.items() if ph == 'paper_limited')
-        self.assertEqual(paper_limited, ['orb', 'signal_copy'])
+        self.assertEqual(
+            paper_limited,
+            ['mean_reversion', 'momentum', 'orb', 'signal_copy', 'ta_barato'],
+        )
 
     def test_upstream_blocked_not_paper_phases(self):
         for key in UPSTREAM_BLOCKED:

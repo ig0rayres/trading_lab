@@ -218,6 +218,10 @@ case "${1:-idle}" in
    shift
    exec python3 /app/src/day_radar.py "$@"
    ;;
+ native-strategies)
+   shift
+   exec python3 /app/src/native_strategy_scan.py "$@"
+   ;;
  dual-daemon)
    shift
    exec python3 /app/src/dual_daemon.py "$@"

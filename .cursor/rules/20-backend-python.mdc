@@ -20,4 +20,4 @@ A broker submit requires a `signal_events` row accepted by Gate A and a `risk_de
 
 ## 4. Strategy phase
 
-Mean reversion stays in research or shadow (`NEVER_PAPER_KEYS`). ORB may reach paper only through the operator-approved phase `paper_limited` (N99.14, `docs/ORB-PAPER-DECISION.md`); PAPER_* flags stay off in code. Collective2 copy stays closed. Do not add a numeric threshold for a strategy whose formula was not recovered.
+Native families `momentum`, `ta_barato`, and `mean_reversion` reach paper only through operator phase `paper_limited` on new-install seed (N100, `docs/MEAN-REVERSION-PAPER-DECISION.md`); `NEVER_PAPER_KEYS` is empty in this branch. ORB uses the same phase model (N99.14, `docs/ORB-PAPER-DECISION.md`). PAPER_* flags stay off in code. Collective2 copy stays closed. Do not add a numeric threshold for a strategy whose formula was not recovered. Native scan: collect on `DAY_RADAR_INTERVAL_SEC`, submit from snapshot on `TV_WORKER_INTERVAL_SEC`; `quality_verified` for Tá Barato is `timesfm_series.quality_verified_from_feed_bars` (completed public bars, not cross-source or staleness).

@@ -10,7 +10,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+_root = Path(__file__).resolve().parent
+sys.path.insert(0, str(_root.parent / 'src'))
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 
 import operation_params as op
 from gate_b_risk import reward_risk_ratio_cents
@@ -32,6 +35,10 @@ KNOWN_SYMMETRY_GAPS: dict[str, str] = {}
 KNOWN_MARKET_LIMITS: dict[str, str] = {
     'signal_paper_runner': 'sell only on US_EQUITY',
     'paper_gateway': 'us_equity only, both sides (UNSUPPORTED_ASSET otherwise)',
+    'momentum_lab': 'native producers enqueue sell only on US_EQUITY',
+    'ta_barato_screen': 'native producers enqueue sell only on US_EQUITY',
+    'mean_reversion_daily': 'daily scan US_EQUITY only; enqueue sell only on US_EQUITY',
+    'native_strategy_scan': 'sell outside US_EQUITY → INVALID_TICKET before queue',
 }
 
 ALL_SIGNAL_PATHS = frozenset(
@@ -43,6 +50,9 @@ ALL_SIGNAL_PATHS = frozenset(
         'market_defer',
         'paper_gateway',
         'signal_paper_runner',
+        'momentum_lab',
+        'ta_barato_screen',
+        'mean_reversion_daily',
     },
 )
 
@@ -392,6 +402,178 @@ class N994SymmetryPathTests(unittest.TestCase):
             sell_reasons = runner.risk_check(dict(sell), account, [], [], FX, env)
             buy_reasons = runner.risk_check(dict(buy), account, [], [], FX, env)
         self.assertIn('INVALID_TICKET', sell_reasons)
+        self.assertNotIn('INVALID_TICKET', buy_reasons)
+
+    def test_momentum_lab_buy_and_sell(self):
+        if 'momentum_lab' in KNOWN_SYMMETRY_GAPS:
+            self.skipTest(KNOWN_SYMMETRY_GAPS['momentum_lab'])
+        from original import load_original
+        from lab import build_momentum_ticket
+        from test_momentum_ticket import _production_momentum_day_bars
+
+        exit_mod = load_original().exit
+        day = '2026-10-20'
+        for side in ('buy', 'sell'):
+            with self.subTest(side=side):
+                out = build_momentum_ticket(
+                    _production_momentum_day_bars(side),
+                    side=side,
+                    exit_mod=exit_mod,
+                    session_day=day,
+                    last_completed_bar_only=True,
+                )
+                self.assertTrue(out.get('ok'), out)
+                ticket = out['ticket']
+                self.assertEqual(ticket['strategy_key'], 'momentum')
+                self.assertEqual(ticket['side'], side)
+                _assert_bracket(
+                    side,
+                    ticket['ticket_entry'],
+                    ticket['ticket_stop'],
+                    ticket['ticket_target'],
+                    min_rr=0.1,
+                )
+
+    def test_ta_barato_screen_buy_and_sell(self):
+        if 'ta_barato_screen' in KNOWN_SYMMETRY_GAPS:
+            self.skipTest(KNOWN_SYMMETRY_GAPS['ta_barato_screen'])
+        from datetime import timedelta
+
+        from market_opportunities import build_ta_barato_ticket
+
+        start = NOW.replace(hour=15, minute=0, second=0, microsecond=0)
+
+        def _bars(closes: list[float]) -> list[dict]:
+            bars = []
+            for i, close in enumerate(closes):
+                at = (start + timedelta(hours=i)).isoformat()
+                bars.append(
+                    {
+                        'at': at,
+                        'close': close,
+                        'high': close + 0.6,
+                        'low': close - 0.6,
+                        'volume': 1000.0 + float(i),
+                    },
+                )
+            return bars
+
+        swing: list[float] = []
+        price = 100.0
+        direction = 1
+        for _ in range(30):
+            price += direction * 2.0
+            if price >= 118:
+                price, direction = 118.0, -1
+            elif price <= 92:
+                price, direction = 92.0, 1
+            swing.append(price)
+        long_closes = swing + [100.0, 100.0, 100.0, 100.0, 100.0, 93.0, 94.0]
+        short_closes = swing + [100.0, 100.0, 100.0, 100.0, 100.0, 107.5, 105.0]
+        op = {
+            'structure_detector': 'zigzag',
+            'structure_zigzag_m': ZIGZAG_M,
+            'structure_atr_k': ATR_K,
+            'target_r': TARGET_R,
+            'min_reward_risk': MIN_RR,
+        }
+        for side, closes in (('buy', long_closes), ('sell', short_closes)):
+            with self.subTest(side=side):
+                item = {
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'bars': _bars(closes),
+                    'quality_verified': True,
+                    'event_reviewed': False,
+                }
+                out = build_ta_barato_ticket(item, side=side, operation_params=op)
+                self.assertTrue(out.get('ok'), out)
+                ticket = out['ticket']
+                _assert_bracket(
+                    side,
+                    ticket['ticket_entry'],
+                    ticket['ticket_stop'],
+                    ticket['ticket_target'],
+                    min_rr=MIN_RR,
+                )
+
+    def test_mean_reversion_daily_buy_and_sell(self):
+        if 'mean_reversion_daily' in KNOWN_SYMMETRY_GAPS:
+            self.skipTest(KNOWN_SYMMETRY_GAPS['mean_reversion_daily'])
+        from mean_reversion import build_mean_reversion_ticket
+        from original import load_original
+
+        scanner = load_original().scanner
+        struct = _swing_fixture_bars() * 8
+        op = {
+            'structure_detector': 'zigzag',
+            'structure_zigzag_m': ZIGZAG_M,
+            'structure_atr_k': ATR_K,
+            'target_r': TARGET_R,
+            'min_reward_risk': MIN_RR,
+        }
+        long_closes = [200.0 - i * 3.0 for i in range(40)]
+        long_closes[-1] = long_closes[-2] + 2.0
+        short_closes = [100.0]
+        for i in range(50):
+            if i % 7 == 0:
+                short_closes.append(short_closes[-1] * 0.995)
+            else:
+                short_closes.append(short_closes[-1] * 1.008)
+        short_closes.append(short_closes[-2] * 0.99)
+        for side, closes in (('buy', long_closes), ('sell', short_closes)):
+            with self.subTest(side=side):
+                out = build_mean_reversion_ticket(
+                    daily_closes=closes,
+                    structure_bars=struct,
+                    side=side,
+                    operation_params=op,
+                    market='US_EQUITY',
+                    scanner=scanner,
+                )
+                self.assertTrue(out.get('ok'), out)
+                ticket = out['ticket']
+                self.assertEqual(ticket['strategy_key'], 'mean_reversion')
+                _assert_bracket(
+                    side,
+                    ticket['ticket_entry'],
+                    ticket['ticket_stop'],
+                    ticket['ticket_target'],
+                    min_rr=MIN_RR,
+                )
+
+    def test_short_outside_us_equity_is_invalid_ticket(self):
+        from unittest.mock import MagicMock
+
+        import native_strategy_scan as nss
+        import signal_paper_runner as runner
+        from risk_control_flags import TIGHT_DEFAULTS
+
+        self.assertEqual(
+            KNOWN_MARKET_LIMITS['native_strategy_scan'],
+            'sell outside US_EQUITY → INVALID_TICKET before queue',
+        )
+        self.assertEqual(KNOWN_MARKET_LIMITS['momentum_lab'], KNOWN_MARKET_LIMITS['ta_barato_screen'])
+        self.assertIn('US_EQUITY only', KNOWN_MARKET_LIMITS['mean_reversion_daily'])
+        b3_opp = {'side': 'sell', 'market': 'B3_EQUITY', 'symbol': 'PETR4'}
+        self.assertEqual(nss._skip_short_non_us(b3_opp), 'INVALID_TICKET')
+        env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5', 'PAPER_DAILY_RISK_CONFIRMED': 'true'}
+        account = {'status': 'ACTIVE', 'currency': 'USD', 'cash': '5000', 'equity': '5000',
+                   'shorting_enabled': True}
+        crypto_sell = {'symbol': 'BTCBRL', 'side': 'sell', 'market': 'CRYPTO', 'signal_id': 'sym-crypto-s',
+                       'entry': '100', 'stop': '102', 'target': '96', 'quantity': 1}
+        with __import__('unittest').mock.patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS)), \
+                __import__('unittest').mock.patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
+            reasons = runner.risk_check(dict(crypto_sell), account, [], [], FX, env)
+        self.assertIn('INVALID_TICKET', reasons)
+        b3_sell = {'symbol': 'PETR4', 'side': 'sell', 'entry': '40', 'stop': '42', 'target': '36', 'quantity': 1}
+        adapter = MagicMock()
+        adapter.list_positions.return_value = []
+        adapter.list_open_orders.return_value = []
+        b3_reasons = runner.demo_market_risk_check(b3_sell, env, FX, adapter, 'B3_EQUITY')
+        self.assertIn('INVALID_TICKET', b3_reasons)
+        b3_buy = {**b3_sell, 'side': 'buy', 'stop': '38', 'target': '44'}
+        buy_reasons = runner.demo_market_risk_check(b3_buy, env, FX, adapter, 'B3_EQUITY')
         self.assertNotIn('INVALID_TICKET', buy_reasons)
 
 

@@ -15,12 +15,13 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | `prodigy_15d` | rank → signal `prodigy_paper_ingest.py:59-90,145-178` | operator ticket `entry` | operator ticket `stop` | operator ticket `target` | `operator_ticket` (N99.3); missing price → `TICKET_FIELDS_REQUIRED` | default phase `research` → `STRATEGY_PHASE_BLOCKED` (`167-171`); `dry_run` default (`172-174`) |
 | `news_first` | simulation `news_first_sim.py:31-37,39-43` | none (`36`) | none (`36`) | none (`36`) | none | `NO_TRADE` / `authorized_to_trade:false` (`43`); audit only `gate_a_signal.py:67-88` |
 | `news_first` | manual paper gateway `paper_gateway.py:107-120,206-214` | operator ticket | operator bracket | operator bracket | `operator_ticket` on preview/approval/submit result and ledger row (N99.3); missing price → `BLOCKED` | needs `news_first`+`event_verified`+`reaction_confirmed` (`119-120`); `PAPER_EXECUTION_ENABLED` (`212-214`) |
-| `momentum` | research lab `lab.py:29-31,39-49` | next bar open after signal | last ZigZag swing low (M=2×ATR) below entry − K=1×ATR, bars up to the signal (N99.13, `momentum_structural_stop`); no structure → refusal | entry + `target_r`×structural risk | none | no `strategy_key`; no paper path |
-| `momentum` | TimesFM criteria only `timesfm_criteria.py:43-44,356-357` | n/a (vote) | n/a | n/a | n/a | catalog `research` + `upstream_formula_blocked` (`strategy_catalog.py:35-41`); does not emit tickets |
-| `ta_barato` | shadow screen `market_opportunities.py:50-54` | none | none | none | none | `mode:SHADOW_ONLY` (`50`); `paper_approved:false` (`54`) |
+| `momentum` | `native_strategy_scan._momentum_opportunities` → `lab.build_momentum_ticket(..., session_day, last_completed_bar_only=True)` | next bar open after signal on last completed NY bar today | ZigZag swing M=2, K=1 (N99.13 / D-MOM) | entry ± 1.5× structural risk | `lab_momentum` | Gate B phase; `structure_queue_enabled`; DAY_SYMBOLS radar; US_EQUITY only |
+| `momentum` | TimesFM criteria only `timesfm_criteria.py:43-44,356-357` | n/a (vote) | n/a | n/a | n/a | criteria vote only; tickets nativos usam chave `momentum` no scan dedicado |
+| `ta_barato` | native scan + `market_opportunities.build_ta_barato_ticket` | last bar close after screen | `compose_structural_levels` | structural / `target_r` | `structure_1h` | D-TB-FLAGS; `quality_verified` via `timesfm_series.quality_verified_from_feed_bars`; shadow `inspect` still `orders_sent:0` |
+| `ta_barato` | shadow screen only `market_opportunities.py:50-54` | none | none | none | none | `mode:SHADOW_ONLY` when not built to ticket |
+| `mean_reversion` | native scan `mean_reversion.build_mean_reversion_ticket` | daily close series | structural 1h | structural | `structure_1h` | US_EQUITY daily scan only; upstream `oversold_bounce` / RSI sell (D-MR) |
 | `orb` | multistrategy replay `multistrategy.py:19-21,62-63` + `history.py:168-183` | upstream OR breakout `168-169` | `or-mid` or `or-low` (`180-183`) | `target_r` R (`182-183`) | none (research JSON) | CLI research only `multistrategy.py:76`; catalog default `paper_limited` since N99.14 (replay itself stays research) |
 | `orb` | day radar diagnostic `day_radar.py:71-76,51` | `confirmation_close` in research_setup | none on signal | none | none | `signal:NO_TRADE` (`51`); `order_eligible:false` (`51`) |
-| `mean_reversion` | catalog only | — | — | — | — | **No ticket/signal producer in `src/`** (NOT VERIFIED: external/batch) |
 | `orb_15_mid` | `multistrategy.py:19,62-63` | upstream `setup=orb` | `or-mid` | CLI `--targets` R | none | research replay only |
 | `orb_15_low` | `multistrategy.py:20,62-63` | upstream OR | `or-low` | R multiple | none | research only |
 | `orb_15_volume15` | `multistrategy.py:21,62-63` | upstream OR + volume filter | `or-mid` | R multiple | none | research only |
@@ -38,12 +39,12 @@ Read-only snapshot of `feat/zigzag-structure`. **Paper** = first hard gate on th
 | key | default phase | paper_allowed | hard reject |
 |---|---|---|---|
 | `news_first` | research (`21`) | no (`165-166`) | `STRATEGY_PHASE_BLOCKED` |
-| `momentum` | research (`22`) | no | same |
-| `ta_barato` | research (`23`) | no | same |
+| `momentum` | `paper_limited` new installs (N100.6) | yes if phase in paper | `STRATEGY_PHASE_BLOCKED` in research/shadow |
+| `ta_barato` | `paper_limited` new installs (N100.6) | yes if phase in paper | same |
 | `prodigy_15d` | research (`24`) | no | same |
 | `signal_copy` | paper_limited (`25`) | yes if phase in paper + not NEVER (`101`) | — |
 | `orb` | paper_limited for new installs (N99.14); production row changes only by operator command | yes if phase in paper | `STRATEGY_PHASE_BLOCKED` while phase is shadow |
-| `mean_reversion` | shadow (`27`) | never | `STRATEGY_NOT_PAPER` |
+| `mean_reversion` | `paper_limited` new installs (N100.6) | yes if phase in paper | production row unchanged until operator selector |
 
 ## Structural level primitives
 

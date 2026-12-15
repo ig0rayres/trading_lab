@@ -100,14 +100,14 @@ class ProdigyPaperIngestTest(unittest.TestCase):
         self.assertEqual(out['orders_sent'], 0)
         self.assertNotIn('signal', out)
 
-    def test_never_paper_strategy_rejected(self):
+    def test_research_phase_strategy_rejected(self):
         out = ingest_mod.ingest(
             _rank_row(),
-            _ticket(strategy_key='mean_reversion'),
+            _ticket(strategy_key='prodigy_15d'),
             _env(),
             now=FIXED_NOW,
         )
-        self.assertEqual(out['reject_code'], 'STRATEGY_NOT_PAPER')
+        self.assertEqual(out['reject_code'], 'STRATEGY_PHASE_BLOCKED')
 
     def test_default_phase_prodigy_still_research(self):
         self.assertEqual(DEFAULT_PHASE_BY_KEY.get('prodigy_15d'), 'research')

@@ -50,9 +50,14 @@ def parse_klines(payload, *, symbol, interval='1h', now_ms=None):
             raise ValueError('INVALID_OHLC')
         if end >= now_ms:  # exclude incomplete current bar, even for a partial response
             continue
+        vol = 0.0
+        try:
+            vol = float(item[5])
+        except (IndexError, TypeError, ValueError):
+            vol = 0.0
         bars.append({'at_utc': datetime.fromtimestamp(start / 1000, timezone.utc).isoformat(),
                      'open_brl': op, 'high_brl': hi, 'low_brl': lo, 'close_brl': cl,
-                     'complete': True, 'verified': False})
+                     'volume': vol, 'complete': True, 'verified': False})
     if not bars:
         raise ValueError('NO_COMPLETED_BARS')
     return {'market': 'CRYPTO', 'symbol': symbol, 'denomination': 'BRL',

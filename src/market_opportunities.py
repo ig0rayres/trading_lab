@@ -53,6 +53,68 @@ def inspect(item):
             'radar_candidate':trigger,'rebound_confirmation':last_rebound,
             'issues':flags,'paper_approved':False,'orders_sent':0}
 
+_TICKET_BLOCK_ISSUES=frozenset({'QUALITY_UNVERIFIED','VOLATILITY_UNAVAILABLE','REVERSAL_UNCONFIRMED','DROP_BELOW_RADAR_THRESHOLD'})
+
+def _bars_hlc(bars):
+    return [{'h':float(b['high']),'l':float(b['low']),'c':float(b['close'])} for b in bars]
+
+def _ticket_block_reason(flags):
+    for code in flags:
+        if code in _TICKET_BLOCK_ISSUES:return code
+    return None
+
+def screen_ta_barato_short(item):
+    """Short mirror of inspect: rise from 5-bar trough and rejection (shadow fields only)."""
+    market= item.get('market')
+    symbol=item.get('symbol')
+    if market not in MARKETS or not isinstance(symbol,str) or not symbol or len(symbol)>28:
+        raise ValueError('INVALID_MARKET_OR_SYMBOL')
+    bars=item.get('bars')
+    if not isinstance(bars,list) or len(bars)<6:raise ValueError('INSUFFICIENT_BARS')
+    stamp=[];prices=[];highs=[];lows=[]
+    for b in bars:
+        at=datetime.fromisoformat(str(b['at']).replace('Z','+00:00'))
+        if at.tzinfo is None or at.utcoffset() is None:raise ValueError('UNZONED_TIMESTAMP')
+        close=float(b['close']);high=float(b['high']);low=float(b['low']);volume=float(b['volume'])
+        if not all(map(math.isfinite,(close,high,low,volume))) or close<=0 or low<=0 or high<close or close<low or volume<0:
+            raise ValueError('INVALID_BAR')
+        stamp.append(at.astimezone(timezone.utc));prices.append(close);highs.append(high);lows.append(low)
+    if any(b<=a for a,b in zip(stamp,stamp[1:])):raise ValueError('UNSORTED_OR_DUPLICATE_BARS')
+    trough=min(prices[-6:-1]);last=prices[-1]
+    rise_pct=100*(last/trough-1)
+    trigger=rise_pct>=DROP_RADAR[market]
+    rejection=last<prices[-2] and last<(highs[-2]+lows[-2])/2
+    flags=[]
+    if not item.get('quality_verified'):flags.append('QUALITY_UNVERIFIED')
+    if not item.get('event_reviewed'):flags.append('CATALYST_NOT_REVIEWED')
+    if not rejection:flags.append('REVERSAL_UNCONFIRMED')
+    returns=[math.log(prices[i]/prices[i-1]) for i in range(1,len(prices))]
+    vol_pct=100*pstdev(returns[-min(20,len(returns)):])
+    if vol_pct==0:flags.append('VOLATILITY_UNAVAILABLE')
+    if not trigger:flags.append('DROP_BELOW_RADAR_THRESHOLD')
+    return {'market':market,'symbol':symbol,'radar_candidate':trigger,'issues':flags,
+            'rise_pct_from_previous_5_bar_trough':round(rise_pct,3),'rejection_confirmation':rejection}
+
+def _compose_ta_barato_levels(item,*,side,operation_params):
+    from timesfm_scan import compose_structural_levels
+    op=operation_params or {}
+    entry=float(item['bars'][-1]['close'])
+    return compose_structural_levels(_bars_hlc(item['bars']),side=side,entry=entry,
+        detector=op.get('structure_detector'),pivot_bars=op.get('structure_pivot_bars'),
+        zigzag_m=op.get('structure_zigzag_m'),structure_atr_k=op.get('structure_atr_k'),
+        target_r=float(op.get('target_r') or 2.0),min_rr=float(op.get('min_reward_risk') or 2.0))
+
+def build_ta_barato_ticket(item,*,side='buy',operation_params=None):
+    side_n='sell' if str(side).lower() in {'sell','short','s'} else 'buy'
+    screen=screen_ta_barato_short(item) if side_n=='sell' else inspect(item)
+    block=_ticket_block_reason(screen.get('issues') or [])
+    if block:return {'ok':False,'reason':block}
+    composed=_compose_ta_barato_levels(item,side=side_n,operation_params=operation_params)
+    if composed.get('reason'):return {'ok':False,'reason':composed['reason']}
+    entry=float(item['bars'][-1]['close'])
+    return {'ok':True,'ticket':{'strategy_key':'ta_barato','side':side_n,'ticket_entry':entry,
+        'ticket_stop':composed['stop'],'ticket_target':composed['target'],'levels_source':'structure_1h'}}
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--input',required=True);parser.add_argument('--output')
     args=parser.parse_args()

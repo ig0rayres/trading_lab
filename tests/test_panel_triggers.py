@@ -289,19 +289,24 @@ class PanelTriggerHttpTests(unittest.TestCase):
         self.assertIsNone(validate_strategy_patch('orb', {'phase': 'paper_limited'}))
         self.assertIsNone(validate_strategy_patch('orb', {'phase': 'shadow'}))
 
-    def test_mean_reversion_to_paper_limited_is_422(self):
-        server, thread, base, _store = self._server()
+    def test_mean_reversion_to_paper_limited_passes_patch(self):
+        store = _default_store()
+        store['strategy_states']['mean_reversion'] = {
+            'id': str(uuid.uuid4()),
+            'strategy_key': 'mean_reversion',
+            'phase': 'research',
+        }
+        server, thread, base, _store = self._server(store=store)
         try:
             req = _patch(
                 base + '/api/strategies/mean_reversion',
                 {'phase': 'paper_limited'},
                 session='op-session-token',
             )
-            with self.assertRaises(HTTPError) as caught:
-                urlopen(req, timeout=3)
-            self.assertEqual(caught.exception.code, 422)
-            payload = json.loads(caught.exception.read().decode('utf-8'))
-            self.assertEqual(payload['reject_code'], 'STRATEGY_PAPER_FORBIDDEN')
+            with urlopen(req, timeout=3) as response:
+                body = json.load(response)
+            self.assertEqual(body['phase'], 'paper_limited')
+            self.assertEqual(store['strategy_states']['mean_reversion']['phase'], 'paper_limited')
         finally:
             self._shutdown(server, thread)
 

@@ -14,7 +14,10 @@ SCRIPTS = {
     'exit': ('trader-exit/exit.py', ('compute', 'parse_stop', 'parse_target', 'atr_of')),
     'risk': ('trader-risk/check.py', ('check',)),
     'budget': ('trader-budget/size.py', ('size_trade', 'bracket_order')),
-    'scanner': ('trader-scanner/scan.py', ('orb_hit',)),
+    'scanner': (
+        'trader-scanner/scan.py',
+        ('orb_hit', 'rsi', 'find_setups', 'yahoo_get', 'chart_path', 'daily_closes', 'parse_chart'),
+    ),
 }
 
 @dataclass

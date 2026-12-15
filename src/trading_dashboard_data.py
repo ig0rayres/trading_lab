@@ -82,10 +82,13 @@ def read_jsonl(path):
 
 def _load_ta_barato_shadow(root):
     """Read-only homolog slice for strategy_key ta_barato (N17). Not an upstream formula."""
+    from strategy_catalog import upstream_formula_blocked
+
     pin = '3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd'
+    formula_flag = 'BLOCKED' if upstream_formula_blocked('ta_barato') else 'LAB_SHADOW'
     base = {
         'strategy_key': 'ta_barato',
-        'upstream_formula': 'BLOCKED',
+        'upstream_formula': formula_flag,
         'upstream_vendor_sha': pin,
         'upstream_paths_searched': [
             'trader-entry/',

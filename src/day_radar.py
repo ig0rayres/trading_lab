@@ -48,6 +48,7 @@ def assess(symbol, bars, now_ny):
     common=['NO_VALIDATED_INTRADAY_EDGE','PRIMARY_SOURCE_CATALYST_NOT_VERIFIED',
             'EXECUTION_RISK_GATES_NOT_IMPLEMENTED']
     result={'symbol':symbol,'session':day,'observed_bars':len(today),
+            'intraday_bars':bars if bars else [],
             'signal':'NO_TRADE','order_eligible':False,'blockers':[],
             'research_setup':None,'research_setups':{'LONG':None,'SHORT':None},
             'directions':{side:{'signal':'NO_TRADE','order_eligible':False,

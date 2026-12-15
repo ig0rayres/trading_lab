@@ -1212,13 +1212,16 @@ def load_panel_strategy_catalog(
     conn_factory: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     try:
-        from strategy_catalog import list_strategy_states
+        from strategy_catalog import NEVER_PAPER_KEYS, list_strategy_states
 
         rows = list_strategy_states(conn_factory=conn_factory)
     except ImportError:
         rows = None
+        never_paper_keys: tuple[str, ...] = ()
+    else:
+        never_paper_keys = tuple(sorted(NEVER_PAPER_KEYS))
     if rows is None:
-        return {'status': 'LEDGER_UNAVAILABLE', 'strategies': []}
+        return {'status': 'LEDGER_UNAVAILABLE', 'strategies': [], 'never_paper_keys': never_paper_keys}
     strategies: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
@@ -1234,7 +1237,8 @@ def load_panel_strategy_catalog(
     return {
         'status': 'OK',
         'strategies': strategies,
-        'note': 'Phase changes are operator-only; dashboard is read-only.',
+        'never_paper_keys': never_paper_keys,
+        'note': 'Phase changes use the selector below; audit via trigger_changes.',
     }
 
 

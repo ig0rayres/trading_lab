@@ -499,6 +499,23 @@ const demoOff=document.getElementById('demo-off');
 if(demoOff)demoOff.onclick=()=>patchTriggers({demo_operation_on:false});
 '''
 
+_STRATEGY_PHASE_ALL = ('research', 'shadow', 'paper_limited', 'paper_validated')
+_STRATEGY_PHASE_PAPER = frozenset({'paper_limited', 'paper_validated'})
+
+_STRATEGY_PHASE_CONTROL_SCRIPT = '''
+async function patchStrategyPhase(strategyKey,phase){const res=await fetch(
+'/api/strategies/'+encodeURIComponent(strategyKey),{method:'PATCH',
+headers:{'Content-Type':'application/json'},credentials:'same-origin',
+body:JSON.stringify({phase})});
+if(res.status===401){location.href='/login';return;}
+if(!res.ok){alert('Não foi possível atualizar a fase.');return;}
+location.reload();}
+document.querySelectorAll('select.strategy-phase-select').forEach((el)=>{
+const initial=el.dataset.initialPhase||'';
+el.addEventListener('change',()=>{const next=el.value;if(next===initial){return;}
+patchStrategyPhase(el.dataset.strategyKey,next);});});
+'''
+
 
 def _operator_strips_html(triggers: dict[str, Any] | None) -> tuple[str, str]:
     flags = (triggers or {}).get('control_flags') or {}
@@ -1675,24 +1692,57 @@ def _timesfm_sinais_muted_line(block: dict[str, Any] | None) -> str:
     )
 
 
+def _strategy_phase_select_html(
+    strategy_key: str,
+    phase: str | None,
+    *,
+    never_paper_keys: frozenset[str] | set[str],
+) -> str:
+    key = str(strategy_key or '')
+    current = str(phase or 'research')
+    if current not in _STRATEGY_PHASE_ALL:
+        current = 'research'
+    blocks_paper = key in never_paper_keys
+    options = []
+    for value in _STRATEGY_PHASE_ALL:
+        if blocks_paper and value in _STRATEGY_PHASE_PAPER:
+            continue
+        selected = ' selected' if value == current else ''
+        label = _strategy_phase_label(value)
+        options.append(f'<option value="{esc(value)}"{selected}>{esc(label)}</option>')
+    return (
+        f'<select class="strategy-phase-select" data-strategy-key="{esc(key)}" '
+        f'data-initial-phase="{esc(current)}" aria-label="Fase de {esc(key)}">'
+        f'{"".join(options)}</select>'
+    )
+
+
 def render_strategies_page(bundle: dict[str, Any]) -> str:
     catalog = bundle.get('strategy_catalog') or {}
     strategies = catalog.get('strategies') or []
+    raw_np = catalog.get('never_paper_keys') or ()
+    never_paper_keys = frozenset(str(k) for k in raw_np)
     if catalog.get('status') == 'LEDGER_UNAVAILABLE' or not strategies:
         rows = (
-            '<tr><td colspan="3">Catálogo indisponível (ledger)</td></tr>'
+            '<tr><td colspan="4">Catálogo indisponível (ledger)</td></tr>'
         )
+        scripts = ''
     else:
         rows = ''.join(
             f'<tr><td class="mono">{esc(s.get("strategy_key") or "—")}</td>'
-            f'<td>{esc(_strategy_phase_label(s.get("phase")))}</td>'
-            f'<td>{"sim" if s.get("paper_allowed") else "não"}</td></tr>'
+            f'<td>{_strategy_phase_select_html(s.get("strategy_key"), s.get("phase"), never_paper_keys=never_paper_keys)}</td>'
+            f'<td>{"sim" if s.get("paper_allowed") else "não"}</td>'
+            f'<td class="muted">seletor</td></tr>'
             for s in strategies
         )
-    disclaimer = 'Promoção de fase: somente operador (fora deste menu).'
+        scripts = _STRATEGY_PHASE_CONTROL_SCRIPT
+    disclaimer = (
+        'Altere a fase pelo seletor; a mudança é auditada. '
+        'Famílias bloqueadas para paper não mostram fases paper no menu.'
+    )
     page_body = (
         f'{_workflow_steps_html("estrategias")}'
-        '<table><thead><tr><th>Chave</th><th>Fase</th><th>Paper permitido</th></tr></thead>'
+        '<table><thead><tr><th>Chave</th><th>Fase</th><th>Paper permitido</th><th></th></tr></thead>'
         f'<tbody>{rows}</tbody></table><p class="muted">{esc(disclaimer)}</p>'
         '<p class="muted">Sinais de terceiros (pérola) ficam no <a href="/sinais">Feed</a>.</p>'
     )
@@ -1702,6 +1752,7 @@ def render_strategies_page(bundle: dict[str, Any]) -> str:
         page_title='Estratégias',
         subtitle='Strategy · catálogo interno; pérola fica no Feed.',
         body=page_body,
+        scripts=scripts,
     )
 
 

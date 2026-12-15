@@ -1160,20 +1160,27 @@ class PanelStrategiesHttpTests(unittest.TestCase):
             finally:
                 self._shutdown(server, thread)
 
-    def test_estrategias_page_has_no_phase_promotion_controls(self):
-        with tempfile.TemporaryDirectory() as d:
-            server, thread, base = self._server(d)
-            try:
-                req = _get(base + '/estrategias', session='panel-secret')
-                with urlopen(req, timeout=3) as resp:
-                    body = resp.read().decode('utf-8')
-                lowered = body.lower()
-                self.assertNotIn('/api/strategies', body)
-                self.assertNotIn('method="patch"', lowered)
-                self.assertNotIn("method='patch'", lowered)
-                self.assertNotIn('promover', lowered)
-            finally:
-                self._shutdown(server, thread)
+    def test_estrategias_page_has_phase_selector_not_legacy_disclaimer(self):
+        catalog_patch = patch(
+            'strategy_catalog.list_strategy_states',
+            return_value=_N42_CATALOG_FIXTURE,
+        )
+        with catalog_patch:
+            with patch.dict(os.environ, {'LEDGER_DATABASE_URL': 'postgres://test'}, clear=False):
+                with tempfile.TemporaryDirectory() as d:
+                    server, thread, base = self._server(d)
+                    try:
+                        req = _get(base + '/estrategias', session='panel-secret')
+                        with urlopen(req, timeout=3) as resp:
+                            body = resp.read().decode('utf-8')
+                        self.assertIn('/api/strategies/', body)
+                        self.assertIn('patchStrategyPhase', body)
+                        self.assertNotIn(
+                            'Promoção de fase: somente operador (fora deste menu)',
+                            body,
+                        )
+                    finally:
+                        self._shutdown(server, thread)
 
     def test_api_estrategias_returns_strategies_list_with_session(self):
         with tempfile.TemporaryDirectory() as d:

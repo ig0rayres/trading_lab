@@ -23,7 +23,7 @@ from demo_broker_adapters import (
     build_demo_adapter,
 )
 from paper_audit import PAPER_URL, get_json, short_sell_asset_block, validate_env, amount
-from risk_control_flags import brl_from_cents, fetch_control_flags
+from risk_control_flags import fetch_control_flags, us_paper_limits
 from signal_copy import validate, canonical_payload
 from gate_b_risk import kill_switch_active
 from portfolio_risk_v4 import evaluate as evaluate_portfolio_risk
@@ -62,17 +62,40 @@ def token(signal):
     return hashlib.sha256(canonical_payload(signal)).hexdigest()[:24]
 
 
-def _parallel_usd_limits(flags, signal, env, fx, *, price_in_brl=False):
-    cap = brl_from_cents(int(flags['capital_cents']))
+def _broker_equity_usd(account) -> Decimal | None:
+    if not isinstance(account, dict):
+        return None
+    try:
+        equity = amount(account.get('equity', 0))
+    except (ValueError, TypeError):
+        return None
+    if equity > 0:
+        return equity
+    return None
+
+
+def _parallel_usd_limits(
+    flags,
+    signal,
+    env,
+    fx,
+    *,
+    account=None,
+    price_in_brl=False,
+):
     prodigy = signal.get('provider') in set(
         filter(None, env.get('PRODIGY_PROVIDERS', '').split(',')),
     )
-    risk_key = 'prodigy_risk_cents' if prodigy else 'max_risk_per_trade_cents'
-    per_trade = brl_from_cents(int(flags[risk_key]))
-    if not price_in_brl:
-        cap = cap / fx
-        per_trade = per_trade / fx
-    return cap, per_trade, int(flags['max_open_positions'])
+    view = us_paper_limits(flags, fx, equity_usd=_broker_equity_usd(account))
+    cap = view['capital_usd']
+    per_trade = (
+        view['prodigy_risk_usd'] if prodigy else view['max_loss_per_trade_usd']
+    )
+    max_positions = view['max_open_positions']
+    if price_in_brl:
+        cap = cap * fx
+        per_trade = per_trade * fx
+    return cap, per_trade, max_positions
 
 
 def _demo_panel_block(env: dict) -> str | None:
@@ -109,7 +132,9 @@ def _forex_reconciled_book(env: dict) -> tuple[list, list] | None:
 def risk_check(signal, account, positions, open_orders, fx, env):
     reasons=[]
     flags = fetch_control_flags()
-    cap, per_trade, max_positions = _parallel_usd_limits(flags, signal, env, fx)
+    cap, per_trade, max_positions = _parallel_usd_limits(
+        flags, signal, env, fx, account=account,
+    )
     try:
         entry, stop, target = (amount(signal[k]) for k in ('entry','stop','target'))
         qty=signal['quantity']

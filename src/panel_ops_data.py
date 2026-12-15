@@ -2363,12 +2363,12 @@ _NATIVE_STRATEGY_PANEL: dict[str, dict[str, Any]] = {
     'momentum': {
         'sides': ('buy', 'sell'),
         'markets': ('US_EQUITY',),
-        'scan_note': 'Candidatos do radar do dia (intraday US).',
+        'scan_note': 'Universo = candidatos DAY_SYMBOLS do radar do dia (N96); barras intraday US.',
     },
     'ta_barato': {
         'sides': ('buy', 'sell'),
-        'markets': ('US_EQUITY', 'B3_EQUITY', 'CRYPTO'),
-        'scan_note': 'Universo TimesFM; venda só enfileira em US_EQUITY.',
+        'markets': ('US_EQUITY',),
+        'scan_note': 'Como TimesFM enqueue: só US_EQUITY (outros mercados não entram na fila).',
     },
     'mean_reversion': {
         'sides': ('buy', 'sell'),
@@ -2399,6 +2399,12 @@ def _env_tri_state(env: dict[str, str], key: str) -> str:
     if raw in ('false', '0', 'no'):
         return 'off'
     return 'absent'
+
+
+def _live_trading_display(env: dict[str, str]) -> str:
+    if 'LIVE_TRADING_ENABLED' not in env or not str(env.get('LIVE_TRADING_ENABLED', '')).strip():
+        return 'off (padrão)'
+    return _env_tri_state(env, 'LIVE_TRADING_ENABLED')
 
 
 def _paper_ack_state(env: dict[str, str]) -> str:
@@ -2487,7 +2493,7 @@ def _strategy_blocker_label(
 def _paper_switch_rows(env: dict[str, str], settings: dict[str, Any], flags: dict[str, Any] | None) -> list[dict[str, str]]:
     flags = flags or {}
     rows = [
-        ('LIVE_TRADING_ENABLED', _env_tri_state(env, 'LIVE_TRADING_ENABLED')),
+        ('LIVE_TRADING_ENABLED', _live_trading_display(env)),
         ('PAPER_EXECUTION_ENABLED', _env_tri_state(env, 'PAPER_EXECUTION_ENABLED')),
         ('PAPER_SIGNAL_AUTO_ENABLED', _env_tri_state(env, 'PAPER_SIGNAL_AUTO_ENABLED')),
         ('PAPER_SIGNAL_ACCOUNT_ACK', _paper_ack_state(env)),
@@ -2540,7 +2546,7 @@ def paper_readiness(
         shorting_note = None
     snap = _native_snapshot_panel(Path(root), now=now) if root is not None else {'status': 'unknown'}
     return {
-        'live_trading_enabled': _env_tri_state(env, 'LIVE_TRADING_ENABLED'),
+        'live_trading_enabled': _live_trading_display(env),
         'broker_auto_allowed': broker_auto_allowed(env),
         'switches': _paper_switch_rows(env, settings, flags),
         'market_short_limit_pt': (

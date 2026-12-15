@@ -58,8 +58,9 @@ class PaperReadinessTests(unittest.TestCase):
         ready = paper_readiness({}, _catalog(), _settings(), None, now=NOW)
         html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready})
         self.assertIn('INVALID_TICKET', html)
-        self.assertIn('B3_EQUITY', html)
         self.assertIn('só compra', html)
+        by_key = {row['strategy_key']: row for row in ready['strategies']}
+        self.assertEqual(by_key['ta_barato']['markets'], ['US_EQUITY'])
 
     def test_shorting_from_audit_file_or_explicit_absence(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,8 +88,10 @@ class PaperReadinessTests(unittest.TestCase):
             now=NOW,
         )
         self.assertEqual(ready['live_trading_enabled'], 'off')
-        html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready})
-        self.assertIn('off', html)
+        ready_absent = paper_readiness({}, _catalog(), _settings(), None, now=NOW)
+        self.assertEqual(ready_absent['live_trading_enabled'], 'off (padrão)')
+        html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready_absent})
+        self.assertIn('padrão', html)
 
     def test_no_env_write_control(self):
         self.assertNotIn('process.env', _STRATEGY_PHASE_CONTROL_SCRIPT)

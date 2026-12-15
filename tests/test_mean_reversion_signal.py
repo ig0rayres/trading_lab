@@ -119,6 +119,43 @@ class MeanReversionSignalTests(unittest.TestCase):
             ('STRUCTURE_PARAMS_UNSET', 'STRUCTURE_ZIGZAG_M_UNSET', 'STRUCTURE_ATR_K_UNSET'),
         )
 
+    def test_sell_blocked_when_rsi_not_above_70(self):
+        closes = _long_closes()
+        out = build_mean_reversion_ticket(
+            daily_closes=closes,
+            structure_bars=_structure_bars(),
+            side='sell',
+            operation_params=_operation_params(),
+            scanner=self.scanner,
+        )
+        self.assertFalse(out.get('ok'))
+        self.assertEqual(out.get('reason'), 'NO_SIGNAL')
+
+    def test_sell_blocked_when_last_close_not_down(self):
+        closes = _short_closes()
+        closes[-1] = closes[-2] + 0.5
+        out = build_mean_reversion_ticket(
+            daily_closes=closes,
+            structure_bars=_structure_bars(),
+            side='sell',
+            operation_params=_operation_params(),
+            scanner=self.scanner,
+        )
+        self.assertFalse(out.get('ok'))
+        self.assertEqual(out.get('reason'), 'NO_SIGNAL')
+
+    def test_buy_blocked_without_oversold_bounce(self):
+        closes = _short_closes()
+        out = build_mean_reversion_ticket(
+            daily_closes=closes,
+            structure_bars=_structure_bars(),
+            side='buy',
+            operation_params=_operation_params(),
+            scanner=self.scanner,
+        )
+        self.assertFalse(out.get('ok'))
+        self.assertEqual(out.get('reason'), 'NO_SIGNAL')
+
     def test_module_does_not_define_local_rsi(self):
         path = Path(__file__).resolve().parents[1] / 'src' / 'mean_reversion.py'
         text = path.read_text(encoding='utf-8')

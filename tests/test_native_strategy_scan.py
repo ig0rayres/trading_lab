@@ -27,7 +27,22 @@ def _upstream_ready() -> bool:
 
 NOW_US = datetime(2026, 10, 20, 17, 0, tzinfo=timezone.utc)
 NOW_WEEKEND = datetime(2026, 10, 18, 17, 0, tzinfo=timezone.utc)
-SECRET = 's' * 32
+SECRET = 's' * 24
+PAPER_PHASES = {
+    'momentum': 'paper_limited',
+    'ta_barato': 'paper_limited',
+    'mean_reversion': 'paper_limited',
+}
+
+
+def _submit_once(root: Path, *, env: dict[str, str] | None = None, **kwargs):
+    phases = kwargs.pop('strategy_phases', PAPER_PHASES)
+    merged_env = {**os.environ}
+    if env:
+        merged_env.update(env)
+    with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+        with patch.dict(os.environ, merged_env, clear=True):
+            return run_once(root, strategy_phases=phases, **kwargs)
 
 
 def _momentum_long_opp() -> dict:
@@ -123,20 +138,11 @@ class NativeStrategyScanTests(unittest.TestCase):
         self._tmp.cleanup()
 
     def _run(self, **kwargs):
-        phases = kwargs.pop(
-            'strategy_phases',
-            {'momentum': 'paper_limited', 'ta_barato': 'paper_limited', 'mean_reversion': 'paper_limited'},
-        )
-        return run_once(
-            self.root,
-            submit=True,
-            now=kwargs.pop('now', NOW_US),
-            queue_dir=self.queue,
-            strategy_phases=phases,
-            opportunities=kwargs.pop('opportunities', None),
-            size_fn=kwargs.pop('size_fn', lambda _opp, _fx: (1, None)),
-            **kwargs,
-        )
+        kwargs.setdefault('now', NOW_US)
+        kwargs.setdefault('submit', True)
+        kwargs.setdefault('queue_dir', self.queue)
+        kwargs.setdefault('size_fn', lambda _opp, _fx: (1, None))
+        return _submit_once(self.root, env=self.env, **kwargs)
 
     def test_shadow_phase_does_not_write_queue(self):
         with patch.dict(os.environ, self.env, clear=False):
@@ -184,24 +190,114 @@ class NativeStrategyScanTests(unittest.TestCase):
         reasons = {row['reason'] for row in out.get('skipped', [])}
         self.assertIn('OUTSIDE_SIGNAL_SESSION', reasons)
 
-    def test_fetch_is_injected(self):
+    def test_missing_intraday_bars_no_fetch_data_unavailable(self):
         from original import load_original
 
         exit_mod = load_original().exit
         fetch = MagicMock(return_value=_momentum_fixture())
         report = {'candidates': [{'symbol': 'AAPL', 'intraday_bars': []}]}
         with patch.dict(os.environ, self.env, clear=False):
-            nss.collect_opportunities(
+            _opps, errors = nss.collect_opportunities_bundle(
                 self.root,
                 now=NOW_US,
-                momentum_fetch=fetch,
                 exit_mod=exit_mod,
                 day_report=report,
                 bars_for=lambda _m, _s: (None, 'INJECTED_SKIP'),
                 opportunity_bars=lambda _m, _s: (None, False, 'INJECTED_SKIP'),
-                daily_fetch=lambda _s, _n: [],
+                daily_series=lambda _s, _n: [],
             )
-        fetch.assert_called()
+        fetch.assert_not_called()
+        self.assertEqual(_opps, [])
+        self.assertIn('DATA_UNAVAILABLE', {row['reason'] for row in errors})
+
+    def test_enqueue_uses_tv_queue_dir_default(self):
+        tv_queue = self.root / 'webhooks' / 'pending'
+        tv_queue.mkdir(parents=True)
+        nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=NOW_US)
+        out = _submit_once(
+            self.root,
+            env={**self.env, 'TV_QUEUE_DIR': str(tv_queue)},
+            submit=True,
+            now=NOW_US,
+        )
+        self.assertEqual(out['enqueued'], 1)
+        self.assertEqual(len(list(tv_queue.glob('*.json'))), 1)
+
+    def test_db_shadow_phase_blocks_without_inline_phases(self):
+        opp = _momentum_long_opp()
+        opp['bar_key'] = 'stable-bar-key'
+        with patch('strategy_catalog.resolve_strategy_phase', return_value='shadow'):
+            out = _submit_once(
+                self.root,
+                env={**self.env, 'LEDGER_DATABASE_URL': 'postgres://test'},
+                submit=True,
+                now=NOW_US,
+                opportunities=[opp],
+                strategy_phases={},
+            )
+        self.assertEqual(out['enqueued'], 0)
+        reasons = {row['reason'] for row in out.get('skipped', [])}
+        self.assertIn('STRATEGY_PHASE_BLOCKED', reasons)
+
+    def test_momentum_previous_session_not_emitted(self):
+        from original import load_original
+
+        exit_mod = load_original().exit
+        stale_day = '2026-10-19'
+        raw = []
+        for k, c in enumerate([100, 101, 102, 103, 104, 105, 104, 103, 102, 101, 100, 99]):
+            raw.append({'day': stale_day, 'time': f'10:{k:02d}', 'open': c, 'high': c + 1, 'low': c - 1, 'close': c, 'volume': 200})
+        report = {'candidates': [{'symbol': 'AAPL', 'intraday_bars': raw}]}
+        with patch.dict(os.environ, self.env, clear=False):
+            opps, _errors = nss.collect_opportunities_bundle(
+                self.root,
+                now=NOW_US,
+                exit_mod=exit_mod,
+                day_report=report,
+                opportunity_bars=lambda _m, _s: (None, False, 'SKIP'),
+                daily_series=lambda _s, _n: [],
+                bars_for=lambda _m, _s: (None, 'SKIP'),
+            )
+        self.assertFalse(any(row.get('strategy_key') == 'momentum' for row in opps))
+
+    def test_same_signal_two_submit_cycles_one_enqueue(self):
+        opp = _momentum_long_opp()
+        opp['bar_key'] = '2026-10-20T13:00:00-04:00'
+        nss.persist_opportunities_snapshot(self.root, [opp], now=NOW_US)
+        env = {**self.env, 'TV_QUEUE_DIR': str(self.queue)}
+        first = _submit_once(
+            self.root,
+            env=env,
+            submit=True,
+            now=NOW_US,
+            queue_dir=self.queue,
+            strategy_phases={'momentum': 'paper_limited'},
+        )
+        second = _submit_once(
+            self.root,
+            env=env,
+            submit=True,
+            now=NOW_US,
+            queue_dir=self.queue,
+            strategy_phases={'momentum': 'paper_limited'},
+        )
+        self.assertEqual(first['enqueued'], 1)
+        self.assertEqual(second['enqueued'], 0)
+        self.assertEqual(len(list(self.queue.glob('*.json'))), 1)
+
+    def test_dedupe_prunes_old_ids_keeps_recent(self):
+        now = NOW_US
+        old = now - timedelta(days=3)
+        entries = [{'signal_id': f'native-momentum-AAPL-b-old{i}', 'recorded_utc': old.isoformat()} for i in range(600)]
+        entries.extend(
+            {'signal_id': f'native-momentum-ZZZ-b-today{i}', 'recorded_utc': now.isoformat()}
+            for i in range(5)
+        )
+        nss._persist_dedupe(self.root, entries, now=now)
+        loaded = nss._load_dedupe_entries(self.root)
+        kept = {row['signal_id'] for row in loaded}
+        self.assertTrue(all('today' in sid or 'ZZZ' in sid for sid in kept))
+        self.assertEqual(len(kept), 5)
 
     def test_quality_unverified_blocks_ta_barato_collect(self):
         from original import load_original
@@ -216,12 +312,11 @@ class NativeStrategyScanTests(unittest.TestCase):
             opps = nss.collect_opportunities(
                 self.root,
                 now=NOW_US,
-                momentum_fetch=MagicMock(return_value=[]),
                 exit_mod=exit_mod,
                 day_report={'candidates': []},
                 opportunity_bars=opp_bars,
                 bars_for=lambda _m, _s: ([{'h': 1.0, 'l': 0.5, 'c': 0.8}] * 8, None),
-                daily_fetch=lambda _s, _n: [],
+                daily_series=lambda _s, _n: [],
             )
         self.assertFalse(any(row.get('strategy_key') == 'ta_barato' for row in opps))
         screen = inspect(
@@ -293,29 +388,41 @@ class NativeStrategyScanTests(unittest.TestCase):
         nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=NOW_US)
         collect = MagicMock()
         fetch_live = MagicMock()
-        with patch.dict(os.environ, self.env, clear=False):
-            with patch.object(nss, 'collect_opportunities', collect):
-                with patch('day_radar.fetch_live', fetch_live):
-                    out = run_once(
-                        self.root,
-                        submit=True,
-                        now=NOW_US,
-                        queue_dir=self.queue,
-                    )
+        with patch.object(nss, 'collect_opportunities', collect):
+            with patch('day_radar.fetch_live', fetch_live):
+                out = _submit_once(
+                    self.root,
+                    env=self.env,
+                    submit=True,
+                    now=NOW_US,
+                    queue_dir=self.queue,
+                )
         collect.assert_not_called()
         fetch_live.assert_not_called()
         self.assertEqual(out['enqueued'], 1)
 
     def test_submit_rejects_stale_snapshot(self):
-        stale = NOW_US - timedelta(seconds=901)
+        stale = NOW_US - timedelta(seconds=1801)
         nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=stale)
-        with patch.dict(os.environ, {**self.env, 'DAY_RADAR_INTERVAL_SEC': '900'}, clear=False):
-            out = run_once(
-                self.root,
-                submit=True,
-                now=NOW_US,
-                queue_dir=self.queue,
-            )
+        out = _submit_once(
+            self.root,
+            env={**self.env, 'DAY_RADAR_INTERVAL_SEC': '900'},
+            submit=True,
+            now=NOW_US,
+            queue_dir=self.queue,
+        )
         self.assertEqual(out['status'], 'BLOCKED')
         self.assertEqual(out['reject_code'], 'SNAPSHOT_STALE_OR_MISSING')
         self.assertEqual(out['enqueued'], 0)
+
+    def test_submit_accepts_snapshot_within_2x_interval(self):
+        aged = NOW_US - timedelta(seconds=1799)
+        nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=aged)
+        out = _submit_once(
+            self.root,
+            env={**self.env, 'DAY_RADAR_INTERVAL_SEC': '900'},
+            submit=True,
+            now=NOW_US,
+            queue_dir=self.queue,
+        )
+        self.assertEqual(out['enqueued'], 1)

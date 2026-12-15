@@ -54,6 +54,62 @@ class RiskControlFlagsTest(unittest.TestCase):
         self.assertFalse(ok)
         self.assertEqual(reason, 'DEMO_OPERATION_OFF')
 
+    @staticmethod
+    def _production_flags() -> dict:
+        return {
+            'capital_cents': 500_000,
+            'max_risk_per_trade_cents': 5_000,
+            'max_daily_loss_cents': 20_000,
+            'max_weekly_loss_cents': 50_000,
+            'max_aggregate_risk_cents': 20_000,
+            'max_open_positions': 3,
+            'prodigy_risk_cents': 2_000,
+            'risk_pct': 3,
+        }
+
+    def test_us_paper_limits_with_broker_equity(self):
+        view = rcf.us_paper_limits(
+            self._production_flags(),
+            Decimal('5'),
+            equity_usd=5000,
+        )
+        self.assertEqual(view['capital_usd'], Decimal('5000'))
+        self.assertEqual(view['capital_source'], 'broker_equity')
+        self.assertEqual(view['max_loss_per_trade_usd'], Decimal('10'))
+        self.assertEqual(view['max_daily_loss_usd'], Decimal('40'))
+        self.assertEqual(view['max_weekly_loss_usd'], Decimal('100'))
+        self.assertEqual(view['max_aggregate_risk_usd'], Decimal('40'))
+        self.assertEqual(view['prodigy_risk_usd'], Decimal('4'))
+        self.assertEqual(view['max_open_positions'], 3)
+
+    def test_us_paper_limits_explicit_capital_without_equity(self):
+        view = rcf.us_paper_limits(self._production_flags(), Decimal('5'))
+        self.assertEqual(view['capital_usd'], Decimal('1000'))
+        self.assertEqual(view['capital_source'], 'explicit_fallback')
+        self.assertEqual(view['max_loss_per_trade_usd'], Decimal('10'))
+        self.assertEqual(view['max_daily_loss_usd'], Decimal('40'))
+
+    def test_us_paper_limits_ignores_risk_pct_in_flags(self):
+        flags = self._production_flags()
+        flags['risk_pct'] = 99
+        with_equity = rcf.us_paper_limits(flags, Decimal('5'), equity_usd=5000)
+        without_pct = rcf.us_paper_limits(
+            {k: v for k, v in flags.items() if k != 'risk_pct'},
+            Decimal('5'),
+            equity_usd=5000,
+        )
+        self.assertEqual(
+            with_equity['max_loss_per_trade_usd'],
+            without_pct['max_loss_per_trade_usd'],
+        )
+
+    def test_us_paper_limits_rejects_non_positive_fx(self):
+        flags = self._production_flags()
+        for bad in (None, Decimal('0'), Decimal('-1'), 0):
+            with self.subTest(fx=bad):
+                with self.assertRaises(ValueError):
+                    rcf.us_paper_limits(flags, bad)  # type: ignore[arg-type]
+
 
 if __name__ == '__main__':
     unittest.main()

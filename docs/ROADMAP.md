@@ -9168,22 +9168,22 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Depende de | Arquivos |
 |--------|---------|--------|------------|----------|
-| [ ] | P | N101.0 Registrar a base e o reuso | — | `docs/.briefs/N101-GIT-FIRST-REUSE.md` |
-| [ ] | M | N101.1 Centralizar a leitura dos limites em dólar | N101.0 | `src/risk_control_flags.py`, `tests/test_risk_control_flags.py` |
-| [ ] | M | N101.2 Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite | N101.1 | `src/gate_b_risk.py`, `src/operation_params.py`, `tests/test_gate_b_risk.py`, `tests/test_operation_params.py` |
-| [ ] | M | N101.3 Fazer o corredor paper ler o mesmo limite | N101.1 | `src/signal_paper_runner.py`, `tests/test_signal_paper_runner.py` |
-| [ ] | M | N101.4 Exigir a senha do painel | N101.0 | `src/dashboard_login.py`, `src/v4_web_dashboard.py`, `tests/test_dashboard_login.py`, `tests/test_v4_web_dashboard.py` |
-| [ ] | M | N101.5 Montar no painel os dados que hoje ficam no disco | N101.1 | `src/panel_ops_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
-| [ ] | P | N101.6 Diagnosticar a auditoria de venda americana | — | `docs/.briefs/N101-short-audit.md` |
-| [ ] | M | N101.7 Regravar a auditoria paper em cada volta do laço | N101.6 | `scripts/v4_ops_main.sh`, `tests/test_v4_ops_layout.py` |
-| [ ] | P | N101.8 Diagnosticar a lista nativa vazia | — | `docs/.briefs/N101-native-zero.md` |
-| [ ] | P | N101.9 Diagnosticar o webhook e o TradingView | — | `docs/.briefs/N101-webhook-tv.md` |
-| [ ] | M | N101.10 Mostrar qual chamada da Collective2 devolveu 403 | N101.0 | `src/c2_signal_feed.py`, `src/c2_demo_ingest.py`, `tests/test_c2_signal_feed.py`, `tests/test_c2_demo_ingest.py` |
-| [ ] | P | N101.11 Diagnosticar a ordem que ficou na fila | — | `docs/.briefs/N101-queued-intent.md` |
-| [ ] | M | N101.12 Gravar os limites em dólar pelo caminho que já audita | N101.1, N101.4 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
-| [ ] | M | N101.13 Mostrar limites, fila, venda e o funil na página | N101.5, N101.12 | `src/panel_ops_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
-| [ ] | P | N101.14 Escrever o roteiro do que só o operador faz | N101.6, N101.8, N101.9, N101.11 | `docs/PAPER-UNBLOCK-OPERATOR.md` |
-| [ ] | P | N101.15 Rodar a suíte sem rede | N101.2, N101.3, N101.7, N101.10, N101.13 | nenhum arquivo de produto |
+| [x] | P | N101.0 Registrar a base e o reuso | — | `docs/.briefs/N101-GIT-FIRST-REUSE.md` |
+| [x] | M | N101.1 Centralizar a leitura dos limites em dólar | N101.0 | `src/risk_control_flags.py`, `tests/test_risk_control_flags.py` |
+| [x] | M | N101.2 Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite | N101.1 | `src/gate_b_risk.py`, `src/operation_params.py`, `tests/test_gate_b_risk.py`, `tests/test_operation_params.py` |
+| [x] | M | N101.3 Fazer o corredor paper ler o mesmo limite | N101.1 | `src/signal_paper_runner.py`, `tests/test_signal_paper_runner.py` |
+| [x] | M | N101.4 Exigir a senha do painel | N101.0 | `src/dashboard_login.py`, `src/v4_web_dashboard.py`, `tests/test_dashboard_login.py`, `tests/test_v4_web_dashboard.py` |
+| [x] | M | N101.5 Montar no painel os dados que hoje ficam no disco | N101.1 | `src/panel_ops_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
+| [x] | P | N101.6 Diagnosticar a auditoria de venda americana | — | `docs/.briefs/N101-short-audit.md` |
+| [x] | M | N101.7 Regravar a auditoria paper em cada volta do laço | N101.6 | `scripts/v4_ops_main.sh`, `tests/test_v4_ops_layout.py` |
+| [x] | P | N101.8 Diagnosticar a lista nativa vazia | — | `docs/.briefs/N101-native-zero.md` |
+| [x] | P | N101.9 Diagnosticar o webhook e o TradingView | — | `docs/.briefs/N101-webhook-tv.md` |
+| [x] | M | N101.10 Mostrar qual chamada da Collective2 devolveu 403 | N101.0 | `src/c2_signal_feed.py`, `src/c2_demo_ingest.py`, `tests/test_c2_signal_feed.py`, `tests/test_c2_demo_ingest.py` |
+| [x] | P | N101.11 Diagnosticar a ordem que ficou na fila | — | `docs/.briefs/N101-queued-intent.md` |
+| [x] | M | N101.12 Gravar os limites em dólar pelo caminho que já audita | N101.1, N101.4 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
+| [x] | M | N101.13 Mostrar limites, fila, venda e o funil na página | N101.5, N101.12 | `src/panel_ops_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
+| [x] | P | N101.14 Escrever o roteiro do que só o operador faz | N101.6, N101.8, N101.9, N101.11 | `docs/PAPER-UNBLOCK-OPERATOR.md` |
+| [x] | P | N101.15 Rodar a suíte sem rede | N101.2, N101.3, N101.7, N101.10, N101.13 | nenhum arquivo de produto |
 
 Ondas (arquivos disjuntos na mesma onda): 0 = N101.0, N101.6, N101.8, N101.9, N101.11. 1 = N101.1, N101.4, N101.7, N101.10. 2 = N101.2, N101.3, N101.5, N101.12, N101.14. 3 = N101.13. 4 = N101.15.
 

@@ -21,6 +21,7 @@ ALLOWED_KEYS = {'symbol','side','asset_class','event_id','primary_source_url',
                 'event_verified_at_utc','price_observed_at_utc','entry','stop','target',
                 'quantity','event_verified','reaction_confirmed','news_first'}
 LOG = Path('/app/reports/paper/submissions.jsonl')
+OPERATOR_LEVELS_SOURCE = 'operator_ticket'
 
 
 def _min_reward_risk() -> float:
@@ -64,8 +65,10 @@ def _operation_bracket_caps_gate(
 ) -> list[str]:
     reasons: list[str] = []
     side = str(t.get('side') or 'buy').lower()
-    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
-        reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
+    if side not in ('buy', 'sell'):
+        reasons.append('INVALID_SIDE')
+    if t.get('asset_class') != 'us_equity':
+        reasons.append('UNSUPPORTED_ASSET')
     if normalize_us_symbol(str(t.get('symbol', ''))) is None:
         reasons.append('INVALID_SYMBOL')
     try:
@@ -119,8 +122,10 @@ def ticket_gate(t, fx, now=None, dashboard_root: Path | None = None):
     if t.get('news_first') is not True or t.get('event_verified') is not True or t.get('reaction_confirmed') is not True:
         reasons.append('NEWS_OR_REACTION_NOT_VERIFIED')
     side = str(t.get('side') or 'buy').lower()
-    if side not in ('buy', 'sell') or t.get('asset_class') != 'us_equity':
-        reasons.append('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED')
+    if side not in ('buy', 'sell'):
+        reasons.append('INVALID_SIDE')
+    if t.get('asset_class') != 'us_equity':
+        reasons.append('UNSUPPORTED_ASSET')
     if normalize_us_symbol(str(t.get('symbol', ''))) is None:
         reasons.append('INVALID_SYMBOL')
     if not str(t.get('event_id','')).strip() or not str(t.get('primary_source_url','')).startswith('https://'):
@@ -211,10 +216,10 @@ def process(t,env,confirm=None,opener=urlopen,now=None,log=LOG):
         return {'status':'BLOCKED','reasons':reasons,'fingerprint':fp,'orders_sent':0}
     if env.get('PAPER_EXECUTION_ENABLED','false').lower()!='true':
         return {'status':'PREVIEW_ONLY','reason':'PAPER_EXECUTION_ENABLED_NOT_TRUE','fingerprint':fp,
-                'order_preview':order_body(t,fp),'orders_sent':0}
+                'order_preview':order_body(t,fp),'levels_source':OPERATOR_LEVELS_SOURCE,'orders_sent':0}
     if confirm!=fp:
         return {'status':'AWAITING_ORDER_SPECIFIC_APPROVAL','fingerprint':fp,
-                'order_preview':order_body(t,fp),'orders_sent':0}
+                'order_preview':order_body(t,fp),'levels_source':OPERATOR_LEVELS_SOURCE,'orders_sent':0}
     # Fetch and recheck live Paper account directly before submission.
     try:
         a=get_json('/v2/account',env,opener)
@@ -228,10 +233,11 @@ def process(t,env,confirm=None,opener=urlopen,now=None,log=LOG):
         log.parent.mkdir(parents=True,exist_ok=True)
         response=send_paper(order_body(t,fp),env,opener)
         record={'fingerprint':fp,'at':datetime.now(timezone.utc).isoformat(),
-                'broker_id':response.get('id'),'client_order_id':'nf-'+fp,'status':response.get('status')}
+                'broker_id':response.get('id'),'client_order_id':'nf-'+fp,'status':response.get('status'),
+                'levels_source':OPERATOR_LEVELS_SOURCE}
         with log.open('a') as handle:handle.write(json.dumps(record)+'\n')
         return {'status':'PAPER_SUBMITTED','broker_id':response.get('id'),'fingerprint':fp,
-                'orders_sent':1,'broker_status':response.get('status')}
+                'orders_sent':1,'broker_status':response.get('status'),'levels_source':OPERATOR_LEVELS_SOURCE}
     except Exception as exc:
         # A timed out POST may have been accepted. Never automatically retry it.
         return {'status':'UNKNOWN_BROKER_STATE_DO_NOT_RETRY','error_type':type(exc).__name__,

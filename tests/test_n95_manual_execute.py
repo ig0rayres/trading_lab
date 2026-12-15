@@ -125,6 +125,7 @@ class N95ManualEnqueueTests(unittest.TestCase):
             q = _seed_root(root, snap)
             intel = root / 'intelligence'
             op_payload = {
+                'structure_detector': 'fractal',
                 'structure_pivot_bars': 24,
                 'structure_atr_k': 1.0,
                 'structure_queue_enabled': True,

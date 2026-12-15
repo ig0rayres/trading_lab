@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Minimal multi-market research lab. No broker, no live trading, stdlib only.
+"""Minimal multi-market research lab. No broker, no live trading. Stdlib only, except the
+momentum stop, which reuses structural_levels and upstream trader-exit atr_of.
 CSV: timestamp,open,high,low,close,volume,session (session=YYYY-MM-DD exchange-local).
 Bars in chronological order; timestamps ISO 8601; timestamps should have timezone offsets.
 Signals use fully closed bar i and enter at next bar open. Never trades across sessions.
@@ -36,9 +37,31 @@ def signal(strategy,session,i):
         return closes[i]>vwap(i) and closes[i-1]<=vwap(i-1)
     raise ValueError(strategy)
 
-def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5):
+# Momentum stop (operator decision 2026-12-14, F-035): last ZigZag swing low below entry
+# minus K x ATR, reversal threshold M x ATR; ATR is upstream trader-exit atr_of.
+MOMENTUM_ZIGZAG_M=2.0
+MOMENTUM_ATR_K=1.0
+
+def momentum_structural_stop(history,entry,exit_mod):
+    """Stop from bars up to the signal bar only. Returns (stop, None) or (None, reason)."""
+    from structural_levels import structure_levels_zigzag
+    hl=[{'h':b['high'],'l':b['low'],'c':b['close']} for b in history]
+    if len(hl)<2:return None,'NO_STRUCTURE_BARS'
+    atr,_=exit_mod.atr_of(hl,exit_mod.ATR_BARS)
+    if not atr or atr<=0:return None,'NO_ATR'
+    out=structure_levels_zigzag(hl,side='buy',entry=entry,threshold=MOMENTUM_ZIGZAG_M*atr,atr_k=MOMENTUM_ATR_K,atr=atr)
+    if out.reason:return None,out.reason
+    if out.stop is None or not 0<out.stop<entry:return None,'STOP_NOT_BELOW_ENTRY'
+    return out.stop,None
+
+def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5,exit_mod=None,refusals=None):
+    """stop_pct applies to orb/vwap only; momentum uses momentum_structural_stop (no percent)."""
     sessions={}
     for b in bars:sessions.setdefault(b['session'],[]).append(b)
+    if strategy=='momentum' and exit_mod is None:
+        from original import load_original
+        exit_mod=load_original().exit
+    position={id(b):k for k,b in enumerate(bars)}
     trades=[]
     for day,ss in sorted(sessions.items()):
         if len(ss)<12:continue
@@ -46,7 +69,15 @@ def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5)
         for i in range(5,len(ss)-2):
             if not signal(strategy,ss,i):continue
             entry=ss[i+1]['open']*(1+slippage_bps/10000)
-            stop=entry*(1-stop_pct); target=entry*(1+stop_pct*target_r)
+            if strategy=='momentum':
+                stop,reason=momentum_structural_stop(bars[:position[id(ss[i])]+1],entry,exit_mod)
+                if reason:
+                    if refusals is not None:refusals.append({'session':day,'signal':ss[i]['timestamp'],'reason':reason})
+                    continue
+                risk_frac=(entry-stop)/entry
+            else:
+                risk_frac=stop_pct;stop=entry*(1-stop_pct)
+            target=entry+(entry-stop)*target_r
             out=None;exit_at=None
             for j in range(i+1,len(ss)):
                 b=ss[j]
@@ -56,7 +87,7 @@ def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5)
             if out is None:out=ss[-1]['close'];exit_at=len(ss)-1
             exit_price=out*(1-slippage_bps/10000)
             net_pct=(exit_price-entry)/entry-(2*fee_bps/10000)
-            trades.append({'session':day,'strategy':strategy,'signal':ss[i]['timestamp'],'entry':entry,'exit':exit_price,'net_pct':net_pct*100,'r':net_pct/stop_pct,'exit_time':ss[exit_at]['timestamp']})
+            trades.append({'session':day,'strategy':strategy,'signal':ss[i]['timestamp'],'entry':entry,'exit':exit_price,'net_pct':net_pct*100,'r':net_pct/risk_frac,'exit_time':ss[exit_at]['timestamp']})
             break
     return trades
 
@@ -75,10 +106,16 @@ def run(path,output,fees,slippage):
     train=set(dates[:cut]);test=set(dates[cut:]);output=Path(output);output.mkdir(parents=True,exist_ok=True)
     result={'disclaimer':'Research only. No brokerage integration. CSV data quality and costs must be validated before financial conclusions.', 'source':str(path),'sessions':len(dates),'train_sessions':len(train),'test_sessions':len(test),'cost_assumptions':{'fee_bps_per_side':fees,'slippage_bps_per_side':slippage},'strategies':{}}
     for strat in ('orb','vwap','momentum'):
-        a=simulate([b for b in bars if b['session'] in train],strat,fees,slippage)
-        b=simulate([b for b in bars if b['session'] in test],strat,fees,slippage)
+        refused=[]
+        a=simulate([b for b in bars if b['session'] in train],strat,fees,slippage,refusals=refused)
+        b=simulate([b for b in bars if b['session'] in test],strat,fees,slippage,refusals=refused)
         stressed=simulate([x for x in bars if x['session'] in test],strat,fees*2,slippage*2)
         result['strategies'][strat]={'train':report(a),'test':report(b),'test_costs_x2':report(stressed),'decision':'INSUFFICIENT_EVIDENCE' if len(b)<100 else ('RESEARCH_CANDIDATE' if report(b)['mean_net_pct']>0 and report(stressed)['mean_net_pct']>0 else 'REJECT')}
+        if strat=='momentum':
+            counts={}
+            for r in refused:counts[r['reason']]=counts.get(r['reason'],0)+1
+            result['strategies'][strat]['stop_rule']='zigzag_swing_low_minus_k_atr'
+            result['strategies'][strat]['refusals']=counts
         with open(output/(strat+'_trades.csv'),'w',newline='') as f:
             w=csv.DictWriter(f,fieldnames=['session','strategy','signal','entry','exit','net_pct','r','exit_time']);w.writeheader();w.writerows(a+b)
     (output/'report.json').write_text(json.dumps(result,indent=2))

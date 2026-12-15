@@ -283,11 +283,17 @@ class PanelTriggerHttpTests(unittest.TestCase):
         finally:
             self._shutdown(server, thread)
 
-    def test_orb_to_paper_limited_is_422(self):
+    def test_orb_to_paper_limited_passes_patch_validation(self):
+        from v4_web_dashboard import validate_strategy_patch
+
+        self.assertIsNone(validate_strategy_patch('orb', {'phase': 'paper_limited'}))
+        self.assertIsNone(validate_strategy_patch('orb', {'phase': 'shadow'}))
+
+    def test_mean_reversion_to_paper_limited_is_422(self):
         server, thread, base, _store = self._server()
         try:
             req = _patch(
-                base + '/api/strategies/orb',
+                base + '/api/strategies/mean_reversion',
                 {'phase': 'paper_limited'},
                 session='op-session-token',
             )

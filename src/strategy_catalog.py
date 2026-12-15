@@ -23,11 +23,11 @@ DEFAULT_PHASE_BY_KEY = {
     'ta_barato': 'research',
     'prodigy_15d': 'research',
     'signal_copy': 'paper_limited',
-    'orb': 'shadow',
+    'orb': 'paper_limited',
     'mean_reversion': 'shadow',
 }
 
-NEVER_PAPER_KEYS = frozenset({'orb', 'mean_reversion'})
+NEVER_PAPER_KEYS = frozenset({'mean_reversion'})
 NON_PAPER_PHASES = frozenset({'research', 'shadow'})
 PAPER_PHASES = frozenset({'paper_limited', 'paper_validated'})
 

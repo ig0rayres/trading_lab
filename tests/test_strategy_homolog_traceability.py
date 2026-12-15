@@ -34,9 +34,9 @@ class StrategyHomologTraceabilityTests(unittest.TestCase):
         for key in NEVER_PAPER_KEYS:
             self.assertEqual(DEFAULT_PHASE_BY_KEY[key], 'shadow')
 
-    def test_signal_copy_only_default_paper_limited(self):
-        paper_limited = [k for k, ph in DEFAULT_PHASE_BY_KEY.items() if ph == 'paper_limited']
-        self.assertEqual(paper_limited, ['signal_copy'])
+    def test_default_paper_limited_keys_are_signal_copy_and_orb(self):
+        paper_limited = sorted(k for k, ph in DEFAULT_PHASE_BY_KEY.items() if ph == 'paper_limited')
+        self.assertEqual(paper_limited, ['orb', 'signal_copy'])
 
     def test_upstream_blocked_not_paper_phases(self):
         for key in UPSTREAM_BLOCKED:

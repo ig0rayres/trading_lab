@@ -125,6 +125,8 @@ def risk_check(signal, account, positions, open_orders, fx, env):
         if type(qty)!=int or qty<1:
             reasons.append('INVALID_TICKET')
         elif side == 'sell' and market == 'US_EQUITY':
+            if account.get('shorting_enabled') is not True:
+                reasons.append('SHORTING_DISABLED')
             if not (stop > entry > 0 and entry > target):
                 reasons.append('INVALID_TICKET')
             else:

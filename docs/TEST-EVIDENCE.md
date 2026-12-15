@@ -243,7 +243,7 @@ LIVE_TRADING_ENABLED=false PYTHONPATH=src python3 -m unittest tests.test_v4_ops_
 | `ta_barato` | research | Idem momentum (fase research) | Bloqueado paper | **blocked upstream** |
 | `prodigy_15d` | research | `tests.test_prodigy_rank`, Gate B phase; runbook N16 | Paper submit 2026-11-03 (NVDA) sem fill; fill Feature 5 fechado via AAPL `signal_copy` | submit ok / fill via AAPL |
 | `signal_copy` | paper_limited | `tests.test_signal_copy`, `tests.test_signal_paper_runner`, `tests.test_paper_gateway_queue` | Paper: AAPL fill 2026-10-29 + posição; MSFT submit sem fill | **fill ok** |
-| `orb` | shadow | `tests.test_strategy_catalog.test_orb_never_paper_even_if_phase_paper`; `tests.test_gate_b_risk.test_orb_not_paper` | Shadow only — **nunca** paper principal | repo ok |
+| `orb` | paper_limited (seed novo, N99.14) | `tests.test_strategy_catalog.test_orb_paper_limited_allowed`; `tests.test_strategy_catalog.test_orb_shadow_blocked`; `tests.test_gate_b_risk.test_orb_shadow_blocked`; `tests.test_n97_4_orb_or_mid_ticket.N9914OrbTicketStrategyKeyTests` | Paper limitado autorizado 2026-12-14; produção muda com comando do operador | repo ok |
 | `mean_reversion` | shadow | `NEVER_PAPER_KEYS` + fase shadow (catálogo) | Shadow only | repo ok |
 
 Comando traceability (N13.4):
@@ -594,3 +594,26 @@ Frente `front/sinais-raw-path`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vend
 Novos módulos cobertos: `tests.test_market_defer`, `tests.test_tradingview_worker`, `TimesFmShortCandidateTests`, `N91PanelLongShortDeferTests`, `test_short_not_shortable_blocks_before_post`.
 
 `rg next_open src/market_defer.py src/tradingview_worker.py` → sem ocorrências. **Não** alegar fill real; HTTP/fila ≠ execução.
+
+## Pacote mestre N99 — build única (2026-12-14)
+
+Branch `feat/zigzag-structure` (contém N98.1–N98.8 e N99). Base `origin/main` `89b739d`. `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill` (pin `3d0f4ef`, igual ao HEAD do GitHub do skill em 2026-12-14).
+
+| Command | Result |
+|---------|--------|
+| `UPSTREAM_DIR=… PYTHONPATH=src python3 -m unittest discover -s tests` | **1113 run, OK** (22 skipped: testes que exigem `LEDGER_DATABASE_URL`/Postgres e numpy) |
+| `git diff origin/main -- src` com grep de `LIVE_TRADING_ENABLED` / `PAPER_EXECUTION_ENABLED` / `PAPER_SIGNAL_AUTO_ENABLED` em linhas adicionadas | nenhuma linha |
+| `git diff origin/main --name-only -- src/original.py vendor` | vazio |
+| `python3 src/lab.py --csv data/SYNTHETIC_SMOKE_ONLY.csv` | roda; momentum com `stop_rule=zigzag_swing_low_minus_k_atr` (dado sintético, não é desempenho) |
+
+Testes novos do pacote: `tests/test_n99_long_short_symmetry.py`, `tests/test_n99_demo_adapter_sell.py`, `tests/test_n99_structure_queue_ready.py`, `N992RunnerShortingTests`, `N993OperatorTicketProducerTests`, `N9914OrbTicketStrategyKeyTests`, `N9913MomentumStructuralStopTests`, `N996TradingViewOriginFilterTests`, `N999LiveCriteriaPersistedCooldownTests`, `OperationRiskBudgetTests` (teto 3%).
+
+Não verificado: fase do `orb` no banco de produção; `shorting_enabled` da conta paper; deploy. Nenhum fill alegado.
+
+## F1 — pós-validação N96 (2026-12-14)
+
+- Comando: `UPSTREAM_DIR=/home/igor/cursor/trading-lab/vendor/day-trader-skill PYTHONPATH=src python3 -m unittest discover -s tests`
+- Resultado: 1128 run, OK, 22 skipped (testes de DB/numpy). Baseline antes da F1: 1113.
+- Commits `21b388e`..`0c7a997` na branch do PR #123. Achados F-036..F-041 em `docs/FINDINGS.md` com os nodeids.
+- Shell do laço do radar conferido em `dash` com `set -eu`: vazio, texto, `0` e negativo → 900 s.
+- Não verificado: comando de início do EasyPanel e `operation_settings.json` de produção. LIVE_TRADING_ENABLED false; PAPER_* off.

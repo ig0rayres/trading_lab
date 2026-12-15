@@ -4,9 +4,24 @@ import os
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
+from day_radar import DEFAULT as DAY_DEFAULT
 from day_radar import run as day_run
 from swing_radar import run as swing_run
 from shadow_journal import capture
+
+
+def _dashboard_root() -> str:
+    return os.getenv('DASHBOARD_ROOT', '/app/reports').rstrip('/')
+
+
+def _dual_day_output() -> str:
+    return f'{_dashboard_root()}/day/dual-daemon.json'
+
+
+def _day_symbol_list():
+    raw = os.getenv('DAY_SYMBOLS', DAY_DEFAULT)
+    return [s.strip().upper() for s in raw.split(',') if s.strip()]
+
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--interval-minutes',type=int,default=30)
@@ -21,7 +36,7 @@ def main():
             if 570<=minute<960 and (time.monotonic()-last_regular>=a.interval_minutes*60):
                 try:
                     swing_run(os.getenv('SWING_SYMBOLS','AAPL,MSFT,NVDA,AMD,GOOGL,AMZN,META,TSLA,AVGO,PLTR,SPY,QQQ'),'/app/reports/swing/latest.json')
-                    result=day_run()
+                    result=day_run(_day_symbol_list(), output=_dual_day_output())
                     print('Day radar:',result['health'],len(result['candidates']),'orders=0',flush=True)
                 except Exception as e:print('Research scan failed:',type(e).__name__,str(e)[:120],flush=True)
                 last_regular=time.monotonic()

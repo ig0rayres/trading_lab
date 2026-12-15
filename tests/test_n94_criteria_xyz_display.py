@@ -201,6 +201,46 @@ class N94PanelAndJournalTests(unittest.TestCase):
         self.assertIn('ORB: não se aplica', html)
         self.assertNotIn('timesfm_agreement:na', html)
 
+    def test_journal_status_portuguese_queued_blocked_deferred(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            wh = root / 'webhooks'
+            wh.mkdir(parents=True)
+
+            def _row(status: str, sid: str) -> dict:
+                return {
+                    'received_at': '2026-01-01T12:00:00+00:00',
+                    'payload': {
+                        'provider': 'tradingview',
+                        'symbol': sid,
+                        'signal_id': sid,
+                    },
+                    'result': {
+                        'status': status,
+                        'timesfm': {
+                            'agreement': 'concorda',
+                            'x': 1,
+                            'y': 1,
+                            'criteria_mode': 'contagem',
+                            'as_of': '2026-01-01T00:00:00+00:00',
+                        },
+                    },
+                }
+
+            rows = [
+                _row('QUEUED', 'q1'),
+                _row('BLOCKED', 'b1'),
+                _row('DEFERRED_UNTIL_OPEN', 'd1'),
+            ]
+            (wh / 'journal.jsonl').write_text(
+                '\n'.join(json.dumps(r) for r in rows),
+                encoding='utf-8',
+            )
+            html = render_signals_page(build_panel_bundle(root, conn_factory=None))
+            self.assertIn('na fila', html)
+            self.assertIn('recusada', html)
+            self.assertIn('adiada para abertura', html)
+
     def test_signals_annotations_new_label_and_legacy_row(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

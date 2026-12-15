@@ -78,9 +78,21 @@ class GateBRiskTest(unittest.TestCase):
         )
         self.assertEqual(d['reject_code'], 'STRATEGY_PHASE_BLOCKED')
 
-    def test_orb_not_paper(self):
+    def test_orb_paper_limited_passes_strategy_gate(self):
         sig = _signal()
         sig['strategy_key'] = 'orb'
+        d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='paper_limited')
+        self.assertNotIn(d.get('reject_code'), ('STRATEGY_NOT_PAPER', 'STRATEGY_PHASE_BLOCKED'))
+
+    def test_orb_shadow_blocked(self):
+        sig = _signal()
+        sig['strategy_key'] = 'orb'
+        d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='shadow')
+        self.assertEqual(d['reject_code'], 'STRATEGY_PHASE_BLOCKED')
+
+    def test_mean_reversion_not_paper(self):
+        sig = _signal()
+        sig['strategy_key'] = 'mean_reversion'
         d = gb.evaluate_signed_signal(sig, fx=self.fx, now=self.now, strategy_phase='paper_limited')
         self.assertEqual(d['reject_code'], 'STRATEGY_NOT_PAPER')
 

@@ -51,10 +51,19 @@ _timesfm_scan_supervisor() {
   done
 }
 
+_day_radar_interval_sec() {
+  local raw="${DAY_RADAR_INTERVAL_SEC:-900}"
+  if [ -z "$raw" ] || ! printf '%s' "$raw" | grep -Eq '^[0-9]+$' || [ "$raw" -eq 0 ]; then
+    printf '%s\n' 900
+  else
+    printf '%s\n' "$raw"
+  fi
+}
+
 _day_radar_supervisor() {
-  interval="${DAY_RADAR_INTERVAL_SEC:-900}"
   root="${DASHBOARD_ROOT:-/app/reports}"
   while true; do
+    interval="$(_day_radar_interval_sec)"
     echo "v4-ops: day-radar (interval ${interval}s)" >&2
     /app/scripts/run.sh day-radar --output "${root}/day/latest.json" || true
     sleep "${interval}"

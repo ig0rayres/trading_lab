@@ -21,6 +21,7 @@ from strategy_catalog import DEFAULT_PHASE_BY_KEY, gate_b_strategy_reject, norma
 PRODIGY_STRATEGY_KEY = 'prodigy_15d'
 TICKET_REQUIRED = frozenset({'symbol', 'side', 'entry', 'stop', 'target', 'quantity'})
 DEFAULT_TTL_SECONDS = 30
+OPERATOR_LEVELS_SOURCE = 'operator_ticket'
 
 
 def _rank_mode_label() -> str:
@@ -85,6 +86,7 @@ def map_rank_to_signal(
         'quantity': int(ticket['quantity']),
         'ttl_seconds': int(ticket.get('ttl_seconds', DEFAULT_TTL_SECONDS)),
         'strategy_key': strategy_key,
+        'levels_source': OPERATOR_LEVELS_SOURCE,
     }
     body['provider_signature'] = sign(body, secret)
     return body, None

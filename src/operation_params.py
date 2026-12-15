@@ -16,16 +16,20 @@ _order_risk_scope: str | None = None
 _SETTINGS_NAME = 'operation_settings.json'
 _DEFAULT_RISK_BRL = Decimal('50')
 _DEFAULT_NOTIONAL_BRL = Decimal('5000')
+RISK_PCT_MAX = 3.0
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     'stop_pct': None,
     'target_r': 2.0,
     'min_reward_risk': 2.0,
     'risk_pct': None,
+    'structure_detector': None,
     'structure_pivot_bars': None,
+    'structure_zigzag_m': None,
     'structure_atr_k': None,
     'structure_queue_enabled': False,
 }
+STRUCTURE_DETECTORS: tuple[str, ...] = ('fractal', 'zigzag')
 _KNOWN_KEYS = frozenset(DEFAULT_SETTINGS)
 
 
@@ -37,7 +41,12 @@ def _settings_path(root: Path) -> Path:
     return _intel_dir(root) / _SETTINGS_NAME
 
 
-def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
+def _maybe_copy_timesfm_stop(
+    root: Path,
+    out: dict[str, Any],
+    *,
+    persist: bool = True,
+) -> dict[str, Any]:
     if out.get('stop_pct') is not None:
         return out
     try:
@@ -53,6 +62,8 @@ def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
         return out
     out = dict(out)
     out['stop_pct'] = stop
+    if not persist:
+        return out
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = {k: out[k] for k in DEFAULT_SETTINGS}
@@ -60,7 +71,53 @@ def _maybe_copy_timesfm_stop(root: Path, out: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def load_settings(root: Path) -> dict[str, Any]:
+def _sanitize_loaded_settings(merged: dict[str, Any]) -> dict[str, Any]:
+    def _risk_pct() -> float | None:
+        val = merged.get('risk_pct')
+        try:
+            return _validate_risk_pct(val)
+        except ValueError as exc:
+            if str(exc) == 'RISK_PCT_ABOVE_MAX':
+                return float(val)  # type: ignore[arg-type]
+            return None
+
+    def _field(key: str, validator) -> Any:
+        try:
+            return validator(merged.get(key))
+        except ValueError:
+            return DEFAULT_SETTINGS[key]
+
+    return {
+        'stop_pct': _field('stop_pct', _validate_stop_pct),
+        'target_r': _field(
+            'target_r',
+            lambda v: _validate_positive(
+                v if v is not None else DEFAULT_SETTINGS['target_r'],
+                'target_r',
+            ),
+        ),
+        'min_reward_risk': _field(
+            'min_reward_risk',
+            lambda v: _validate_positive(
+                v if v is not None else DEFAULT_SETTINGS['min_reward_risk'],
+                'min_reward_risk',
+            ),
+        ),
+        'risk_pct': _risk_pct(),
+        'structure_detector': _field('structure_detector', _validate_structure_detector),
+        'structure_pivot_bars': _field('structure_pivot_bars', _validate_structure_pivot),
+        'structure_zigzag_m': _field('structure_zigzag_m', _validate_structure_zigzag_m),
+        'structure_atr_k': _field('structure_atr_k', _validate_structure_atr_k),
+        'structure_queue_enabled': _field(
+            'structure_queue_enabled',
+            lambda v: _validate_structure_queue(
+                v if v is not None else DEFAULT_SETTINGS['structure_queue_enabled'],
+            ),
+        ),
+    }
+
+
+def load_settings(root: Path, *, persist_timesfm_copy: bool = True) -> dict[str, Any]:
     root = Path(root)
     out = dict(DEFAULT_SETTINGS)
     path = _settings_path(root)
@@ -73,8 +130,9 @@ def load_settings(root: Path) -> dict[str, Any]:
             for key, val in raw.items():
                 if key in _KNOWN_KEYS:
                     out[key] = val
+            return _sanitize_loaded_settings(out)
         return out
-    return _maybe_copy_timesfm_stop(root, out)
+    return _maybe_copy_timesfm_stop(root, out, persist=persist_timesfm_copy)
 
 
 def _reject_non_number(val: Any, code: str) -> float:
@@ -111,7 +169,10 @@ def _validate_positive(val: Any, field: str) -> float:
 def _validate_risk_pct(val: Any) -> float | None:
     if val is None:
         return None
-    return _validate_positive(val, 'risk_pct')
+    num = _validate_positive(val, 'risk_pct')
+    if num > RISK_PCT_MAX:
+        raise ValueError('RISK_PCT_ABOVE_MAX')
+    return num
 
 
 def _validate_structure_pivot(val: Any) -> int | None:
@@ -121,7 +182,7 @@ def _validate_structure_pivot(val: Any) -> int | None:
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')
     try:
         num = int(val)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS') from None
     if num <= 0:
         raise ValueError('INVALID_STRUCTURE_PIVOT_BARS')
@@ -132,6 +193,20 @@ def _validate_structure_atr_k(val: Any) -> float | None:
     if val is None:
         return None
     return _validate_positive(val, 'structure_atr_k')
+
+
+def _validate_structure_detector(val: Any) -> str | None:
+    if val is None:
+        return None
+    if val not in STRUCTURE_DETECTORS:
+        raise ValueError('INVALID_STRUCTURE_DETECTOR')
+    return val
+
+
+def _validate_structure_zigzag_m(val: Any) -> float | None:
+    if val is None:
+        return None
+    return _validate_positive(val, 'structure_zigzag_m')
 
 
 def _validate_structure_queue(val: Any) -> bool:
@@ -146,7 +221,7 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     for key in body:
         if key not in _KNOWN_KEYS:
             raise ValueError('UNKNOWN_FIELD')
-    current = load_settings(root)
+    current = load_settings(root, persist_timesfm_copy=False)
     merged = dict(current)
     for key, val in body.items():
         merged[key] = val
@@ -155,7 +230,9 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         'target_r': _validate_positive(merged.get('target_r', 2.0), 'target_r'),
         'min_reward_risk': _validate_positive(merged.get('min_reward_risk', 2.0), 'min_reward_risk'),
         'risk_pct': _validate_risk_pct(merged.get('risk_pct')),
+        'structure_detector': _validate_structure_detector(merged.get('structure_detector')),
         'structure_pivot_bars': _validate_structure_pivot(merged.get('structure_pivot_bars')),
+        'structure_zigzag_m': _validate_structure_zigzag_m(merged.get('structure_zigzag_m')),
         'structure_atr_k': _validate_structure_atr_k(merged.get('structure_atr_k')),
         'structure_queue_enabled': _validate_structure_queue(
             merged.get('structure_queue_enabled', False),
@@ -259,8 +336,13 @@ def resolve_max_loss_usd(
     equity_brl, err = read_paper_equity_brl(env, use_cache=True)
     if equity_brl is None or err:
         return fixed, {'notes': ['PRINCIPAL_FALLBACK'], 'fallback_codes': ['PRINCIPAL_FALLBACK']}
-    risk_brl = float(equity_brl) * float(risk_pct) / 100.0
-    return float(Decimal(str(risk_brl)) / fx), {}
+    meta: dict[str, Any] = {}
+    pct = float(risk_pct)
+    if pct > RISK_PCT_MAX:
+        pct = RISK_PCT_MAX
+        meta = {'notes': ['RISK_PCT_CLAMPED'], 'fallback_codes': ['RISK_PCT_CLAMPED']}
+    risk_brl = float(equity_brl) * pct / 100.0
+    return float(Decimal(str(risk_brl)) / fx), meta
 
 
 def resolve_notional_cap_usd(

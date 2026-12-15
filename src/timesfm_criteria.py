@@ -152,8 +152,18 @@ def _read_day_report(root: Path | None) -> dict[str, Any] | None:
     return data if isinstance(data, dict) else None
 
 
+def _ny_now() -> datetime:
+    return datetime.now(ZoneInfo('America/New_York'))
+
+
 def _ny_session_today() -> str:
-    return datetime.now(ZoneInfo('America/New_York')).date().isoformat()
+    return _ny_now().date().isoformat()
+
+
+def _orb_quotes_active() -> bool:
+    from day_radar import _quotes_due  # noqa: PLC0415
+
+    return _quotes_due(_ny_now())
 
 
 def _report_session(day_report: dict[str, Any]) -> str | None:
@@ -177,9 +187,15 @@ def _report_session(day_report: dict[str, Any]) -> str | None:
 
 def _orb_na_blockers(blockers: list[Any]) -> bool:
     names = {str(b) for b in blockers if b is not None}
-    if 'OUTSIDE_ORB_WINDOW' in names or 'NOT_A_WEEKDAY' in names:
-        return True
-    return 'MARKET_DATA_UNAVAILABLE' in names
+    na_codes = {
+        'OUTSIDE_ORB_WINDOW',
+        'NOT_A_WEEKDAY',
+        'MARKET_DATA_UNAVAILABLE',
+        'OPENING_BARS_MISSING',
+        'OPENING_BARS_DUPLICATED',
+        'NO_COMPLETED_CONFIRMATION_BAR',
+    }
+    return bool(names & na_codes)
 
 
 def _orb_setup_for_side(cand: dict[str, Any], want: str) -> Any:
@@ -209,6 +225,8 @@ def orb_execution_setup_for_forecast(
     today = session_today if session_today is not None else _ny_session_today()
     report_session = _report_session(day_report)
     if not report_session or report_session != today:
+        return None
+    if not _orb_quotes_active():
         return None
     sym = str(row.get('symbol') or '').upper()
     direction = str(row.get('direction') or 'flat').lower()
@@ -241,6 +259,8 @@ def _orb_status(signal: dict[str, Any], day_report: dict[str, Any] | None) -> st
         return 'na'
     report_session = _report_session(day_report)
     if not report_session or report_session != _ny_session_today():
+        return 'na'
+    if not _orb_quotes_active():
         return 'na'
     sym = str(signal.get('symbol') or '').upper()
     side_long = _signal_side_long(signal)
@@ -403,7 +423,7 @@ def score_timesfm_suggestion(
     dashboard_root: Path | None = None,
 ) -> dict[str, Any]:
     try:
-        from timesfm_scan import apply_orb_ticket_overlay  # noqa: PLC0415
+        from timesfm_scan import apply_orb_ticket_overlay, ticket_strategy_key  # noqa: PLC0415
 
         row = apply_orb_ticket_overlay(dict(row), dashboard_root)
         direction = str(row.get('direction') or 'up')
@@ -414,7 +434,7 @@ def score_timesfm_suggestion(
             'symbol': row.get('symbol'),
             'side': side,
             'entry': str(entry_f),
-            'strategy_key': 'signal_copy',
+            'strategy_key': ticket_strategy_key(row.get('levels_source')),
         }
         if row.get('ticket_stop') is not None and row.get('ticket_target') is not None:
             signal['stop'] = str(row['ticket_stop'])

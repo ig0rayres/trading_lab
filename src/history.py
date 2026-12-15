@@ -178,7 +178,8 @@ def simulate_day(orig, chart, bars, date, target_r, fees_bps=5.,slip_bps=5.,
     raw=Decimal(str(bars[idx]['open']))
     buy_fill=raw*(Decimal('1')+Decimal(str(slip_bps))/Decimal('10000'))
     sr, sp=orig.exit.parse_stop(stop_rule)
-    if sr not in ('or_mid','or_low','pct'):raise ValueError('UNSUPPORTED_STOP_RULE')
+    # N98.5: percent stops are no longer a replay rule; levels arrive as price:X.
+    if sr not in ('or_mid','or_low','price'):raise ValueError('UNSUPPORTED_STOP_RULE')
     tr,tp=orig.exit.parse_target(str(target_r)+'R')
     plan=orig.exit.compute(buy_fill,sr,sp,tr,tp,or_high=opening['high'],or_low=opening['low'])
     risk=Decimal(str(plan['entry']))-Decimal(str(plan['stop']))

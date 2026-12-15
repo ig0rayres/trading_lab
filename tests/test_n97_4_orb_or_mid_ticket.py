@@ -29,6 +29,11 @@ from timesfm_scan import (
 )
 
 
+def _orb_ny_open(session: str = '2026-10-27') -> datetime:
+    y, m, d = (int(part) for part in session.split('-'))
+    return datetime(y, m, d, 11, 0, tzinfo=ZoneInfo('America/New_York'))
+
+
 def _upstream_ready() -> bool:
     upstream = Path(
         os.environ.get(
@@ -163,7 +168,7 @@ class N974OrbOverlayTests(unittest.TestCase):
             day_dir = root / 'day'
             day_dir.mkdir(parents=True)
             (day_dir / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
-            with patch.object(crit, '_ny_session_today', return_value=ny):
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open(ny)):
                 patched = apply_orb_ticket_overlay(row, root)
         self.assertEqual(patched.get('levels_source'), 'orb_upstream')
         self.assertAlmostEqual(float(patched['ticket_entry']), 102.5)
@@ -176,7 +181,7 @@ class N974OrbOverlayTests(unittest.TestCase):
             root = Path(d)
             (root / 'day').mkdir(parents=True)
             (root / 'day' / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
-            with patch.object(crit, '_ny_session_today', return_value='2026-10-27'):
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open('2026-10-27')):
                 patched = apply_orb_ticket_overlay(row, root)
         self.assertNotEqual(patched.get('levels_source'), 'orb_upstream')
         self.assertEqual(float(patched['ticket_stop']), 88.0)
@@ -189,9 +194,55 @@ class N974OrbOverlayTests(unittest.TestCase):
             root = Path(d)
             (root / 'day').mkdir(parents=True)
             (root / 'day' / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
-            with patch.object(crit, '_ny_session_today', return_value=ny):
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open(ny)):
                 patched = apply_orb_ticket_overlay(row, root)
         self.assertNotEqual(patched.get('levels_source'), 'orb_upstream')
+
+
+class N9914OrbTicketStrategyKeyTests(unittest.TestCase):
+    """N99.14 (D3): tickets with ORB levels carry strategy_key 'orb'; others stay 'signal_copy'."""
+
+    NOW = datetime(2026, 10, 27, 14, 0, tzinfo=timezone.utc)
+
+    def test_auto_ticket_from_orb_overlay_is_orb(self):
+        from timesfm_scan import _build_ticket_body
+
+        ny = '2026-10-27'
+        day = _day_fixture(session=ny, confirmation=102.5)
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'day').mkdir(parents=True)
+            (root / 'day' / 'latest.json').write_text(json.dumps(day), encoding='utf-8')
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open(ny)):
+                row = apply_orb_ticket_overlay(_forecast_row(), root)
+        self.assertEqual(row.get('levels_source'), 'orb_upstream')
+        body = _build_ticket_body(row, horizon=2, qty=1, now=self.NOW)
+        self.assertEqual(body['strategy_key'], 'orb')
+        self.assertEqual(body['levels_source'], 'orb_upstream')
+
+    def test_auto_ticket_structural_stays_signal_copy(self):
+        from timesfm_scan import _build_ticket_body
+
+        row = dict(_forecast_row(), levels_source='structure_1h')
+        body = _build_ticket_body(row, horizon=2, qty=1, now=self.NOW)
+        self.assertEqual(body['strategy_key'], 'signal_copy')
+
+    def test_manual_ticket_follows_levels_source(self):
+        from timesfm_scan import _build_manual_ticket_body
+
+        kwargs = dict(side='buy', entry=102.5, stop=100.0, target=107.5, qty=1,
+                      signal_id='tfmm-AAPL-L-x', now=self.NOW)
+        orb = _build_manual_ticket_body(_forecast_row(), levels_source='orb_upstream', **kwargs)
+        structural = _build_manual_ticket_body(_forecast_row(), **kwargs)
+        self.assertEqual(orb['strategy_key'], 'orb')
+        self.assertEqual(structural['strategy_key'], 'signal_copy')
+
+    def test_orb_ticket_gate_b_needs_paper_phase(self):
+        from strategy_catalog import gate_b_strategy_reject
+
+        ticket = {'strategy_key': 'orb'}
+        self.assertIsNone(gate_b_strategy_reject(ticket, strategy_phase='paper_limited'))
+        self.assertEqual(gate_b_strategy_reject(ticket, strategy_phase='shadow'), 'STRATEGY_PHASE_BLOCKED')
 
 
 class N974CandidatesQueueTests(unittest.TestCase):
@@ -211,6 +262,7 @@ class N974CandidatesQueueTests(unittest.TestCase):
             op.save_settings(
                 root,
                 {
+                    'structure_detector': 'fractal',
                     'structure_pivot_bars': 24,
                     'structure_atr_k': 1.0,
                     'structure_queue_enabled': False,
@@ -218,7 +270,7 @@ class N974CandidatesQueueTests(unittest.TestCase):
                     'min_reward_risk': 2.0,
                 },
             )
-            with patch.object(crit, '_ny_session_today', return_value=ny):
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open(ny)):
                 row = candidates(snap, settings, dashboard_root=root)[0]
         self.assertEqual(row.get('reason'), 'STRUCTURE_QUEUE_DISABLED')
         self.assertAlmostEqual(float(row['ticket_entry']), 102.5)
@@ -281,7 +333,7 @@ class N974CandidatesQueueTests(unittest.TestCase):
             def _size(_row, *, fx, load=None):
                 return 1, None
 
-            with patch.object(crit, '_ny_session_today', return_value=ny):
+            with patch.object(crit, '_ny_now', return_value=_orb_ny_open(ny)):
                 with patch.dict(os.environ, env, clear=False):
                     with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
                         result = enqueue_once(

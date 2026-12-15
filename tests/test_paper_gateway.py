@@ -26,7 +26,7 @@ class PaperGatewayTests(unittest.TestCase):
         self.assertIn('NEWS_OR_REACTION_NOT_VERIFIED',ticket_gate(t,Decimal(5),NOW))
     def test_wrong_asset_and_short(self):
         t={**T,'side':'sell','asset_class':'crypto'}
-        self.assertIn('ONLY_LONG_US_EQUITY_PAPER_SUPPORTED',ticket_gate(t,Decimal(5),NOW))
+        self.assertIn('UNSUPPORTED_ASSET',ticket_gate(t,Decimal(5),NOW))
     def test_stale_prices(self):
         t={**T,'price_observed_at_utc':'2026-10-28T15:00:00+00:00'}
         self.assertIn('STALE_PRICE',ticket_gate(t,Decimal(5),NOW))

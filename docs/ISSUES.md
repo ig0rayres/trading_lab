@@ -12,22 +12,22 @@
 | ISS-006 | fechado | N14 | Pacotão MVP-DEMO-1.0 — runbook único + smoke + política deploy |
 | ISS-007 | aprovado | N15–N17 | Épico único **MVP-OP** (0.9 → 1.0 → 1.1) + **Command Panel v1** (`v4_web_dashboard`) |
 | ISS-008 | fechado | N18 | Command Panel always-on (`v4-ops`) — fim do nohup manual |
-| ISS-009 | aberto | N19 | Laço demo em B3, cripto e forex, com gatilhos no painel |
+| ISS-009 | fechado | N19 | Laço demo em B3, cripto e forex, com gatilhos no painel |
 | ISS-010 | aberto | N29 | Adapters demo G-MKT: Clear (B3), Alpaca (cripto), OANDA (forex) |
 | ISS-011 | aberto | ISS-010 B3/FOREX + N17.2 G-FORM (pós-N33) | Épico contrato Features 7–11 (Alpaca-only; sem Clear/OANDA) |
 | ISS-012 | fechado (N31 merged PR #38; N28.2–4 entregues nesta frente) | N31/N28 | G-AJUSTE: melhoria contínua diária + TimesFM research-only + ajuste supervisionado Feature 11 |
-| ISS-013 | aberto | N36 | Copy do freio na Central: Ligar/Desligar parada parece ligar o sistema |
+| ISS-013 | fechado | N36 | Copy do freio na Central: Ligar/Desligar parada parece ligar o sistema |
 | ISS-014 | fechado | N37 (closeout papel **N39**) | Saúde automática da plataforma + defaults operacionais ON |
 | ISS-015 | fechado | N38 | Estado visual do freio na Central: dois botões iguais e faixa sempre amarela |
-| ISS-016 | aberto | N40 | Orientação no painel: mapa «onde está cada coisa» (docs; não é tela de ordens) |
+| ISS-016 | fechado | N40 | Orientação no painel: mapa «onde está cada coisa» (docs; não é tela de ordens) |
 | ISS-017 | aberto | N41+ / N42 / N43 / N44 | Épico: entrega do painel operacional completo (campanha pós-N40) |
 | ISS-018 | fechado | N48 | Alinhar a tela Sinais ao conceito de cópia de terceiros |
-| ISS-019 | aberto | N49 | Sinais: proveniência ordem↔sinal, inventário/assinaturas, critérios + pool Prodígio |
-| ISS-020 | aberto | N50 | Habilitar Collective2 + reorganizar tela Sinais; Prodígio provider None |
-| ISS-021 | aberto | N51 | Pré-aprovação manual no painel + métricas de decisão (qualquer fonte) |
+| ISS-019 | fechado | N49 | Sinais: proveniência ordem↔sinal, inventário/assinaturas, critérios + pool Prodígio |
+| ISS-020 | fechado | N50 | Habilitar Collective2 + reorganizar tela Sinais; Prodígio provider None |
+| ISS-021 | fechado | N51 | Pré-aprovação manual no painel + métricas de decisão (qualquer fonte) |
 | ISS-022 | aberto | N52 / **N72–N75** RESTRUCT | Paridade UX RoboQuant + Sinais; canon pérola **N68**; ref `UX-REFERENCE-ROBOQUANT.md` |
-| ISS-023 | aberto | N53/N54 | Botão refresh candidatos + redesign visual completo do painel |
-| ISS-024 | fechado | N62 (#84 `1a32d0f`) + homolog. operador 2026-11-27 | Critérios ao vivo + Inbox pérola homologados; `time_budget`/ISS-025 como aviso parcial esperado |
+| ISS-023 | fechado | N53/N54 | Botão refresh candidatos + redesign visual completo do painel |
+| ISS-024 | fechado no escopo Feature 9 | N62 (#84 `1a32d0f`) + homolog. operador 2026-11-27 | Critérios ao vivo + Inbox pérola homologados; `time_budget`/ISS-025 como aviso parcial esperado |
 | ISS-025 | aberto | follow-up (fora de N58) | TradingView: varredura de estratégias exige contrato de busca — não existe no código recuperado |
 
 ## Release train MVP-OP (visão alvo operacional)
@@ -249,7 +249,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio |
 | Sprint | N19 |
-| Status | aberto |
+| Status | fechado |
 
 **Impacto:** A plataforma não manda ordem sozinha. O retrato de risco nunca fica verificado e o painel não altera gatilho. Sem isso a conta demo não opera e o operador continua no terminal.
 
@@ -258,6 +258,8 @@
 **Fontes:** operador 2026-11-03; `docs/REQUIREMENTS.md` v0.3; `docs/ARCHITECTURE.md` seção 12 e ADR-010; `docs/DATABASE.md` seção 6; `docs/api-spec.yaml` 0.2.0.
 
 **Nota 2026-11-13:** G-MKT nomeou corretoras em REQUIREMENTS v0.4; adapters ficam em **ISS-010 / N29**. ISS-009 permanece aberto até Feature 7 por mercado homologada.
+
+**Nota N99.1 (2026-12-14):** US+cripto entregues (N30/N32); restante de mercado/homolog → **ISS-010** / **N29.5**. Chamado fechado no papel (balde B); não substitui credencial Clear/OANDA ao vivo.
 
 ---
 
@@ -310,7 +312,7 @@
 | `strategy_key` | Fase | Paper |
 |----------------|------|-------|
 | `news_first` | research | Não exigido pelo contrato; manifesto/Gate A apenas (`tests/test_news_first_report_audited`) |
-| `orb` | shadow | **NEVER_PAPER** — `NEVER_PAPER_KEYS` + Gate B (`tests/test_strategy_catalog`, `tests/test_gate_b_risk`) |
+| `orb` | shadow → paper_limited (N99.14, 2026-12-14) | Fora de `NEVER_PAPER_KEYS`; fase de produção muda com comando do operador (`docs/ORB-PAPER-DECISION.md`) |
 | `mean_reversion` | shadow | **NEVER_PAPER** — idem catálogo |
 | `prodigy_15d` | research (default) | Rank→ingest N30.2; ordem só após promoção explícita do operador |
 
@@ -369,7 +371,7 @@
 |-------|--------|
 | Categoria | feature-sem-dominio / enhancement |
 | Sprint | N36 |
-| Status | aberto |
+| Status | fechado |
 | Impacto | Na Central, «Ligar parada» / «Desligar parada» e «Parada geral ligada» parecem ligar ou desligar o laboratório. O campo já bloqueia ordem demo nova quando verdadeiro; o texto é que confunde. |
 
 **Critério de aceite:** status «Freio de emergência ativo» / «Freio liberado (outros limites ainda valem)»; botões «Ativar freio» (`kill_switch_on=true`) e «Liberar freio» (`kill_switch_on=false`); testes afirmam as frases novas e a ausência das antigas (sem «operação demo permitida» nem «Liberar operação demo»); sem botão Live; `kill_switch_on` e Gate B inalterados; `demo_operation_on` fora desta sprint; `LIVE_TRADING_ENABLED=false`.
@@ -377,6 +379,8 @@
 **Fontes:** operador `/pmo plan` 2026-11-17 (demanda aprovada); `src/panel_ops_html.py` `render_central_page`; `docs/DASHBOARD-OPERATIONS.md`.
 
 **Nota autopilot:** Passo 3 sem AskQuestion; registro automático. Brief: `docs/.briefs/N36.brief.md`.
+
+**Nota N99.1 (2026-12-14):** Sprint **N36** `concluida`; copy novo no código (`src/panel_ops_html.py`). Chamado fechado no papel (balde A).
 
 ## ISS-014 — Saúde automática da plataforma + defaults operacionais ON
 
@@ -433,10 +437,10 @@
 |-------|--------|
 | Categoria | feature-sem-dominio / enhancement / docs |
 | Sprint | N40 |
-| Status | aberto |
+| Status | fechado |
 | Impacto | Depois das sprints de freio e saúde, o operador não consegue cruzar o menu do dia a dia com o que o painel único prometeu (ordens abertas, histórico, Tá Barato, melhoria contínua). Parece que «sumiu»; na prática há duas superfícies HTML e várias áreas só em JSON. |
 
-**Mapa (N40 EXECUTE):** [`docs/OPERATOR-PANEL-MAP.md`](OPERATOR-PANEL-MAP.md) — nove áreas, quatro selos, duas superfícies (porta **8765**, serviço `trading-lab` / `v4-ops`). O chamado **permanece aberto** como registro de orientação; **não fecha ISS-007**. A tela de ordens/histórico que este chamado adiou entra na campanha **ISS-017** / sprint **N41** — este ISS-016 continua orientação, não a implementação.
+**Mapa (N40 EXECUTE):** [`docs/OPERATOR-PANEL-MAP.md`](OPERATOR-PANEL-MAP.md) — nove áreas, quatro selos, duas superfícies (porta **8765**, serviço `trading-lab` / `v4-ops`). **Nota N99.1 (2026-12-14):** fechado como registro entregue; o mapa continua vivo. **Não fecha ISS-007**. A tela de ordens/histórico que este chamado adiou entra na campanha **ISS-017** / sprint **N41** — este ISS-016 continua orientação, não a implementação.
 
 **Critério de aceite:** mapa operador com as nove áreas pedidas; cada linha com onde clicar, fonte, vazio versus com dado, e selo VISÍVEL / VAZIO-COMUM / NÃO-EXISTE-AINDA / SÓ-API-OU-JSONL; as duas superfícies nomeadas (menu após login versus página única); porta 8765 do serviço publicado citada sem hostname inventado; zero `src/`; sem tela de ordens; `LIVE_TRADING_ENABLED=false`.
 
@@ -519,7 +523,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio / enhancement |
 | Sprint | N49 |
-| Status | aberto |
+| Status | fechado |
 | Impacto | Sem vínculo claro ordem paper → sinal de origem, performance por sinal é impossível. Sinais no produto = inventário do que está assinado/em operação + performance + origem + lista; Prodígio deve monitorar candidatos ao pool. Critérios de adoção **já** estão em REQUIREMENTS Feature 4/9 — falta superfície e ligação honesta no painel/ledger. |
 
 **Diretrizes do operador (2026-11-17) — mandatório:**
@@ -548,6 +552,8 @@
 
 **Nota operador (2026-11-17 pós-deploy #67):** N49 no ar; lacunas de UX/C2 → **ISS-020** (não reabre escopo N49 além do bug `provider` vs `provider_id` no pool).
 
+**Nota N99.1 (2026-12-14):** código **N49** + `tests/test_panel_ops.py` `test_n49_*`; EXECUTE 2026-11-17; operador pós-#67. Fechado no papel (balde A).
+
 ---
 
 ## ISS-020 — Habilitar Collective2 + reorganizar Sinais (salada + Prodígio None)
@@ -556,7 +562,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio / enhancement (+ bug mapeamento Prodígio) |
 | Sprint | N50 (não roubar N45–N47) |
-| Status | aberto |
+| Status | fechado |
 | Impacto | Operador quer sinais C2 operando; tela `/sinais` confusa (cópia + audit + inventário + critérios + pool misturados); pool Prodígio mostra Provedor `None`/`NONE` — rank usa `provider_id`, loader lê `provider`. |
 
 **Diretrizes do operador (2026-11-17):**
@@ -580,6 +586,8 @@
 
 **Nota operador (2026-11-17):** JSON/env inadequado — lacuna de UX/política → **ISS-021** (pré-aprovação no painel + métricas).
 
+**Nota N99.1 (2026-12-14):** código **N50** + `tests/test_panel_ops.py` `test_n50_*`; allowlist; `provider_id`. Fechado no papel (balde A).
+
 ---
 
 ## ISS-021 — Pré-aprovação manual no painel + métricas de decisão (todas as fontes)
@@ -588,7 +596,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio / enhancement |
 | Sprint | N51 (não roubar N45–N47) |
-| Status | aberto |
+| Status | fechado |
 | Impacto | Allowlist via JSON/env (N50) é inviável no dia a dia. Operador exige fila de **pré-aprovação** e **aprovar/rejeitar no painel**. Precisa de métricas (assertividade, % ganho, etc.) que **pesem** na decisão — mesmas regras para Collective2, Prodígio, TradingView ou qualquer fonte. |
 
 **Diretrizes do operador (2026-11-17):**
@@ -609,6 +617,8 @@
 **Nota N51 EXECUTE (2026-11-17):** frente `front/n27-alpaca-loop` — fila `copy.preapproval` em `/sinais` e `GET /api/signals`; `POST /api/signals/providers` autenticado; migration `003_signal_provider_approvals`; métricas reutilizadas do rank; pytest painel verde. **Chamado permanece aberto** até operador aplicar `003` no Postgres da instância, rebuild EasyPanel e confirmar decisões no ar.
 
 **Nota operador (2026-11-17):** N51 no ar mas UX insuficiente — métricas vitais ausentes na listagem; tela confusa. Redesign + planejamento visual → **ISS-022** (`/designer`).
+
+**Nota N99.1 (2026-12-14):** código **N51** + `tests/test_panel_ops.py` `test_n51_*`; migration `003_signal_provider_approvals`. Fechado no papel (balde A).
 
 ---
 
@@ -649,7 +659,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio / design |
 | Sprint | **N53** (UI PanelShell v2 + `GET /api/signals/reload`) em `front/n27-alpaca-loop` · **N54** (job POST) seguinte |
-| Status | aberto — N53 (UI + `GET /api/signals/reload`) merge **#71** em `main` @ `bb103558` (2026-11-18); **N54** job POST (`live_criteria`) **implementado no código** na frente `front/sinais-live-criteria` (2026-11-18) — chamado **permanece aberto** até merge em `main`, rebuild EasyPanel e homologação operador no ar |
+| Status | fechado |
 | Impacto | Operador precisa **atualizar sugestões de sinais no painel** (hoje só lê JSON estático; sem botão). Visual do menu operacional continua inadequado após N52 — exige **nova estrutura visual** de toda a plataforma (Central, Sinais, Ordens, Histórico, Estratégias, Prodígio, Performance, Análise Google), não só métricas na fila. |
 
 **Diretrizes do operador (2026-11-18):**
@@ -671,6 +681,8 @@
 
 **Nota N54 EXECUTE (2026-11-18):** `POST /api/signals/candidates/refresh`, CTA em `/sinais` e `GET /api/signals/reload` com `mode: disk_reread` entregues **no código da frente** `sinais-live-criteria` (pytest `N54LiveCriteriaRefreshHttpTests`). **ISS-023 continua aberto** — merge + painel no ar + confirmação operador ainda pendentes.
 
+**Nota N99.1 (2026-12-14):** **N53** PR #71 + **N54** PR #73 em `main`; fechado no papel (balde A). Visual pleno permanece **ISS-022** / **N72**.
+
 ---
 
 ## ISS-024 — Critérios de candidatos ao vivo (TradingView + Collective2)
@@ -679,7 +691,7 @@
 |-------|--------|
 | Categoria | feature-com-dominio |
 | Sprint | **N61** (`front/sinais-raw-path`; N60 merge **#80** em `main` @ `4264213`; não rouba N45–N47) |
-| Status | aberto — N54–N60 em `main` (#73–#80); N61 PLAN versão do painel no ar + aviso da listagem com número do erro e hora da tentativa; **permanece aberto** até merge `main` + rebuild EasyPanel + homologação operador. TradingView varredura = **ISS-025**. |
+| Status | fechado no escopo Feature 9 |
 | Impacto | Operador rejeita modelo “ler JSON no disco”. Botão **Atualizar candidatos** deve **varrer plataformas homologadas** e trazer **candidatos que já passam** Feature 4 / Prodígio 15d; allowlist não é pré-requisito para aparecer; aprovar ≠ fill. |
 
 **Diretrizes do operador (2026-11-18):**

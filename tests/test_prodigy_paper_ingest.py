@@ -103,7 +103,7 @@ class ProdigyPaperIngestTest(unittest.TestCase):
     def test_never_paper_strategy_rejected(self):
         out = ingest_mod.ingest(
             _rank_row(),
-            _ticket(strategy_key='orb'),
+            _ticket(strategy_key='mean_reversion'),
             _env(),
             now=FIXED_NOW,
         )

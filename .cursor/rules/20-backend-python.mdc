@@ -20,4 +20,4 @@ A broker submit requires a `signal_events` row accepted by Gate A and a `risk_de
 
 ## 4. Strategy phase
 
-ORB and mean reversion stay in research or shadow. Collective2 copy stays closed. Do not add a numeric threshold for a strategy whose formula was not recovered.
+Mean reversion stays in research or shadow (`NEVER_PAPER_KEYS`). ORB may reach paper only through the operator-approved phase `paper_limited` (N99.14, `docs/ORB-PAPER-DECISION.md`); PAPER_* flags stay off in code. Collective2 copy stays closed. Do not add a numeric threshold for a strategy whose formula was not recovered.

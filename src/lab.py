@@ -74,7 +74,20 @@ def _momentum_signal_index(session,side):
         if fired:return i
     return None
 
-def build_momentum_ticket(bars,*,side='buy',exit_mod=None):
+def _momentum_ticket_at_index(bars,session,idx,side_n,exit_mod,position):
+    if idx is None or idx+1>=len(session):
+        return {'ok':False,'reason':'NO_SIGNAL' if idx is None else 'NO_ENTRY_BAR'}
+    entry=session[idx+1]['open']
+    global_idx=position[id(session[idx])]
+    stop,reason=momentum_structural_stop(bars[:global_idx+1],entry,exit_mod,side=side_n)
+    if reason:return {'ok':False,'reason':reason}
+    risk=(entry-stop) if side_n=='buy' else (stop-entry)
+    target=entry+MOMENTUM_TICKET_TARGET_R*risk if side_n=='buy' else entry-MOMENTUM_TICKET_TARGET_R*risk
+    return {'ok':True,'signal_bar':session[idx]['timestamp'],
+        'ticket':{'strategy_key':'momentum','side':side_n,'ticket_entry':entry,
+            'ticket_stop':stop,'ticket_target':target,'levels_source':'lab_momentum'}}
+
+def build_momentum_ticket(bars,*,side='buy',exit_mod=None,session_day=None,last_completed_bar_only=False):
     """Pure ticket from closed bars; stop history matches simulate (bars through signal bar)."""
     side_n='sell' if str(side).lower() in {'sell','short','s'} else 'buy'
     if exit_mod is None:
@@ -83,18 +96,25 @@ def build_momentum_ticket(bars,*,side='buy',exit_mod=None):
     sessions={}
     for b in bars:sessions.setdefault(b['session'],[]).append(b)
     position={id(b):k for k,b in enumerate(bars)}
+    if session_day is not None:
+        ss=sessions.get(session_day)
+        if not ss:
+            return {'ok':False,'reason':'NO_SIGNAL'}
+        if last_completed_bar_only:
+            if len(ss)<7:
+                return {'ok':False,'reason':'INSUFFICIENT_SESSION'}
+            idx=len(ss)-2
+            fired=signal('momentum',ss,idx) if side_n=='buy' else momentum_short_signal(ss,idx)
+            if not fired:
+                return {'ok':False,'reason':'NO_SIGNAL'}
+            return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
+        idx=_momentum_signal_index(ss,side_n)
+        return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
     for day in sorted(sessions.keys(),reverse=True):
         ss=sessions[day]
         idx=_momentum_signal_index(ss,side_n)
         if idx is None:continue
-        entry=ss[idx+1]['open']
-        global_idx=position[id(ss[idx])]
-        stop,reason=momentum_structural_stop(bars[:global_idx+1],entry,exit_mod,side=side_n)
-        if reason:return {'ok':False,'reason':reason}
-        risk=(entry-stop) if side_n=='buy' else (stop-entry)
-        target=entry+MOMENTUM_TICKET_TARGET_R*risk if side_n=='buy' else entry-MOMENTUM_TICKET_TARGET_R*risk
-        return {'ok':True,'ticket':{'strategy_key':'momentum','side':side_n,'ticket_entry':entry,
-            'ticket_stop':stop,'ticket_target':target,'levels_source':'lab_momentum'}}
+        return _momentum_ticket_at_index(bars,ss,idx,side_n,exit_mod,position)
     return {'ok':False,'reason':'NO_SIGNAL'}
 
 def simulate(bars,strategy,fee_bps=5,slippage_bps=5,stop_pct=.0075,target_r=1.5,exit_mod=None,refusals=None):

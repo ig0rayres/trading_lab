@@ -14,6 +14,24 @@ from strategy_catalog import gate_b_strategy_reject
 
 _NY = ZoneInfo('America/New_York')
 _NATIVE_KEYS = ('momentum', 'ta_barato', 'mean_reversion')
+
+
+def normalize_bar_key(raw: Any, *, fallback: str = '0') -> str:
+    if raw is None or raw == '':
+        return fallback
+    if hasattr(raw, 'isoformat') and not isinstance(raw, str):
+        stamp = raw
+        if getattr(stamp, 'tzinfo', None) is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(timezone.utc).strftime('%Y%m%dT%H%M')
+    text = str(raw)
+    try:
+        stamp = datetime.fromisoformat(text.replace('Z', '+00:00'))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        return stamp.astimezone(timezone.utc).strftime('%Y%m%dT%H%M')
+    except (TypeError, ValueError):
+        return fallback
 _DEDUPE_NAME = 'native_strategy_dedupe.json'
 _STATUS_NAME = 'native_strategy_scan.json'
 _SNAPSHOT_NAME = 'native_strategy_opportunities.json'
@@ -68,53 +86,6 @@ def _read_day_report(root: Path) -> dict[str, Any] | None:
     return payload if isinstance(payload, dict) else None
 
 
-def _momentum_ticket_last_bar_today(
-    bars: list[dict[str, Any]],
-    *,
-    today: str,
-    side: str,
-    exit_mod: Any,
-) -> dict[str, Any]:
-    from lab import (  # noqa: PLC0415
-        MOMENTUM_TICKET_TARGET_R,
-        momentum_short_signal,
-        momentum_structural_stop,
-        signal,
-    )
-
-    ss = [b for b in bars if b.get('session') == today]
-    if len(ss) < 7:
-        return {'ok': False, 'reason': 'INSUFFICIENT_SESSION'}
-    idx = len(ss) - 2
-    side_n = 'sell' if str(side).lower() in {'sell', 'short', 's'} else 'buy'
-    fired = signal('momentum', ss, idx) if side_n == 'buy' else momentum_short_signal(ss, idx)
-    if not fired:
-        return {'ok': False, 'reason': 'NO_SIGNAL'}
-    if idx + 1 >= len(ss):
-        return {'ok': False, 'reason': 'NO_ENTRY_BAR'}
-    entry = ss[idx + 1]['open']
-    position = {id(b): k for k, b in enumerate(bars)}
-    global_idx = position[id(ss[idx])]
-    stop, reason = momentum_structural_stop(bars[: global_idx + 1], entry, exit_mod, side=side_n)
-    if reason:
-        return {'ok': False, 'reason': reason}
-    risk = (entry - stop) if side_n == 'buy' else (stop - entry)
-    target = entry + MOMENTUM_TICKET_TARGET_R * risk if side_n == 'buy' else entry - MOMENTUM_TICKET_TARGET_R * risk
-    bar_key = str(ss[idx].get('timestamp') or f'{today}-{idx}')
-    return {
-        'ok': True,
-        'bar_key': bar_key,
-        'ticket': {
-            'strategy_key': 'momentum',
-            'side': side_n,
-            'ticket_entry': entry,
-            'ticket_stop': stop,
-            'ticket_target': target,
-            'levels_source': 'lab_momentum',
-        },
-    }
-
-
 def _momentum_opportunities(
     report: dict[str, Any] | None,
     *,
@@ -122,6 +93,8 @@ def _momentum_opportunities(
     exit_mod: Any,
     collect_errors: list[dict[str, str]],
 ) -> list[dict[str, Any]]:
+    from lab import build_momentum_ticket  # noqa: PLC0415
+
     out: list[dict[str, Any]] = []
     today = _ny_session_day(now)
     candidates = (report or {}).get('candidates') or []
@@ -129,34 +102,52 @@ def _momentum_opportunities(
         symbol = str(row.get('symbol') or '').upper()
         if not symbol:
             continue
-        raw = row.get('intraday_bars')
-        if not raw:
-            collect_errors.append(
-                {'strategy_key': 'momentum', 'symbol': symbol, 'reason': 'DATA_UNAVAILABLE'},
+        try:
+            raw = row.get('intraday_bars')
+            if not raw:
+                collect_errors.append(
+                    {'strategy_key': 'momentum', 'symbol': symbol, 'reason': 'DATA_UNAVAILABLE'},
+                )
+                continue
+            bars = _lab_bars_from_day_radar(raw)
+            buy = build_momentum_ticket(
+                bars,
+                side='buy',
+                exit_mod=exit_mod,
+                session_day=today,
+                last_completed_bar_only=True,
             )
-            continue
-        bars = _lab_bars_from_day_radar(raw)
-        buy = _momentum_ticket_last_bar_today(bars, today=today, side='buy', exit_mod=exit_mod)
-        sell = _momentum_ticket_last_bar_today(bars, today=today, side='sell', exit_mod=exit_mod)
-        if buy.get('ok') and sell.get('ok'):
-            collect_errors.append(
-                {'strategy_key': 'momentum', 'symbol': symbol, 'reason': 'MOMENTUM_BOTH_SIDES'},
+            sell = build_momentum_ticket(
+                bars,
+                side='sell',
+                exit_mod=exit_mod,
+                session_day=today,
+                last_completed_bar_only=True,
             )
-            continue
-        picked = buy if buy.get('ok') else sell if sell.get('ok') else None
-        if not picked:
-            continue
-        ticket = picked['ticket']
-        out.append(
-            {
-                'strategy_key': 'momentum',
-                'market': 'US_EQUITY',
-                'symbol': symbol,
-                'side': ticket['side'],
-                'bar_key': picked['bar_key'],
-                'ticket': ticket,
-            },
-        )
+            if buy.get('ok') and sell.get('ok'):
+                collect_errors.append(
+                    {'strategy_key': 'momentum', 'symbol': symbol, 'reason': 'MOMENTUM_BOTH_SIDES'},
+                )
+                continue
+            picked = buy if buy.get('ok') else sell if sell.get('ok') else None
+            if not picked:
+                continue
+            ticket = picked['ticket']
+            bar_key = normalize_bar_key(picked.get('signal_bar'), fallback=f'{today}-m')
+            out.append(
+                {
+                    'strategy_key': 'momentum',
+                    'market': 'US_EQUITY',
+                    'symbol': symbol,
+                    'side': ticket['side'],
+                    'bar_key': bar_key,
+                    'ticket': ticket,
+                },
+            )
+        except Exception as exc:
+            collect_errors.append(
+                {'strategy_key': 'momentum', 'symbol': symbol, 'reason': type(exc).__name__},
+            )
     return out
 
 
@@ -187,7 +178,7 @@ def _ta_barato_opportunities(
                 {'strategy_key': 'ta_barato', 'symbol': symbol, 'reason': err or 'NO_BARS'},
             )
             continue
-        bar_key = str(bars[-1].get('at') or 'tb')
+        bar_key = normalize_bar_key(bars[-1].get('at'), fallback='tb')
         display = symbol.replace('.SA', '')
         item_base = {
             'market': market,
@@ -253,7 +244,7 @@ def _mean_reversion_opportunities(
             )
             continue
         closes = [close for _day, close in pairs]
-        bar_key = pairs[-1][0].isoformat() if hasattr(pairs[-1][0], 'isoformat') else str(pairs[-1][0])
+        bar_key = normalize_bar_key(pairs[-1][0], fallback='mr')
         try:
             struct_bars, err = bars_for('US_EQUITY', symbol)
         except Exception as exc:
@@ -267,14 +258,20 @@ def _mean_reversion_opportunities(
             )
             continue
         for side in ('buy', 'sell'):
-            built = build_mean_reversion_ticket(
-                daily_closes=closes,
-                structure_bars=struct_bars,
-                side=side,
-                operation_params=operation_params,
-                market='US_EQUITY',
-                scanner=scanner,
-            )
+            try:
+                built = build_mean_reversion_ticket(
+                    daily_closes=closes,
+                    structure_bars=struct_bars,
+                    side=side,
+                    operation_params=operation_params,
+                    market='US_EQUITY',
+                    scanner=scanner,
+                )
+            except Exception as exc:
+                collect_errors.append(
+                    {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': type(exc).__name__},
+                )
+                break
             if not built.get('ok'):
                 continue
             out.append(
@@ -299,10 +296,6 @@ def fetch_upstream_daily_series(symbol: str, now: datetime, scanner: Any) -> lis
     except Exception:
         return []
     return list(pairs)
-
-
-def fetch_upstream_daily_closes(symbol: str, now: datetime, scanner: Any) -> list[float]:
-    return [close for _day, close in fetch_upstream_daily_series(symbol, now, scanner)]
 
 
 def _default_daily_series(symbol: str, now: datetime, scanner: Any) -> list[tuple[Any, float]]:
@@ -542,7 +535,7 @@ def _signal_id(opp: dict[str, Any]) -> str:
     sym = str(opp['symbol']).upper()
     side = str(opp['side']).lower()
     sk = str(opp['strategy_key'])
-    tag = str(opp.get('bar_key') or '0')
+    tag = normalize_bar_key(opp.get('bar_key'), fallback='0')
     return f'native-{sk}-{sym}-{side[0]}-{tag}'[:100]
 
 
@@ -550,18 +543,20 @@ def _body_from_opportunity(opp: dict[str, Any], *, qty: int, now: datetime) -> d
     ticket = opp['ticket']
     market = str(opp['market']).upper()
     side = str(ticket['side']).lower()
-    asset = 'us_equity' if market == 'US_EQUITY' else 'us_equity'
+    entry = round(float(ticket['ticket_entry']), 2)
+    stop = round(float(ticket['ticket_stop']), 2)
+    target = round(float(ticket['ticket_target']), 2)
     return {
         'provider': 'native_strategy',
         'signal_id': _signal_id(opp),
         'symbol': str(opp['symbol']).upper(),
         'side': side,
-        'asset_class': asset,
+        'asset_class': 'us_equity',
         'market': market,
         'sent_at_utc': now.astimezone(timezone.utc).isoformat(),
-        'entry': str(ticket['ticket_entry']),
-        'stop': str(ticket['ticket_stop']),
-        'target': str(ticket['ticket_target']),
+        'entry': str(entry),
+        'stop': str(stop),
+        'target': str(target),
         'quantity': int(qty),
         'ttl_seconds': 30,
         'strategy_key': str(ticket['strategy_key']),
@@ -639,6 +634,10 @@ def run_once(
     op = _operation_settings(root)
     structure_on = bool(op.get('structure_queue_enabled', False))
     factory = conn_factory if conn_factory is not None else _ledger_conn_factory()
+    if factory is not None:
+        from strategy_catalog import ensure_strategy_defaults  # noqa: PLC0415
+
+        ensure_strategy_defaults(factory)
     skipped: list[dict[str, str]] = []
     if submit:
         blocked = demo_ingest_blocked_reason()
@@ -734,13 +733,12 @@ def _resolve_opportunities(
         return opportunities
     if submit:
         return load_opportunities_snapshot(root, now=now)
-    ended = datetime.now(timezone.utc)
     if collect_fn is not None:
-        opps = collect_fn(root=root, now=ended)
+        opps = collect_fn(root=root, now=now)
         collect_errors: list[dict[str, str]] = []
     else:
-        opps, collect_errors = collect_opportunities_bundle(root, now=ended)
-    persist_opportunities_snapshot(root, opps, now=ended, collect_errors=collect_errors)
+        opps, collect_errors = collect_opportunities_bundle(root, now=now)
+    persist_opportunities_snapshot(root, opps, now=now, collect_errors=collect_errors)
     return opps
 
 

@@ -25,7 +25,7 @@ Autorização do operador: **2026-12-15**, pacote N100, com este desenho:
 
 Definição **exata no código** (`src/timesfm_series.py`, `quality_verified_from_feed_bars`):
 
-- Barras horárias completas do fetch público (`v4_equity_feed` / `v4_crypto_feed`), com OHLC validado e **barra em curso excluída** pelo parser;
+- Barras horárias completas do fetch público (`v4_equity_feed` para US; Tá Barato no produtor nativo só `US_EQUITY`), com OHLC validado e **barra em curso excluída** pelo parser;
 - pelo menos seis barras com `complete: True`;
 - **não** é verificação cruzada entre fontes;
 - **não** há checagem de staleness no flag — apenas integridade da série devolvida pelo fetch;
@@ -34,14 +34,17 @@ Definição **exata no código** (`src/timesfm_series.py`, `quality_verified_fro
 ### Cadência do laço nativo
 
 - **Coleta** (rede): supervisor do radar do dia, intervalo `DAY_RADAR_INTERVAL_SEC` (default 900 s), comando `native-strategies` sem `--submit`.
-- **Enfileiramento**: worker TV, intervalo `TV_WORKER_INTERVAL_SEC` (default 30 s), `native-strategies --submit` lê o snapshot em `intelligence/native_strategy_opportunities.json` (descarta snapshot mais velho que um intervalo do radar).
-- **Universo**: `timesfm_scan.universe(root)` limitado pelo `max_symbols` de `timesfm_scan.load_settings` (mesmo cap do scan TimesFM).
+- **Enfileiramento**: worker TV, intervalo `TV_WORKER_INTERVAL_SEC` (default 30 s), `native-strategies --submit` lê o snapshot em `intelligence/native_strategy_opportunities.json` (descarta snapshot mais velho que **2×** `DAY_RADAR_INTERVAL_SEC`, mesma regra do TimesFM).
+- **Universo**: **momentum** = candidatos `DAY_SYMBOLS` do radar do dia (intraday NY); **Tá Barato** e **mean reversion** = `timesfm_scan.universe(root)` com cap `max_symbols` — nas três famílias o enqueue/paper usa **somente `US_EQUITY`**.
+- **Critérios mínimo**: se `min_criteria` estiver definido nas operações, o worker TV aplica `evaluate_signal_criteria` também a tickets nativos (provider `native_strategy`), mesma regra geral TimesFM.
 
 ## Momentum e Tá Barato (parágrafos operador)
 
-**Momentum (D-MOM):** tickets via `lab.build_momentum_ticket` e produtor `native_strategy_scan`; universo de momentum vem dos candidatos do radar do dia (intraday NY). Paper não confirma que o breakout com volume supera custos ou slippage.
+**Momentum (D-MOM):** tickets via `lab.build_momentum_ticket(..., session_day=NY hoje, last_completed_bar_only=True)` chamado em `native_strategy_scan._momentum_opportunities`; universo = candidatos do radar do dia (`DAY_SYMBOLS`). Paper não confirma que o breakout com volume supera custos ou slippage.
 
-**Tá Barato (D-TB):** tickets via `market_opportunities.build_ta_barato_ticket` após tela `inspect` / `screen_ta_barato_short`; barras com `at` e `volume` vindos do fetch horário, sem placeholders. Shadow registry continua com `orders_sent: 0`; fila paper só com fase + gates.
+**Tá Barato (D-TB):** tickets via `market_opportunities.build_ta_barato_ticket` após `inspect`; universo TimesFM com cap, enqueue só `US_EQUITY`. Shadow registry continua com `orders_sent: 0`; fila paper só com fase + gates.
+
+**Mean reversion (D-MR):** tickets via `mean_reversion.build_mean_reversion_ticket`; universo TimesFM com cap, só `US_EQUITY`.
 
 ## Mean reversion — histórico que não se mistura com ORB
 

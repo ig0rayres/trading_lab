@@ -10,7 +10,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+_root = Path(__file__).resolve().parent
+sys.path.insert(0, str(_root.parent / 'src'))
+if str(_root) not in sys.path:
+    sys.path.insert(0, str(_root))
 
 import operation_params as op
 from gate_b_risk import reward_risk_ratio_cents
@@ -406,16 +409,19 @@ class N994SymmetryPathTests(unittest.TestCase):
             self.skipTest(KNOWN_SYMMETRY_GAPS['momentum_lab'])
         from original import load_original
         from lab import build_momentum_ticket
-        from test_lab import _momentum_fixture
-        from test_momentum_ticket import _short_momentum_fixture
+        from test_momentum_ticket import _production_momentum_day_bars
 
         exit_mod = load_original().exit
-        for side, fixture_fn in (
-            ('buy', _momentum_fixture),
-            ('sell', _short_momentum_fixture),
-        ):
+        day = '2026-10-20'
+        for side in ('buy', 'sell'):
             with self.subTest(side=side):
-                out = build_momentum_ticket(fixture_fn(), side=side, exit_mod=exit_mod)
+                out = build_momentum_ticket(
+                    _production_momentum_day_bars(side),
+                    side=side,
+                    exit_mod=exit_mod,
+                    session_day=day,
+                    last_completed_bar_only=True,
+                )
                 self.assertTrue(out.get('ok'), out)
                 ticket = out['ticket']
                 self.assertEqual(ticket['strategy_key'], 'momentum')

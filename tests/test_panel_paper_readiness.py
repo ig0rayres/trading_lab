@@ -105,6 +105,14 @@ class PaperReadinessTests(unittest.TestCase):
         off = {row['strategy_key']: row for row in ready_struct['strategies']}
         self.assertEqual(off['momentum']['blocker'], 'STRUCTURE_QUEUE_DISABLED')
 
+    def test_scan_notes_and_criteria_rendered(self):
+        ready = paper_readiness(os.environ, _catalog(), _settings(structure_on=True), None, now=NOW)
+        html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready})
+        self.assertIn('DAY_SYMBOLS', html)
+        self.assertIn('max_symbols', html)
+        self.assertIn('TIMESFM_CRITERIA', html)
+        self.assertIn('Critérios mínimo', html)
+
 
 if __name__ == '__main__':
     unittest.main()

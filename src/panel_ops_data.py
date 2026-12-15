@@ -2368,12 +2368,12 @@ _NATIVE_STRATEGY_PANEL: dict[str, dict[str, Any]] = {
     'ta_barato': {
         'sides': ('buy', 'sell'),
         'markets': ('US_EQUITY',),
-        'scan_note': 'Como TimesFM enqueue: só US_EQUITY (outros mercados não entram na fila).',
+        'scan_note': 'Universo TimesFM com cap max_symbols; só US_EQUITY na fila.',
     },
     'mean_reversion': {
         'sides': ('buy', 'sell'),
         'markets': ('US_EQUITY',),
-        'scan_note': 'Fechamentos diários só US_EQUITY (daily_closes).',
+        'scan_note': 'Universo TimesFM com cap max_symbols; só US_EQUITY (fechamentos diários).',
     },
 }
 
@@ -2545,9 +2545,20 @@ def paper_readiness(
         shorting = audit.get('account_shorting_enabled') is True
         shorting_note = None
     snap = _native_snapshot_panel(Path(root), now=now) if root is not None else {'status': 'unknown'}
+    min_crit = settings.get('min_criteria')
+    criteria_note = (
+        'Com Critérios mínimo definido nas operações, tickets nativos também passam por '
+        'evaluate_signal_criteria no worker TV (mesma regra TimesFM).'
+        if min_crit is not None
+        else (
+            'Critérios mínimo não definido; tickets nativos não são barrados por '
+            'TIMESFM_CRITERIA no worker.'
+        )
+    )
     return {
         'live_trading_enabled': _live_trading_display(env),
         'broker_auto_allowed': broker_auto_allowed(env),
+        'worker_criteria_note_pt': criteria_note,
         'switches': _paper_switch_rows(env, settings, flags),
         'market_short_limit_pt': (
             'US_EQUITY: venda no corredor exige shorting_enabled na conta paper. '

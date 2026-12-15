@@ -10,14 +10,16 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+_tests_dir = Path(__file__).resolve().parent
+sys.path.insert(0, str(_tests_dir.parent / 'src'))
+if str(_tests_dir) not in sys.path:
+    sys.path.insert(0, str(_tests_dir))
 
 import native_strategy_scan as nss  # noqa: E402
 from native_strategy_scan import run_once  # noqa: E402
 from operation_params import save_settings  # noqa: E402
 
 from market_opportunities import build_ta_barato_ticket, inspect  # noqa: E402
-from test_lab import _momentum_fixture  # noqa: E402
 
 
 def _upstream_ready() -> bool:
@@ -194,7 +196,7 @@ class NativeStrategyScanTests(unittest.TestCase):
         from original import load_original
 
         exit_mod = load_original().exit
-        fetch = MagicMock(return_value=_momentum_fixture())
+        fetch = MagicMock(return_value=[])
         report = {'candidates': [{'symbol': 'AAPL', 'intraday_bars': []}]}
         with patch.dict(os.environ, self.env, clear=False):
             _opps, errors = nss.collect_opportunities_bundle(
@@ -262,7 +264,7 @@ class NativeStrategyScanTests(unittest.TestCase):
 
     def test_same_signal_two_submit_cycles_one_enqueue(self):
         opp = _momentum_long_opp()
-        opp['bar_key'] = '2026-10-20T13:00:00-04:00'
+        opp['bar_key'] = '20261020T1700'
         nss.persist_opportunities_snapshot(self.root, [opp], now=NOW_US)
         env = {**self.env, 'TV_QUEUE_DIR': str(self.queue)}
         first = _submit_once(
@@ -426,3 +428,154 @@ class NativeStrategyScanTests(unittest.TestCase):
             queue_dir=self.queue,
         )
         self.assertEqual(out['enqueued'], 1)
+
+    def test_demo_operation_off_blocks_without_mock(self):
+        with patch('c2_demo_ingest.fetch_control_flags', return_value={'demo_operation_on': False, 'kill_switch_on': False}):
+            with patch.dict(os.environ, self.env, clear=False):
+                out = run_once(
+                    self.root,
+                    submit=True,
+                    now=NOW_US,
+                    opportunities=[_momentum_long_opp()],
+                    strategy_phases=PAPER_PHASES,
+                )
+        self.assertEqual(out['reject_code'], 'DEMO_OPERATION_OFF')
+        self.assertEqual(out['enqueued'], 0)
+
+    def test_native_enqueue_body_passes_signal_copy_validate(self):
+        from decimal import Decimal
+
+        from mean_reversion import build_mean_reversion_ticket
+        from signal_copy import sign, validate
+
+        op_params = {
+            'structure_detector': 'zigzag',
+            'structure_zigzag_m': 2.0,
+            'structure_atr_k': 1.0,
+            'target_r': 2.0,
+            'min_reward_risk': 0.1,
+        }
+        struct_unit = [
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 60, 'l': 50, 'c': 55},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 160, 'l': 140, 'c': 150},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+        ]
+        struct = struct_unit * 8
+        cases: list[dict] = []
+        for side in ('buy', 'sell'):
+            mom = dict(_momentum_long_opp())
+            mom['side'] = side
+            mom['bar_key'] = f'20261020T{12 if side == "buy" else 13}00'
+            ticket = {**mom['ticket'], 'side': side}
+            if side == 'sell':
+                ticket.update({'ticket_entry': 105.0, 'ticket_stop': 110.0, 'ticket_target': 97.5})
+            mom['ticket'] = ticket
+            cases.append(mom)
+        from test_ta_barato_ticket import _long_item, _operation_params as tb_op, _short_item
+
+        for side, item in (('buy', _long_item()), ('sell', _short_item())):
+            built = build_ta_barato_ticket(item, side=side, operation_params=tb_op())
+            self.assertTrue(built.get('ok'), built)
+            cases.append(
+                {
+                    'strategy_key': 'ta_barato',
+                    'market': 'US_EQUITY',
+                    'symbol': 'AAPL',
+                    'side': side,
+                    'bar_key': '20261020T1500',
+                    'ticket': built['ticket'],
+                },
+            )
+        from original import load_original
+
+        scanner = load_original().scanner
+        long_closes = [200.0 - i * 3.0 for i in range(40)]
+        long_closes[-1] = long_closes[-2] + 2.0
+        short_closes = [100.0]
+        for i in range(50):
+            if i % 7 == 0:
+                short_closes.append(short_closes[-1] * 0.995)
+            else:
+                short_closes.append(short_closes[-1] * 1.008)
+        short_closes.append(short_closes[-2] * 0.99)
+        for side, closes in (('buy', long_closes), ('sell', short_closes)):
+            built = build_mean_reversion_ticket(
+                daily_closes=closes,
+                structure_bars=struct,
+                side=side,
+                operation_params=op_params,
+                market='US_EQUITY',
+                scanner=scanner,
+            )
+            self.assertTrue(built.get('ok'), built)
+            cases.append(
+                {
+                    'strategy_key': 'mean_reversion',
+                    'market': 'US_EQUITY',
+                    'symbol': 'MSFT',
+                    'side': side,
+                    'bar_key': '20261019T0000',
+                    'ticket': built['ticket'],
+                },
+            )
+        fx = Decimal('5')
+
+        def _tight_ticket(ticket: dict, side: str) -> dict:
+            out = dict(ticket)
+            if side == 'sell':
+                out.update({'ticket_entry': 50.0, 'ticket_stop': 50.5, 'ticket_target': 49.0})
+            else:
+                out.update({'ticket_entry': 50.0, 'ticket_stop': 49.5, 'ticket_target': 51.0})
+            return out
+
+        for opp in cases:
+            opp = {**opp, 'ticket': _tight_ticket(opp['ticket'], str(opp['side']))}
+            with self.subTest(strategy=opp['strategy_key'], side=opp['side']):
+                body = nss._body_from_opportunity(opp, qty=1, now=NOW_US)
+                body['provider_signature'] = sign(body, SECRET)
+                errs = validate(body, SECRET, fx, now=NOW_US)
+                self.assertEqual(errs, [], errs)
+                self.queue.mkdir(parents=True, exist_ok=True)
+                for p in self.queue.glob('*.json'):
+                    p.unlink()
+                submit_env = {
+                    **self.env,
+                    'TV_QUEUE_DIR': str(self.queue),
+                    'UPSTREAM_DIR': os.environ.get(
+                        'UPSTREAM_DIR',
+                        '/home/igor/cursor/trading-lab/vendor/day-trader-skill',
+                    ),
+                }
+                with patch('c2_demo_ingest.demo_ingest_blocked_reason', return_value=None):
+                    with patch.dict(os.environ, submit_env, clear=True):
+                        out = run_once(
+                            self.root,
+                            submit=True,
+                            now=NOW_US,
+                            queue_dir=self.queue,
+                            opportunities=[opp],
+                            strategy_phases={str(opp['strategy_key']): 'paper_limited'},
+                            size_fn=lambda _o, _f: (1, None),
+                        )
+                self.assertEqual(out['enqueued'], 1, out)
+                queued = json.loads(next(self.queue.glob('*.json')).read_text(encoding='utf-8'))
+                self.assertEqual(validate(queued, SECRET, fx, now=NOW_US), [])
+
+    def test_worker_criteria_unset_passes_native_signal(self):
+        from timesfm_criteria import evaluate_signal_criteria
+
+        save_settings(self.root, {'structure_queue_enabled': True})
+        tf_path = self.root / 'intelligence' / 'timesfm_settings.json'
+        tf_path.parent.mkdir(parents=True, exist_ok=True)
+        tf_path.write_text(json.dumps({'min_criteria': None, 'criteria_mode': 'contagem'}), encoding='utf-8')
+        body = nss._body_from_opportunity(_momentum_long_opp(), qty=1, now=NOW_US)
+        crit = evaluate_signal_criteria(body, self.root)
+        self.assertTrue(crit.get('pass'), crit)
+        self.assertIsNone(crit.get('reject_code'))

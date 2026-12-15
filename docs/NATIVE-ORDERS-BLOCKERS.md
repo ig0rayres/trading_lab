@@ -18,7 +18,8 @@ What changed in N99 for native orders:
 | `NON_PAPER_PHASES` | `strategy_catalog.py:31-32` | `research`, `shadow` | DB `strategy_states.phase` (operator) | `STRATEGY_PHASE_BLOCKED` at Gate B (`165-166`) |
 | `PAPER_PHASES` | `strategy_catalog.py:32` | `paper_limited`, `paper_validated` | DB phase (operator) | Required for Gate B pass (`167-168`) |
 | `STRATEGY_PHASE_UNKNOWN` | `resolve_strategy_phase` `134-144`; `gate_b_strategy_reject` `162-168` | No phase if no `LEDGER_DATABASE_URL` or missing row | Set `LEDGER_DATABASE_URL`; seed/promote in DB | Reject until phase resolves |
-| Native scan enqueue | `native_strategy_scan.py` | `provider: native_strategy` | Supervisor 900s collect; 30s `--submit` from snapshot | `orders_sent` always 0; sell non-US → `INVALID_TICKET` |
+| Native scan enqueue | `native_strategy_scan.py` | `provider: native_strategy` | Supervisor 900s collect; 30s `--submit` from snapshot | `orders_sent` always 0; **momentum / ta_barato / mean_reversion enqueue US_EQUITY only**; sell non-US → `INVALID_TICKET` |
+| `TIMESFM_CRITERIA_*` | `tradingview_worker.py` + `timesfm_criteria.evaluate_signal_criteria` | when `min_criteria` set | Panel operation settings | Applies to native tickets too when minimum armed |
 | `STRUCTURE_QUEUE_DISABLED` | `operation_params` + native scan | default false | Panel operation settings | Blocks native enqueue like TimesFM structural |
 | TimesFM `strategy_key` tag | `timesfm_scan.ticket_strategy_key` | `orb` when `levels_source='orb_upstream'`, else `signal_copy` | Enqueue code | ORB/TimesFM path separate from `native_strategy_scan` (`momentum`, `ta_barato`, `mean_reversion`) |
 | Runner short gate | `signal_paper_runner.risk_check` | `SHORTING_DISABLED` if `shorting_enabled is not True` (US-equity sell) | Alpaca paper account setting | N99.2; sell on other markets is `INVALID_TICKET` (declared limit, `tests/test_n99_long_short_symmetry.py`) |

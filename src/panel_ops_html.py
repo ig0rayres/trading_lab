@@ -1738,6 +1738,7 @@ def _paper_readiness_html(readiness: dict[str, Any] | None) -> str:
         f'<td>{esc(s.get("phase"))}</td>'
         f'<td>{esc(", ".join(s.get("sides") or []))}</td>'
         f'<td>{esc(", ".join(s.get("markets") or []))}</td>'
+        f'<td class="muted">{esc(s.get("scan_note") or "—")}</td>'
         f'<td>{esc(s.get("blocker") or "—")}</td></tr>'
         for s in (data.get('strategies') or [])
         if isinstance(s, dict)
@@ -1757,11 +1758,12 @@ def _paper_readiness_html(readiness: dict[str, Any] | None) -> str:
         f'{note}'
         f'<p class="warn">{esc(data.get("market_short_limit_pt") or "")}</p>'
         f'<p class="muted">{snap_line}</p>'
+        f'<p class="muted">{esc(data.get("worker_criteria_note_pt") or "")}</p>'
         '<h3>Interruptores</h3>'
         '<table><thead><tr><th>Chave</th><th>Estado</th></tr></thead>'
         f'<tbody>{switch_rows}</tbody></table>'
         '<h3>Estratégias (bloqueio atual)</h3>'
-        '<table><thead><tr><th>Chave</th><th>Fase</th><th>Lados</th><th>Mercados</th><th>Bloqueio</th></tr></thead>'
+        '<table><thead><tr><th>Chave</th><th>Fase</th><th>Lados</th><th>Mercados</th><th>Universo / scan</th><th>Bloqueio</th></tr></thead>'
         f'<tbody>{strat_rows}</tbody></table>'
         '<p class="muted">TimesFM: signal_source_on é fonte do scan TimesFM, não liga as três famílias nativas.</p>'
         '</section>'

@@ -9111,17 +9111,17 @@ Detalhe por task (entrega, aceite, arquivos, testes): ver o brief.
 
 | Status | Tamanho | Tarefa | Depende de | Arquivos |
 |--------|---------|--------|------------|----------|
-| [ ] | P | N100.0 Registrar a base e o reuso | — | `docs/.briefs/N100-GIT-FIRST-REUSE.md` |
-| [ ] | M | N100.1 Colocar o seletor de fase na página de estratégias | N100.0 | `src/panel_ops_html.py`, `src/panel_ops_data.py`, `src/v4_web_dashboard.py`, `tests/test_panel_strategy_phase.py` |
-| [ ] | M | N100.3 Montar o ticket de momentum nos dois lados | N100.0 | `src/lab.py`, `tests/test_lab.py`, `tests/test_momentum_ticket.py` |
-| [ ] | M | N100.4 Montar o ticket de Tá Barato nos dois lados | N100.0 | `src/market_opportunities.py`, `tests/test_ta_barato_ticket.py` |
-| [ ] | M | N100.5 Montar o sinal diário da reversão média com o scanner upstream | N100.0 | `src/original.py`, `src/mean_reversion.py`, `tests/test_mean_reversion_signal.py` |
-| [ ] | M | N100.6 Abrir as três famílias no catálogo | N100.3, N100.4, N100.5 | `src/strategy_catalog.py`, `tests/test_strategy_catalog.py`, `tests/test_gate_b_risk.py`, `tests/test_panel_triggers.py`, `tests/test_n98_6_level_contract.py`, `tests/test_n17_ta_barato.py`, `tests/test_strategy_homolog_traceability.py`, `tests/test_v4_web_dashboard.py` |
-| [ ] | M | N100.7 Enfileirar as três famílias no laço que já existe | N100.6 | `src/native_strategy_scan.py`, `src/day_radar.py`, `scripts/run.sh`, `scripts/v4_ops_main.sh`, `tests/test_native_strategy_scan.py` |
-| [ ] | M | N100.8 Provar compra e venda sem lacuna | N100.7 | `tests/test_n99_long_short_symmetry.py` |
-| [ ] | M | N100.2 Mostrar a prontidão da conta demo | N100.1, N100.6, N100.7 | `src/panel_ops_html.py`, `src/panel_ops_data.py`, `src/paper_audit.py`, `tests/test_panel_paper_readiness.py` |
-| [ ] | P | N100.9 Escrever o dossiê e alinhar os textos | N100.6, N100.7 | `docs/MEAN-REVERSION-PAPER-DECISION.md`, `docs/STRATEGY-LEVELS.md`, `docs/NATIVE-ORDERS-BLOCKERS.md`, `docs/REQUIREMENTS.md`, `.cursor/rules/20-backend-python.mdc` |
-| [ ] | P | N100.10 Rodar a suíte sem rede | N100.2, N100.8, N100.9 | nenhum arquivo de produto |
-| [ ] | P | N100.11 Preparar o único pedido de revisão | N100.10 | nenhum arquivo de produto |
+| [x] | P | N100.0 Registrar a base e o reuso | — | `docs/.briefs/N100-GIT-FIRST-REUSE.md` |
+| [x] | M | N100.1 Colocar o seletor de fase na página de estratégias | N100.0 | `src/panel_ops_html.py`, `src/panel_ops_data.py`, `src/v4_web_dashboard.py`, `tests/test_panel_strategy_phase.py` |
+| [x] | M | N100.3 Montar o ticket de momentum nos dois lados | N100.0 | `src/lab.py`, `tests/test_lab.py`, `tests/test_momentum_ticket.py` |
+| [x] | M | N100.4 Montar o ticket de Tá Barato nos dois lados | N100.0 | `src/market_opportunities.py`, `tests/test_ta_barato_ticket.py` |
+| [x] | M | N100.5 Montar o sinal diário da reversão média com o scanner upstream | N100.0 | `src/original.py`, `src/mean_reversion.py`, `tests/test_mean_reversion_signal.py` |
+| [x] | M | N100.6 Abrir as três famílias no catálogo | N100.3, N100.4, N100.5 | `src/strategy_catalog.py`, `tests/test_strategy_catalog.py`, `tests/test_gate_b_risk.py`, `tests/test_panel_triggers.py`, `tests/test_n98_6_level_contract.py`, `tests/test_n17_ta_barato.py`, `tests/test_strategy_homolog_traceability.py`, `tests/test_v4_web_dashboard.py` |
+| [x] | M | N100.7 Enfileirar as três famílias no laço que já existe | N100.6 | `src/native_strategy_scan.py`, `src/day_radar.py`, `scripts/run.sh`, `scripts/v4_ops_main.sh`, `tests/test_native_strategy_scan.py` |
+| [x] | M | N100.8 Provar compra e venda sem lacuna | N100.7 | `tests/test_n99_long_short_symmetry.py` |
+| [x] | M | N100.2 Mostrar a prontidão da conta demo | N100.1, N100.6, N100.7 | `src/panel_ops_html.py`, `src/panel_ops_data.py`, `src/paper_audit.py`, `tests/test_panel_paper_readiness.py` |
+| [x] | P | N100.9 Escrever o dossiê e alinhar os textos | N100.6, N100.7 | `docs/MEAN-REVERSION-PAPER-DECISION.md`, `docs/STRATEGY-LEVELS.md`, `docs/NATIVE-ORDERS-BLOCKERS.md`, `docs/REQUIREMENTS.md`, `.cursor/rules/20-backend-python.mdc` |
+| [x] | P | N100.10 Rodar a suíte sem rede | N100.2, N100.8, N100.9 | nenhum arquivo de produto |
+| [x] | P | N100.11 Preparar o único pedido de revisão | N100.10 | nenhum arquivo de produto |
 
 Detalhe por task: ver o brief.

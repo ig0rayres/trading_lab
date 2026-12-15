@@ -66,6 +66,8 @@ _day_radar_supervisor() {
     interval="$(_day_radar_interval_sec)"
     echo "v4-ops: day-radar (interval ${interval}s)" >&2
     /app/scripts/run.sh day-radar --output "${root}/day/latest.json" || true
+    echo "v4-ops: native-strategies scan (interval ${interval}s)" >&2
+    /app/scripts/run.sh native-strategies --root "${root}" || true
     sleep "${interval}"
   done
 }
@@ -77,6 +79,9 @@ _tv_worker_supervisor() {
     /app/scripts/run.sh c2-demo-ingest --submit || true
     echo "v4-ops: timesfm-enqueue --submit (interval ${interval}s)" >&2
     /app/scripts/run.sh timesfm-enqueue --submit || true
+    root="${DASHBOARD_ROOT:-/app/reports}"
+    echo "v4-ops: native-strategies --submit (interval ${interval}s)" >&2
+    /app/scripts/run.sh native-strategies --root "${root}" --submit || true
     echo "v4-ops: tv-worker --once (interval ${interval}s)" >&2
     /app/scripts/run.sh tv-worker --once || true
     sleep "${interval}"

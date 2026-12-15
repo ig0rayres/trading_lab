@@ -2265,6 +2265,328 @@ def build_panel_copy(
     return copy_block
 
 
+def _panel_fx_decimal(env: dict[str, str]) -> Decimal | None:
+    try:
+        from paper_audit import amount  # noqa: PLC0415
+
+        raw = str(env.get('USD_BRL_REFERENCE', '')).strip()
+        if not raw:
+            return None
+        fx = amount(raw)
+        if fx <= 0:
+            return None
+        return fx if isinstance(fx, Decimal) else Decimal(str(fx))
+    except (ImportError, ValueError, TypeError, InvalidOperation):
+        return None
+
+
+def _equity_usd_from_audit(audit: dict[str, Any] | None) -> Decimal | float | None:
+    if not audit:
+        return None
+    raw = audit.get('account_equity_usd')
+    if raw is None or raw == '':
+        return None
+    try:
+        equity = Decimal(str(raw))
+    except (InvalidOperation, TypeError, ValueError):
+        return None
+    return equity if equity > 0 else None
+
+
+def _empty_usd_limits_view() -> dict[str, Any]:
+    return {
+        'fx_configured': False,
+        'capital_usd': None,
+        'capital_source': None,
+        'max_loss_per_trade_usd': None,
+        'max_daily_loss_usd': None,
+        'max_weekly_loss_usd': None,
+        'max_aggregate_risk_usd': None,
+        'prodigy_risk_usd': None,
+        'max_open_positions': None,
+    }
+
+
+def build_risk_limits_view(
+    flags: dict[str, Any] | None,
+    audit: dict[str, Any] | None,
+    env: dict[str, str],
+) -> dict[str, Any]:
+    from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits  # noqa: PLC0415
+
+    merged = flags if isinstance(flags, dict) else dict(TIGHT_DEFAULTS)
+    fx = _panel_fx_decimal(env)
+    if fx is None:
+        return _empty_usd_limits_view()
+    equity = _equity_usd_from_audit(audit)
+    raw = us_paper_limits(merged, fx, equity_usd=equity)
+    out: dict[str, Any] = {'fx_configured': True}
+    for key, val in raw.items():
+        out[key] = _panel_json_value(val)
+    return out
+
+
+def build_timesfm_auto_queue_state(root: Path) -> str:
+    try:
+        from timesfm_scan import load_settings  # noqa: PLC0415
+    except ImportError:
+        return 'off_minimum_empty'
+    settings = load_settings(Path(root))
+    minimum = settings.get('min_criteria') if isinstance(settings, dict) else None
+    return 'minimum_set' if minimum is not None else 'off_minimum_empty'
+
+
+def _native_board_read_json(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _native_opportunity_row(opp: dict[str, Any]) -> dict[str, Any]:
+    ticket = opp.get('ticket') if isinstance(opp.get('ticket'), dict) else {}
+    return {
+        'strategy_key': _panel_json_value(opp.get('strategy_key')),
+        'symbol': _panel_json_value(opp.get('symbol')),
+        'side': _panel_json_value(opp.get('side')),
+        'entry': _panel_json_value(ticket.get('ticket_entry')),
+        'stop': _panel_json_value(ticket.get('ticket_stop')),
+        'target': _panel_json_value(ticket.get('ticket_target')),
+    }
+
+
+def load_native_board(root: Path) -> dict[str, Any]:
+    root = Path(root)
+    opp_path = root / 'intelligence' / 'native_strategy_opportunities.json'
+    scan_path = root / 'intelligence' / 'native_strategy_scan.json'
+    opp_payload = _native_board_read_json(opp_path)
+    scan_payload = _native_board_read_json(scan_path)
+    missing = opp_payload is None
+    opps_raw = opp_payload.get('opportunities') if opp_payload else []
+    errors_raw = opp_payload.get('collect_errors') if opp_payload else []
+    opportunities = [
+        _native_opportunity_row(row)
+        for row in (opps_raw if isinstance(opps_raw, list) else [])
+        if isinstance(row, dict)
+    ]
+    collect_errors = [dict(x) for x in errors_raw if isinstance(x, dict)] if isinstance(errors_raw, list) else []
+    skipped_raw = scan_payload.get('skipped') if scan_payload else []
+    skipped = [dict(x) for x in skipped_raw if isinstance(x, dict)] if isinstance(skipped_raw, list) else []
+    as_of = opp_payload.get('as_of_utc') if opp_payload else None
+    recorded = scan_payload.get('recorded_at_utc') if scan_payload else None
+    return {
+        'missing': missing,
+        'opportunities': opportunities,
+        'collect_errors': collect_errors,
+        'skipped': skipped,
+        'as_of_utc': _panel_json_value(as_of),
+        'recorded_at_utc': _panel_json_value(recorded),
+    }
+
+
+def _empty_funnel_decided() -> dict[str, str]:
+    return {'status': '', 'reject_code': '', 'reasons': ''}
+
+
+def _funnel_decided_from_result(result: dict[str, Any]) -> dict[str, str]:
+    reasons = result.get('reasons')
+    if isinstance(reasons, list):
+        reasons_text = '; '.join(str(x) for x in reasons)
+    elif reasons is None:
+        reasons_text = ''
+    else:
+        reasons_text = str(reasons)
+    return {
+        'status': str(result.get('status') or ''),
+        'reject_code': str(result.get('reject_code') or ''),
+        'reasons': reasons_text,
+    }
+
+
+def _journal_decision_indexes(root: Path) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    by_file: dict[str, dict[str, str]] = {}
+    by_signal: dict[str, dict[str, str]] = {}
+    for row in read_jsonl(Path(root) / 'webhooks' / 'journal.jsonl'):
+        result = row.get('result') if isinstance(row.get('result'), dict) else {}
+        if not result:
+            continue
+        decided = _funnel_decided_from_result(result)
+        file_id = str(row.get('file_id') or '').strip()
+        if file_id:
+            by_file[file_id] = decided
+        payload = row.get('payload') if isinstance(row.get('payload'), dict) else {}
+        signal_id = row.get('signal_id') or payload.get('signal_id')
+        if signal_id:
+            by_signal[str(signal_id)] = decided
+    return by_file, by_signal
+
+
+def _funnel_lookup_decided(
+    indexes: tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]],
+    *,
+    signal_id: str,
+    file_id: str,
+) -> dict[str, str]:
+    by_file, by_signal = indexes
+    if signal_id and signal_id in by_signal:
+        return dict(by_signal[signal_id])
+    if file_id and file_id in by_file:
+        return dict(by_file[file_id])
+    return _empty_funnel_decided()
+
+
+def _funnel_match_order(
+    rows: list[dict[str, Any]],
+    *,
+    strategy_key: str,
+    symbol: str,
+    side: str,
+) -> dict[str, Any] | None:
+    sym = str(symbol or '').upper()
+    side_norm = _execute_side_norm(side)
+    for row in rows:
+        if str(row.get('symbol') or '').upper() != sym:
+            continue
+        if _execute_side_norm(row.get('side')) != side_norm:
+            continue
+        row_key = str(row.get('strategy_key') or '')
+        if strategy_key and row_key and row_key != strategy_key:
+            continue
+        return row
+    return None
+
+
+def _funnel_apply_order(row: dict[str, Any], order: dict[str, Any] | None) -> None:
+    if not order:
+        return
+    row['broker_order_id'] = _panel_json_value(order.get('broker_order_id') or '')
+    row['fill_status'] = _panel_json_value(
+        order.get('paper_status') or order.get('broker_status') or order.get('status') or '',
+    )
+    pnl = order.get('realized_gross_pnl_usd')
+    row['result_pnl_usd'] = '' if pnl is None else _panel_json_value(pnl)
+
+
+def _timesfm_candidate_strategy_key(candidate: dict[str, Any]) -> str:
+    try:
+        from timesfm_scan import ticket_strategy_key  # noqa: PLC0415
+
+        return ticket_strategy_key(candidate.get('levels_source'))
+    except ImportError:
+        return 'signal_copy'
+
+
+def _timesfm_funnel_row(
+    candidate: dict[str, Any],
+    indexes: tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]],
+    orders: list[dict[str, Any]],
+) -> dict[str, Any]:
+    strategy_key = _timesfm_candidate_strategy_key(candidate)
+    symbol = str(candidate.get('symbol') or '')
+    side = str(candidate.get('intent_side') or candidate.get('side') or '')
+    signal_id = str(candidate.get('signal_id') or '')
+    row: dict[str, Any] = {
+        'kind': 'timesfm',
+        'strategy_key': _panel_json_value(strategy_key),
+        'symbol': _panel_json_value(symbol),
+        'side': _panel_json_value(side),
+        'signal_id': _panel_json_value(signal_id),
+        'suggested': {
+            'entry': _panel_json_value(candidate.get('ticket_entry')),
+            'stop': _panel_json_value(candidate.get('ticket_stop')),
+            'target': _panel_json_value(candidate.get('ticket_target')),
+        },
+        'decided': _funnel_lookup_decided(indexes, signal_id=signal_id, file_id=''),
+        'broker_order_id': '',
+        'fill_status': '',
+        'result_pnl_usd': '',
+    }
+    order = _funnel_match_order(orders, strategy_key=strategy_key, symbol=symbol, side=side)
+    if order and not signal_id:
+        signal_id = str(order.get('signal_id') or '')
+        row['signal_id'] = _panel_json_value(signal_id)
+        row['decided'] = _funnel_lookup_decided(indexes, signal_id=signal_id, file_id='')
+    _funnel_apply_order(row, order)
+    return row
+
+
+def _native_funnel_row(
+    opp: dict[str, Any],
+    indexes: tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]],
+    orders: list[dict[str, Any]],
+) -> dict[str, Any]:
+    strategy_key = str(opp.get('strategy_key') or '')
+    symbol = str(opp.get('symbol') or '')
+    side = str(opp.get('side') or '')
+    signal_id = str(opp.get('signal_id') or '')
+    row: dict[str, Any] = {
+        'kind': 'native',
+        'strategy_key': _panel_json_value(strategy_key),
+        'symbol': _panel_json_value(symbol),
+        'side': _panel_json_value(side),
+        'signal_id': _panel_json_value(signal_id),
+        'suggested': {
+            'entry': _panel_json_value(opp.get('entry')),
+            'stop': _panel_json_value(opp.get('stop')),
+            'target': _panel_json_value(opp.get('target')),
+        },
+        'decided': _funnel_lookup_decided(indexes, signal_id=signal_id, file_id=''),
+        'broker_order_id': '',
+        'fill_status': '',
+        'result_pnl_usd': '',
+    }
+    order = _funnel_match_order(orders, strategy_key=strategy_key, symbol=symbol, side=side)
+    if order and not signal_id:
+        signal_id = str(order.get('signal_id') or '')
+        row['signal_id'] = _panel_json_value(signal_id)
+        row['decided'] = _funnel_lookup_decided(indexes, signal_id=signal_id, file_id='')
+    _funnel_apply_order(row, order)
+    return row
+
+
+def build_validation_funnel(
+    root: Path,
+    *,
+    timesfm_candidates: list[dict[str, Any]],
+    native_board: dict[str, Any],
+    open_orders: list[dict[str, Any]],
+    order_history: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    indexes = _journal_decision_indexes(Path(root))
+    orders = [*(open_orders or []), *(order_history or [])]
+    rows: list[dict[str, Any]] = []
+    for cand in timesfm_candidates or []:
+        if isinstance(cand, dict):
+            rows.append(_timesfm_funnel_row(cand, indexes, orders))
+    natives = native_board.get('opportunities') if isinstance(native_board, dict) else []
+    for opp in natives or []:
+        if isinstance(opp, dict):
+            rows.append(_native_funnel_row(opp, indexes, orders))
+    return rows
+
+
+def _last_tradingview_received_at(conn_factory: Callable[..., Any] | None) -> str | None:
+    if conn_factory is None:
+        return None
+    try:
+        with conn_factory() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    'SELECT received_at FROM signal_events WHERE deleted_at IS NULL '
+                    "AND lower(source) = 'tradingview' ORDER BY received_at DESC LIMIT 1"
+                )
+                row = cur.fetchone()
+    except Exception:
+        return None
+    if not row:
+        return None
+    received = row[0]
+    return _panel_json_value(received)
+
+
 def build_panel_bundle(
     root: Path,
     conn_factory: Callable[..., Any] | None = None,
@@ -2343,14 +2665,30 @@ def build_panel_bundle(
     except ImportError:
         op_settings = {}
     audit_snap = load_paper_audit_snapshot(root)
+    env_map = dict(os.environ)
     bundle['paper_readiness'] = paper_readiness(
-        dict(os.environ),
+        env_map,
         strategy_catalog if isinstance(strategy_catalog, dict) else {},
         {**op_settings, 'signal_source_on': timesfm_settings.get('signal_source_on')},
         audit_snap,
         root=root,
         flags=flags,
     )
+    native_board = load_native_board(root)
+    timesfm_candidates = (bundle.get('timesfm') or {}).get('candidates') or []
+    bundle['risk_limits_view'] = build_risk_limits_view(flags, audit_snap, env_map)
+    bundle['timesfm_auto_queue'] = build_timesfm_auto_queue_state(root)
+    ts = audit_snap.get('timestamp_utc') if isinstance(audit_snap, dict) else None
+    bundle['paper_audit_timestamp_utc'] = _panel_json_value(ts)
+    bundle['native_board'] = native_board
+    bundle['validation_funnel'] = build_validation_funnel(
+        root,
+        timesfm_candidates=timesfm_candidates,
+        native_board=native_board,
+        open_orders=open_orders,
+        order_history=order_history,
+    )
+    bundle['last_tradingview_received_at'] = _last_tradingview_received_at(conn_factory)
     return bundle
 
 

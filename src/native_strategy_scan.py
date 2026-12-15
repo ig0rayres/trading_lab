@@ -767,7 +767,12 @@ def main() -> int:
     args = parser.parse_args()
     if os.environ.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
         raise SystemExit('Live trading prohibited')
-    out = run_once(Path(args.root), submit=bool(args.submit), conn_factory=_ledger_conn_factory())
+    out = run_once(
+        Path(args.root),
+        submit=bool(args.submit),
+        conn_factory=_ledger_conn_factory(),
+        snapshot_clock=lambda: datetime.now(timezone.utc),
+    )
     print(json.dumps({**out, 'orders_sent': 0}))
     return 0
 

@@ -608,6 +608,7 @@ class NativeStrategyScanTests(unittest.TestCase):
                 now=NOW_US,
                 daily_series=daily,
                 bars_for=lambda _m, _s: (struct, None),
+                opportunity_bars=lambda _m, _s: (None, False, 'SKIP'),
                 scanner=scanner,
                 exit_mod=exit_mod,
                 day_report={'candidates': []},

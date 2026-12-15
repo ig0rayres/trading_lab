@@ -227,6 +227,35 @@ class C2DemoIngestTests(unittest.TestCase):
             ids = resolve_c2_paper_copy_approved_ids(Path(d), cf)
         self.assertIn('114146885', ids)
 
+    def test_run_propagates_c2_api_http_403_note_with_endpoint(self):
+        store = _approvals_store()
+        cf = _conn_factory(store)
+        upsert_signal_provider_approval(cf, 'prodigy', '114146885', 'approve')
+        feed_note = 'C2_API_HTTP_403 /Strategies/GetStrategyActiveOrders'
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            sig_dir = root / 'providers' / 'signals'
+            sig_dir.mkdir(parents=True)
+            (sig_dir / 'active-orders-latest.json').write_text(
+                json.dumps({'note': feed_note, 'records': [], 'new_or_changed': []}),
+                encoding='utf-8',
+            )
+            with unittest.mock.patch.dict(
+                os.environ,
+                {'LIVE_TRADING_ENABLED': 'false', 'SIGNAL_COPY_SECRET': SECRET},
+                clear=False,
+            ):
+                with unittest.mock.patch(
+                    'c2_demo_ingest.fetch_control_flags',
+                    return_value={'demo_operation_on': True, 'kill_switch_on': False},
+                ):
+                    out = c2ingest.run_once(root, conn_factory=cf)
+            self.assertEqual(out.get('note'), feed_note)
+            c2ingest.persist_run_status(root, out)
+            loaded = c2ingest.load_run_status(root)
+            assert loaded is not None
+            self.assertEqual(loaded.get('note'), feed_note)
+
     def test_run_without_conn_factory_misses_ledger_adoption(self):
         store = _approvals_store()
         cf = _conn_factory(store)

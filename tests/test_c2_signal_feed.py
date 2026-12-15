@@ -10,7 +10,7 @@ from urllib import error as urlerror, request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
-from c2_signal_feed import fetch_orders, snapshot, snapshot_paper_copy_ids
+from c2_signal_feed import ENDPOINT, fetch_orders, snapshot, snapshot_paper_copy_ids
 
 class Context(io.BytesIO):
     def __enter__(self):return self
@@ -58,7 +58,11 @@ class C2FeedTests(unittest.TestCase):
                         )
             self.assertEqual(result.get('error_type'), 'HTTPError')
             body = json.loads((out / 'active-orders-latest.json').read_text())
-            self.assertEqual(body.get('note'), 'C2_API_HTTP_403')
+            note = body.get('note') or ''
+            self.assertTrue(note.startswith('C2_API_HTTP_403'), note)
+            self.assertIn(ENDPOINT, note)
+            self.assertNotIn('secret', note.lower())
+            self.assertEqual(result.get('reject_code'), note)
 
     def test_paper_copy_writes_stub_when_key_missing(self):
         with tempfile.TemporaryDirectory() as d:

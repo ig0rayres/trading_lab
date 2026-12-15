@@ -21,7 +21,7 @@
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
   "prazo": null,
-  "ultimo_update": "2026-11-19T20:20:32.823629+00:00",
+  "ultimo_update": "2026-12-15T19:09:56.967039+00:00",
   "modulos": [
     {
       "nome": "market-data",
@@ -127,111 +127,220 @@
   "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
   "sprint_tasks": [
     {
-      "id": "N96.0",
-      "title": "Confirmar a main e registrar o reuso",
+      "id": "N101.0",
+      "title": "Registrar a base e o reuso",
       "size": "P",
-      "status": "done",
+      "status": "pending",
       "depends_on": [],
-      "plan": "Registrar SHA da main e do vendor, conferir o inventário de reuso, não subir o pino e não editar produto."
+      "files": [
+        "docs/.briefs/N101-GIT-FIRST-REUSE.md"
+      ]
     },
     {
-      "id": "N96.1",
-      "title": "Ligar o radar do dia no serviço do painel",
+      "id": "N101.1",
+      "title": "Centralizar a leitura dos limites em dólar",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N96.0"
+        "N101.0"
       ],
-      "plan": "Laço day-radar no v4_ops_main.sh, saída em $DASHBOARD_ROOT/day/latest.json, DAY_SYMBOLS apenas, sem fetch fora da janela já existente, session no topo, intervalo default 900 já usado no arquivo."
+      "files": [
+        "src/risk_control_flags.py",
+        "tests/test_risk_control_flags.py"
+      ]
     },
     {
-      "id": "N96.2",
-      "title": "Fazer o critério de abertura ler o relatório real",
+      "id": "N101.2",
+      "title": "Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N96.1"
+        "N101.1"
       ],
-      "plan": "Ler session real ou market_time_ny; OUTSIDE_ORB_WINDOW e NOT_A_WEEKDAY viram na; testes de ORB, momentum e percentual 1/2 com relógio fixo."
+      "files": [
+        "src/gate_b_risk.py",
+        "src/operation_params.py",
+        "tests/test_gate_b_risk.py",
+        "tests/test_operation_params.py"
+      ]
     },
     {
-      "id": "N96.3",
-      "title": "Entregar o roteiro da sprint anterior",
+      "id": "N101.3",
+      "title": "Fazer o corredor paper ler o mesmo limite",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N101.1"
+      ],
+      "files": [
+        "src/signal_paper_runner.py",
+        "tests/test_signal_paper_runner.py"
+      ]
+    },
+    {
+      "id": "N101.4",
+      "title": "Exigir a senha do painel",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N101.0"
+      ],
+      "files": [
+        "src/dashboard_login.py",
+        "src/v4_web_dashboard.py",
+        "tests/test_dashboard_login.py",
+        "tests/test_v4_web_dashboard.py"
+      ]
+    },
+    {
+      "id": "N101.5",
+      "title": "Montar no painel os dados que hoje ficam no disco",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N101.1"
+      ],
+      "files": [
+        "src/panel_ops_data.py",
+        "tests/test_panel_n101_data.py",
+        "tests/test_panel_paper_readiness.py"
+      ]
+    },
+    {
+      "id": "N101.6",
+      "title": "Diagnosticar a auditoria de venda americana",
       "size": "P",
-      "status": "done",
+      "status": "pending",
       "depends_on": [],
-      "plan": "Checklist pós-deploy da N95 neste plano. Sem código e sem acesso a produção."
+      "files": [
+        "docs/.briefs/N101-short-audit.md"
+      ]
     },
     {
-      "id": "N96.4",
-      "title": "Limpar a situação quando a ordem adiada de fechamento sai",
+      "id": "N101.7",
+      "title": "Regravar a auditoria paper em cada volta do laço",
       "size": "M",
-      "status": "done",
+      "status": "pending",
       "depends_on": [
-        "N96.0"
+        "N101.6"
       ],
-      "plan": "Tratar DEFERRED_CLOSE_RELEASED como DEFERRED_RELEASED em build_timesfm_execute_situation_index."
+      "files": [
+        "scripts/v4_ops_main.sh",
+        "tests/test_v4_ops_layout.py"
+      ]
     },
     {
-      "id": "N96.5",
-      "title": "Recusar número inválido ao salvar a operação",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N96.0"
-      ],
-      "plan": "HTTP 400 para NaN, infinito, negativo, zero e null de alvo/relação. Null de stop e de risk_pct continua vazio. Sem teto percentual novo."
-    },
-    {
-      "id": "N96.6",
-      "title": "Traduzir os motivos que ainda saem em inglês e atualizar a tela ao salvar",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N96.0"
-      ],
-      "plan": "Estender _criteria_reason_pt e a direção up/down/flat. location.reload no salvar de operação e de critérios."
-    },
-    {
-      "id": "N96.7",
-      "title": "Impedir a fila automática abaixo do mínimo",
-      "size": "M",
-      "status": "done",
-      "depends_on": [
-        "N96.0"
-      ],
-      "plan": "Chamar evaluate_minimum antes de enqueue_pending na fonte automática. Não travar o botão manual. Não reimplementar a conta."
-    },
-    {
-      "id": "N96.8",
-      "title": "Diagnosticar os alarmes falsos do framework",
+      "id": "N101.8",
+      "title": "Diagnosticar a lista nativa vazia",
       "size": "P",
-      "status": "done",
+      "status": "pending",
       "depends_on": [],
-      "plan": "Escrever docs/.briefs/N96-D-hook-diagnosis.md com causa, repro e correção proposta. Não editar ~/.cursor/hooks."
+      "files": [
+        "docs/.briefs/N101-native-zero.md"
+      ]
     },
     {
-      "id": "N96.9",
-      "title": "Atualizar o achado com o que esta sprint cobriu",
+      "id": "N101.9",
+      "title": "Diagnosticar o webhook e o TradingView",
       "size": "P",
-      "status": "done",
+      "status": "pending",
+      "depends_on": [],
+      "files": [
+        "docs/.briefs/N101-webhook-tv.md"
+      ]
+    },
+    {
+      "id": "N101.10",
+      "title": "Mostrar qual chamada da Collective2 devolveu 403",
+      "size": "M",
+      "status": "pending",
       "depends_on": [
-        "N96.2",
-        "N96.4",
-        "N96.5",
-        "N96.6",
-        "N96.7"
+        "N101.0"
       ],
-      "plan": "Ajustar F-032. Manter aberto por causa do teto de risk_pct, que segue decisão do operador."
+      "files": [
+        "src/c2_signal_feed.py",
+        "src/c2_demo_ingest.py",
+        "tests/test_c2_signal_feed.py",
+        "tests/test_c2_demo_ingest.py"
+      ]
+    },
+    {
+      "id": "N101.11",
+      "title": "Diagnosticar a ordem que ficou na fila",
+      "size": "P",
+      "status": "pending",
+      "depends_on": [],
+      "files": [
+        "docs/.briefs/N101-queued-intent.md"
+      ]
+    },
+    {
+      "id": "N101.12",
+      "title": "Gravar os limites em dólar pelo caminho que já audita",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N101.1",
+        "N101.4"
+      ],
+      "files": [
+        "src/v4_web_dashboard.py",
+        "tests/test_panel_triggers.py"
+      ]
+    },
+    {
+      "id": "N101.13",
+      "title": "Mostrar limites, fila, venda e o funil na página",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N101.5",
+        "N101.12"
+      ],
+      "files": [
+        "src/panel_ops_html.py",
+        "tests/test_panel_n101_html.py",
+        "tests/test_panel_html_baseline.py"
+      ]
+    },
+    {
+      "id": "N101.14",
+      "title": "Escrever o roteiro do que só o operador faz",
+      "size": "P",
+      "status": "pending",
+      "depends_on": [
+        "N101.6",
+        "N101.8",
+        "N101.9",
+        "N101.11"
+      ],
+      "files": [
+        "docs/PAPER-UNBLOCK-OPERATOR.md"
+      ]
+    },
+    {
+      "id": "N101.15",
+      "title": "Rodar a suíte sem rede",
+      "size": "P",
+      "status": "pending",
+      "depends_on": [
+        "N101.2",
+        "N101.3",
+        "N101.7",
+        "N101.10",
+        "N101.13"
+      ],
+      "files": []
     }
   ],
   "checkpoint": {
-    "sprint": "N100",
-    "phase": "implementation",
-    "branch": "front/paper-full-ops",
-    "base_sha": "a05520f",
-    "plan": "docs/.briefs/N100-paper-full-ops.plan.md",
-    "approved_at": "2026-12-15"
+    "sprint": "N101",
+    "phase": "planning",
+    "branch": "front/paper-unblock",
+    "base_sha": "151cefd",
+    "plan": "docs/.briefs/N101-paper-unblock.plan.md",
+    "plan_only": true,
+    "front": "paper-unblock"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
@@ -267,13 +376,13 @@
   },
   "compact_count": 11,
   "front": {
-    "slug": "paper-full-ops",
+    "slug": "paper-unblock",
     "kind": "agent",
     "parent_root": "/home/igor/cursor/trading-lab",
-    "worktree": "/home/igor/cursor/trading-lab.fronts/paper-full-ops",
-    "branch": "front/paper-full-ops"
+    "worktree": "/home/igor/cursor/trading-lab.fronts/paper-unblock",
+    "branch": "front/paper-unblock"
   },
-  "sprint_branch": "front/sinais-raw-path",
+  "sprint_branch": "front/paper-unblock",
   "sprint_categoria": "N",
   "validation_gate_qa": {
     "result": "APROVADA",
@@ -316,7 +425,7 @@
     "last_validated_sha": "58f2d38",
     "stamped_at": "2026-11-01T20:10:00Z"
   },
-  "previous_sprint": "N95",
+  "previous_sprint": "N100",
   "autopilot": {
     "active": true,
     "started_at": "2026-11-16T08:59:06.336014+00:00",
@@ -623,6 +732,12 @@
         "file": "sprint-init",
         "decision": "activate N64 EXECUTE; sprint_atual=N64; plan_only cleared; branch front/sinais-raw-path",
         "rationale": "Operator /pmo sprint iniciar N64; provenance script absent — ROADMAP gate ok"
+      },
+      {
+        "timestamp": "2026-12-15T18:55:00-03:00",
+        "file": "pmo-plan",
+        "decision": "category=N; sprint_id=N101; plan_only=true; sprint_atual=N101; checkpoint.phase=planning; front=paper-unblock",
+        "rationale": "Parent locked one sprint for paper unblock. Security login stays inside N101. Execution waits for plan review."
       }
     ],
     "validator_available": true
@@ -637,9 +752,9 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N100",
+  "sprint_atual": "N101",
   "sprint_planned": null,
-  "plan_only": false,
-  "sprint_nome": "Radar do dia no painel e fechamento N95/F-032",
+  "plan_only": true,
+  "sprint_nome": "Destravar a conta demo: um limite, senha e o que o painel não mostra",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

@@ -3,6 +3,7 @@ import os
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -126,6 +127,52 @@ class TradingviewWorkerCriteriaGateTests(unittest.TestCase):
             result.get('message'),
             f'Critérios abaixo do mínimo: {label}.',
         )
+
+    def test_native_process_one_min_criteria_unset(self):
+        import native_strategy_scan as nss
+
+        intel = self.dashboard / 'intelligence'
+        intel.mkdir(parents=True, exist_ok=True)
+        (intel / 'timesfm_settings.json').write_text(
+            json.dumps({'min_criteria': None, 'criteria_mode': 'contagem', 'momentum_vote_on': False}),
+            encoding='utf-8',
+        )
+        opp = {
+            'strategy_key': 'momentum',
+            'market': 'US_EQUITY',
+            'symbol': 'AAPL',
+            'side': 'buy',
+            'bar_key': '20261020T1500',
+            'ticket': {
+                'strategy_key': 'momentum',
+                'side': 'buy',
+                'ticket_entry': 50.0,
+                'ticket_stop': 49.5,
+                'ticket_target': 51.0,
+                'levels_source': 'lab_momentum',
+            },
+        }
+        body = nss._body_from_opportunity(
+            opp,
+            qty=1,
+            now=datetime.now(timezone.utc),
+        )
+        body['provider_signature'] = sign(body, self.secret)
+        path = self.pending / 'native.json'
+        path.write_text(json.dumps(body), encoding='utf-8')
+        with patch('tradingview_worker.broker_open_positions', return_value=[]):
+            with patch('tradingview_worker.is_us_market_open', return_value=True):
+                with patch(
+                    'tradingview_worker.process_after_gate_b',
+                    return_value={'status': 'QUEUED', 'orders_sent': 0},
+                ) as after_gate_b:
+                    result = process_one(path)
+        self.assertTrue(after_gate_b.called, result)
+        reasons = [str(r) for r in (result.get('reasons') or [])]
+        reject = str(result.get('reject_code') or '')
+        self.assertNotIn('INVALID_SIGNAL_ID', reasons + [reject])
+        self.assertNotRegex(reject, r'TIMESFM_CRITERIA')
+        self.assertFalse(any('TIMESFM_CRITERIA' in r for r in reasons))
 
     def test_empty_minimum_still_reaches_gate_b(self):
         intel = self.dashboard / 'intelligence'

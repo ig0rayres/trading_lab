@@ -2545,7 +2545,14 @@ def paper_readiness(
         shorting = audit.get('account_shorting_enabled') is True
         shorting_note = None
     snap = _native_snapshot_panel(Path(root), now=now) if root is not None else {'status': 'unknown'}
-    min_crit = settings.get('min_criteria')
+    min_crit = None
+    if root is not None:
+        try:
+            from timesfm_scan import load_settings as load_tf_settings  # noqa: PLC0415
+
+            min_crit = load_tf_settings(Path(root)).get('min_criteria')
+        except (ImportError, OSError, TypeError, ValueError):
+            min_crit = None
     criteria_note = (
         'Com Critérios mínimo definido nas operações, tickets nativos também passam por '
         'evaluate_signal_criteria no worker TV (mesma regra TimesFM).'

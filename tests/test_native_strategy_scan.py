@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -568,14 +568,102 @@ class NativeStrategyScanTests(unittest.TestCase):
                 queued = json.loads(next(self.queue.glob('*.json')).read_text(encoding='utf-8'))
                 self.assertEqual(validate(queued, SECRET, fx, now=NOW_US), [])
 
-    def test_worker_criteria_unset_passes_native_signal(self):
-        from timesfm_criteria import evaluate_signal_criteria
+    def test_normalize_bar_key_date_and_idempotent(self):
+        self.assertEqual(nss.normalize_bar_key(date(2026, 12, 11)), '20261211T0000')
+        self.assertEqual(nss.normalize_bar_key('20261020T1500'), '20261020T1500')
+        once = nss.normalize_bar_key('20261020T1500')
+        self.assertEqual(nss.normalize_bar_key(once), once)
 
-        save_settings(self.root, {'structure_queue_enabled': True})
-        tf_path = self.root / 'intelligence' / 'timesfm_settings.json'
-        tf_path.parent.mkdir(parents=True, exist_ok=True)
-        tf_path.write_text(json.dumps({'min_criteria': None, 'criteria_mode': 'contagem'}), encoding='utf-8')
-        body = nss._body_from_opportunity(_momentum_long_opp(), qty=1, now=NOW_US)
-        crit = evaluate_signal_criteria(body, self.root)
-        self.assertTrue(crit.get('pass'), crit)
-        self.assertIsNone(crit.get('reject_code'))
+    def test_mean_reversion_collect_date_pairs_valid_signal_id(self):
+        from decimal import Decimal
+
+        from original import load_original
+        from signal_copy import validate
+
+        scanner = load_original().scanner
+        exit_mod = load_original().exit
+        long_closes = [200.0 - i * 3.0 for i in range(40)]
+        long_closes[-1] = long_closes[-2] + 2.0
+        pairs = [(date(2026, 10, 1) + timedelta(days=i), long_closes[i]) for i in range(40)]
+        struct_unit = [
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 60, 'l': 50, 'c': 55},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 160, 'l': 140, 'c': 150},
+            {'h': 110, 'l': 100, 'c': 105},
+            {'h': 110, 'l': 100, 'c': 105},
+        ]
+        struct = struct_unit * 8
+
+        def daily(_sym: str, _now: datetime) -> list[tuple[date, float]]:
+            return pairs
+
+        with patch.object(nss, '_capped_universe', return_value=[{'market': 'US_EQUITY', 'symbol': 'MSFT'}]):
+            opps, _errs = nss.collect_opportunities_bundle(
+                self.root,
+                now=NOW_US,
+                daily_series=daily,
+                bars_for=lambda _m, _s: (struct, None),
+                scanner=scanner,
+                exit_mod=exit_mod,
+                day_report={'candidates': []},
+            )
+        buy = [row for row in opps if row.get('strategy_key') == 'mean_reversion' and row.get('side') == 'buy']
+        self.assertTrue(buy, opps)
+        self.assertEqual(buy[0]['bar_key'], '20261109T0000')
+        ticket = dict(buy[0]['ticket'])
+        ticket.update({'ticket_entry': 50.0, 'ticket_stop': 49.5, 'ticket_target': 51.0})
+        body = nss._body_from_opportunity({**buy[0], 'ticket': ticket}, qty=1, now=NOW_US)
+        from signal_copy import sign
+
+        body['provider_signature'] = sign(body, SECRET)
+        self.assertEqual(validate(body, SECRET, Decimal('5'), now=NOW_US), [])
+
+    def test_collect_persists_snapshot_when_one_symbol_fails(self):
+        end_stamp = NOW_US + timedelta(seconds=5)
+
+        def daily(sym: str, _now: datetime) -> list[tuple[date, float]]:
+            if sym == 'FAIL':
+                raise RuntimeError('boom')
+            return [(date(2026, 12, 11), 100.0)]
+
+        with patch.object(
+            nss,
+            '_capped_universe',
+            return_value=[
+                {'market': 'US_EQUITY', 'symbol': 'OK'},
+                {'market': 'US_EQUITY', 'symbol': 'FAIL'},
+            ],
+        ):
+            opps, errs = nss.collect_opportunities_bundle(
+                self.root,
+                now=NOW_US,
+                daily_series=daily,
+                day_report={'candidates': []},
+                opportunity_bars=lambda _m, _s: (None, False, 'SKIP'),
+                bars_for=lambda _m, _s: (None, 'SKIP'),
+            )
+            nss.persist_opportunities_snapshot(self.root, opps, now=end_stamp, collect_errors=errs)
+        path = nss._snapshot_path(self.root)
+        self.assertTrue(path.is_file())
+        payload = json.loads(path.read_text(encoding='utf-8'))
+        reasons = {row['symbol']: row['reason'] for row in payload.get('collect_errors', [])}
+        self.assertEqual(reasons.get('FAIL'), 'RuntimeError')
+        self.assertEqual(payload['as_of_utc'], end_stamp.astimezone(timezone.utc).isoformat())
+
+    def test_snapshot_as_of_uses_snapshot_clock(self):
+        end_stamp = NOW_US + timedelta(seconds=30)
+        with patch.dict(os.environ, self.env, clear=False):
+            with patch.object(nss, '_capped_universe', return_value=[]):
+                run_once(
+                    self.root,
+                    submit=False,
+                    now=NOW_US,
+                    snapshot_clock=lambda: end_stamp,
+                )
+        payload = json.loads(nss._snapshot_path(self.root).read_text(encoding='utf-8'))
+        self.assertEqual(payload['as_of_utc'], end_stamp.astimezone(timezone.utc).isoformat())

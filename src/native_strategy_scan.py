@@ -4,7 +4,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import datetime, timedelta, timezone
+import re
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
@@ -14,17 +15,24 @@ from strategy_catalog import gate_b_strategy_reject
 
 _NY = ZoneInfo('America/New_York')
 _NATIVE_KEYS = ('momentum', 'ta_barato', 'mean_reversion')
+_NORMALIZED_BAR_KEY = re.compile(r'^\d{8}T\d{4}$')
 
 
 def normalize_bar_key(raw: Any, *, fallback: str = '0') -> str:
     if raw is None or raw == '':
         return fallback
-    if hasattr(raw, 'isoformat') and not isinstance(raw, str):
-        stamp = raw
-        if getattr(stamp, 'tzinfo', None) is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
+    if isinstance(raw, str):
+        text = raw.strip()
+        if _NORMALIZED_BAR_KEY.fullmatch(text):
+            return text
+    if isinstance(raw, date) and not isinstance(raw, datetime):
+        return raw.strftime('%Y%m%dT0000')
+    if isinstance(raw, datetime):
+        stamp = raw if raw.tzinfo is not None else raw.replace(tzinfo=timezone.utc)
         return stamp.astimezone(timezone.utc).strftime('%Y%m%dT%H%M')
-    text = str(raw)
+    text = str(raw).strip()
+    if _NORMALIZED_BAR_KEY.fullmatch(text):
+        return text
     try:
         stamp = datetime.fromisoformat(text.replace('Z', '+00:00'))
         if stamp.tzinfo is None:
@@ -243,46 +251,45 @@ def _mean_reversion_opportunities(
                 {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': 'NO_DAILY_CLOSES'},
             )
             continue
-        closes = [close for _day, close in pairs]
-        bar_key = normalize_bar_key(pairs[-1][0], fallback='mr')
         try:
+            closes = [close for _day, close in pairs]
+            bar_key = normalize_bar_key(pairs[-1][0], fallback='mr')
             struct_bars, err = bars_for('US_EQUITY', symbol)
+            if err or not struct_bars:
+                collect_errors.append(
+                    {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': err or 'NO_STRUCTURE'},
+                )
+                continue
+            for side in ('buy', 'sell'):
+                try:
+                    built = build_mean_reversion_ticket(
+                        daily_closes=closes,
+                        structure_bars=struct_bars,
+                        side=side,
+                        operation_params=operation_params,
+                        market='US_EQUITY',
+                        scanner=scanner,
+                    )
+                except Exception as exc:
+                    collect_errors.append(
+                        {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': type(exc).__name__},
+                    )
+                    break
+                if not built.get('ok'):
+                    continue
+                out.append(
+                    {
+                        'strategy_key': 'mean_reversion',
+                        'market': 'US_EQUITY',
+                        'symbol': symbol,
+                        'side': side,
+                        'bar_key': bar_key,
+                        'ticket': built['ticket'],
+                    },
+                )
         except Exception as exc:
             collect_errors.append(
                 {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': type(exc).__name__},
-            )
-            continue
-        if err or not struct_bars:
-            collect_errors.append(
-                {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': err or 'NO_STRUCTURE'},
-            )
-            continue
-        for side in ('buy', 'sell'):
-            try:
-                built = build_mean_reversion_ticket(
-                    daily_closes=closes,
-                    structure_bars=struct_bars,
-                    side=side,
-                    operation_params=operation_params,
-                    market='US_EQUITY',
-                    scanner=scanner,
-                )
-            except Exception as exc:
-                collect_errors.append(
-                    {'strategy_key': 'mean_reversion', 'symbol': symbol, 'reason': type(exc).__name__},
-                )
-                break
-            if not built.get('ok'):
-                continue
-            out.append(
-                {
-                    'strategy_key': 'mean_reversion',
-                    'market': 'US_EQUITY',
-                    'symbol': symbol,
-                    'side': side,
-                    'bar_key': bar_key,
-                    'ticket': built['ticket'],
-                },
             )
     return out
 
@@ -624,6 +631,7 @@ def run_once(
     collect_fn: Callable[..., list[dict[str, Any]]] | None = None,
     size_fn: Callable[..., tuple[int | None, str | None]] | None = None,
     conn_factory: Callable[..., Any] | None = None,
+    snapshot_clock: Callable[[], datetime] | None = None,
 ) -> dict[str, Any]:
     from c2_demo_ingest import demo_ingest_blocked_reason, enqueue_pending, pending_path_for_signal  # noqa: PLC0415
     from signal_copy import sign  # noqa: PLC0415
@@ -658,6 +666,7 @@ def run_once(
         now=now,
         opportunities=opportunities,
         collect_fn=collect_fn,
+        snapshot_clock=snapshot_clock,
     )
     if opps is None:
         return {
@@ -728,6 +737,7 @@ def _resolve_opportunities(
     now: datetime,
     opportunities: list[dict[str, Any]] | None,
     collect_fn: Callable[..., list[dict[str, Any]]] | None,
+    snapshot_clock: Callable[[], datetime] | None = None,
 ) -> list[dict[str, Any]] | None:
     if opportunities is not None:
         return opportunities
@@ -738,7 +748,8 @@ def _resolve_opportunities(
         collect_errors: list[dict[str, str]] = []
     else:
         opps, collect_errors = collect_opportunities_bundle(root, now=now)
-    persist_opportunities_snapshot(root, opps, now=now, collect_errors=collect_errors)
+    as_of = snapshot_clock() if snapshot_clock is not None else now
+    persist_opportunities_snapshot(root, opps, now=as_of, collect_errors=collect_errors)
     return opps
 
 

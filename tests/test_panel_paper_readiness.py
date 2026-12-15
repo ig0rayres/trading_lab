@@ -113,6 +113,20 @@ class PaperReadinessTests(unittest.TestCase):
         self.assertIn('TIMESFM_CRITERIA', html)
         self.assertIn('Critérios mínimo', html)
 
+    def test_min_criteria_from_timesfm_settings_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            intel = root / 'intelligence'
+            intel.mkdir(parents=True)
+            (intel / 'timesfm_settings.json').write_text(
+                json.dumps({'min_criteria': 4, 'criteria_mode': 'contagem'}),
+                encoding='utf-8',
+            )
+            ready = paper_readiness(os.environ, _catalog(), _settings(), None, root=root, now=NOW)
+        self.assertIn('Critérios mínimo definido', ready['worker_criteria_note_pt'])
+        html = render_strategies_page({'strategy_catalog': _catalog(), 'paper_readiness': ready})
+        self.assertIn('Critérios mínimo definido', html)
+
 
 if __name__ == '__main__':
     unittest.main()

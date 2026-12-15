@@ -39,6 +39,7 @@ try:
     from . import panel_ops_data as _panel_ops
     from . import panel_ops_html as _panel_html
     from .demo_account_gate import demo_market_block_reason
+    from . import dashboard_login as _dashboard_login
     from . import supervised_adjustment as _supervised
     from . import c2_history_collect
     from . import c2_signal_feed
@@ -47,6 +48,7 @@ except ImportError:
     import panel_ops_data as _panel_ops
     import panel_ops_html as _panel_html
     from demo_account_gate import demo_market_block_reason
+    import dashboard_login as _dashboard_login
     import supervised_adjustment as _supervised
     import c2_history_collect
     import c2_signal_feed
@@ -840,9 +842,25 @@ def serve_login_page(handler, *, error: bool = False):
     send_html_page(handler, _panel_html.render_login_page(error='empty' if error else None))
 
 
+def _login_client_key(handler) -> str:
+    if handler.client_address:
+        return str(handler.client_address[0])
+    return ''
+
+
 def handle_login_post(handler, operator_session: str | None):
     if not operator_session:
         send_empty_response(handler, 503)
+        return
+    configured_password = _dashboard_login.operator_password_from_env()
+    if not configured_password:
+        send_empty_response(handler, 503)
+        return
+    client_key = _login_client_key(handler)
+    lockout = _dashboard_login.process_lockout()
+    lockout_settings = _dashboard_login.lockout_settings_from_env()
+    if lockout_settings and lockout.is_locked(client_key):
+        serve_login_page(handler)
         return
     try:
         payload = parse_login_payload(handler)
@@ -853,6 +871,13 @@ def handle_login_post(handler, operator_session: str | None):
     if not password:
         send_html_page(handler, _panel_html.render_login_page(error='empty'), status=HTTPStatus.BAD_REQUEST)
         return
+    if not _dashboard_login.verify_operator_password(password, configured_password):
+        if lockout_settings:
+            max_attempts, lockout_sec = lockout_settings
+            lockout.register_failure(client_key, max_attempts, lockout_sec)
+        serve_login_page(handler)
+        return
+    lockout.clear(client_key)
     handler.send_response(HTTPStatus.SEE_OTHER)
     handler.send_header('Location', '/sinais')
     set_operator_session_cookie(handler, operator_session)

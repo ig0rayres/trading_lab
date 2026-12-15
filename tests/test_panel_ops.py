@@ -767,6 +767,7 @@ class PanelOpsHttpTests(unittest.TestCase):
             finally:
                 self._shutdown(server, thread)
 
+    @patch.dict(os.environ, {'DASHBOARD_OPERATOR_PASSWORD': 'prototype'})
     def test_login_sets_cookie_and_opens_central(self):
         with tempfile.TemporaryDirectory() as d:
             server, thread, base = self._server(d)

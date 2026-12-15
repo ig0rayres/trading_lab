@@ -1,13 +1,22 @@
 import json
+import os
 import tempfile
 import threading
 import unittest
 from http.server import ThreadingHTTPServer
+from http.cookiejar import CookieJar
 from pathlib import Path
+from unittest.mock import patch
 from urllib.error import HTTPError
-from urllib.request import urlopen, Request
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-from v4_web_dashboard import build_snapshot, render_page, make_handler
+import dashboard_login as dl
+from v4_web_dashboard import build_snapshot, make_handler, render_page
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 class DashboardTests(unittest.TestCase):
     def test_empty_data_never_invents_pnl(self):
@@ -82,3 +91,158 @@ class DashboardAuthenticationTests(unittest.TestCase):
             self.assertEqual(result['research_cycle']['status'], 'INCOMPLETE')
             self.assertFalse(result['research_cycle']['trusted'])
             self.assertFalse(result['operational_acceptance'])
+
+
+class DashboardLoginPostTests(unittest.TestCase):
+    _OP_PASSWORD = 'unit-test-panel-password'
+
+    def _post_login(self, base, password, *, session='panel-secret'):
+        data = ('password=' + password).encode('utf-8')
+        req = Request(
+            base + '/api/login',
+            data=data,
+            headers={'Content-Type': 'application/x-www-form-urlencoded'},
+            method='POST',
+        )
+        opener = build_opener(_NoRedirect)
+        try:
+            raw = opener.open(req, timeout=3)
+        except HTTPError as resp:
+            return resp
+
+        class _LoginResponse:
+            def __init__(self, http_resp):
+                self.code = http_resp.getcode()
+                self.headers = http_resp.headers
+
+        try:
+            return _LoginResponse(raw)
+        finally:
+            raw.close()
+
+    def test_login_success_sets_trading_lab_session_cookie(self):
+        env = {
+            'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            'DASHBOARD_OPERATOR_PASSWORD': self._OP_PASSWORD,
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with tempfile.TemporaryDirectory() as d:
+                server = ThreadingHTTPServer(
+                    ('127.0.0.1', 0),
+                    make_handler(Path(d), operator_session='panel-secret'),
+                )
+                task = threading.Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    resp = self._post_login(base, self._OP_PASSWORD)
+                    self.assertEqual(resp.code, 303)
+                    self.assertIn(
+                        'trading_lab_session=panel-secret',
+                        resp.headers.get('Set-Cookie') or '',
+                    )
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    task.join(3)
+
+    def test_wrong_password_does_not_set_cookie(self):
+        env = {
+            'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            'DASHBOARD_OPERATOR_PASSWORD': self._OP_PASSWORD,
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with tempfile.TemporaryDirectory() as d:
+                server = ThreadingHTTPServer(
+                    ('127.0.0.1', 0),
+                    make_handler(Path(d), operator_session='panel-secret'),
+                )
+                task = threading.Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    resp = self._post_login(base, 'wrong-password-value')
+                    self.assertEqual(resp.code, 200)
+                    self.assertIsNone(resp.headers.get('Set-Cookie'))
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    task.join(3)
+
+    def test_missing_password_env_returns_503(self):
+        env = {'DASHBOARD_OPERATOR_SESSION': 'panel-secret'}
+        with patch.dict(os.environ, env, clear=True):
+            with tempfile.TemporaryDirectory() as d:
+                server = ThreadingHTTPServer(
+                    ('127.0.0.1', 0),
+                    make_handler(Path(d), operator_session='panel-secret'),
+                )
+                task = threading.Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    resp = self._post_login(base, self._OP_PASSWORD)
+                    self.assertEqual(resp.code, 503)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    task.join(3)
+
+    def test_empty_password_returns_400(self):
+        env = {
+            'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            'DASHBOARD_OPERATOR_PASSWORD': self._OP_PASSWORD,
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with tempfile.TemporaryDirectory() as d:
+                server = ThreadingHTTPServer(
+                    ('127.0.0.1', 0),
+                    make_handler(Path(d), operator_session='panel-secret'),
+                )
+                task = threading.Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    resp = self._post_login(base, '   ')
+                    self.assertEqual(resp.code, 400)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    task.join(3)
+
+    def test_lockout_blocks_after_failed_attempts_until_expiry(self):
+        clock = [0.0]
+
+        def now():
+            return clock[0]
+
+        dl.install_process_lockout_for_tests(dl.LoginLockoutState(now_fn=now))
+        self.addCleanup(dl.reset_process_lockout_for_tests)
+        env = {
+            'DASHBOARD_OPERATOR_SESSION': 'panel-secret',
+            'DASHBOARD_OPERATOR_PASSWORD': self._OP_PASSWORD,
+            'DASHBOARD_LOGIN_MAX_ATTEMPTS': '2',
+            'DASHBOARD_LOGIN_LOCKOUT_SEC': '60',
+        }
+        with patch.dict(os.environ, env, clear=False):
+            with tempfile.TemporaryDirectory() as d:
+                server = ThreadingHTTPServer(
+                    ('127.0.0.1', 0),
+                    make_handler(Path(d), operator_session='panel-secret'),
+                )
+                task = threading.Thread(target=server.serve_forever, daemon=True)
+                task.start()
+                base = 'http://127.0.0.1:' + str(server.server_port)
+                try:
+                    self._post_login(base, 'bad-1')
+                    self._post_login(base, 'bad-2')
+                    locked = self._post_login(base, self._OP_PASSWORD)
+                    self.assertEqual(locked.code, 200)
+                    self.assertIsNone(locked.headers.get('Set-Cookie'))
+                    clock[0] = 61.0
+                    ok = self._post_login(base, self._OP_PASSWORD)
+                    self.assertEqual(ok.code, 303)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    task.join(3)

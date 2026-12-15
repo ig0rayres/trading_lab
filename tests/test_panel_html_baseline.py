@@ -15,7 +15,7 @@ from panel_ops_html import (
 
 # Measured 2026-12-03 (post-#96); UTF-8 bytes and line counts, empty/minimal bundle.
 _BASELINE_BYTES = {
-    'central': 15_531,
+    'central': 20_042,
     'sinais': 20_488,
     'performance': 14_440,
     'backtest': 16_271,

@@ -1,12 +1,30 @@
 import os
 import sys
+import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch  # noqa: F401 — used in N101 tests
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import gate_b_risk as gb
+from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits
+
+
+_UPSTREAM_DIR = Path(
+    os.environ.get('UPSTREAM_DIR', '/home/igor/cursor/trading-lab/vendor/day-trader-skill'),
+)
+
+
+def _upstream_risk():
+    try:
+        from original import load_original
+
+        return load_original().risk
+    except Exception as exc:
+        raise unittest.SkipTest(
+            f'UPSTREAM_DIR checkout required for risk.check ({_UPSTREAM_DIR}): {exc}'
+        ) from exc
 
 
 def _signal(qty=1, entry='100', stop='99', target='102'):
@@ -150,6 +168,125 @@ class GateBRiskTest(unittest.TestCase):
             sig, fx=self.fx, now=saturday, strategy_phase='paper_limited',
         )
         self.assertEqual(d['reject_code'], 'OUTSIDE_SESSION')
+
+
+class N101UnifiedPaperLimitsTests(unittest.TestCase):
+    def setUp(self):
+        self.fx = Decimal('5')
+        self.flags = dict(TIGHT_DEFAULTS)
+        self.env = {'USD_BRL_REFERENCE': '5'}
+
+    def test_production_cents_agree_across_view_config_and_resolve(self):
+        import operation_params as op
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'risk_pct': 3.0, 'min_reward_risk': 2.0})
+            with patch.object(op, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                view = us_paper_limits(self.flags, self.fx, 5000.0)
+                cfg = gb.config_for_fx(
+                    self.fx,
+                    self.flags,
+                    dashboard_root=root,
+                    env=self.env,
+                )
+                resolved, meta = op.resolve_max_loss_usd(
+                    root,
+                    env=self.env,
+                    flags=self.flags,
+                )
+        self.assertAlmostEqual(float(view['capital_usd']), 5000.0)
+        self.assertEqual(view['capital_source'], 'broker_equity')
+        self.assertAlmostEqual(float(view['max_loss_per_trade_usd']), 10.0)
+        self.assertAlmostEqual(float(view['max_daily_loss_usd']), 40.0)
+        self.assertAlmostEqual(cfg['budget'], 5000.0)
+        self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 10.0)
+        self.assertAlmostEqual(cfg['max_daily_loss_usd'], 40.0)
+        self.assertAlmostEqual(resolved, 10.0)
+        self.assertEqual(meta, {})
+
+    def test_explicit_capital_budget_without_equity(self):
+        import operation_params as op
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with patch.object(op, 'read_paper_equity_usd', return_value=(None, 'ACCOUNT_ERROR')):
+                view = us_paper_limits(self.flags, self.fx, None)
+                cfg = gb.config_for_fx(
+                    self.fx,
+                    self.flags,
+                    dashboard_root=root,
+                    env=self.env,
+                )
+        self.assertAlmostEqual(float(view['capital_usd']), 1000.0)
+        self.assertEqual(view['capital_source'], 'explicit_fallback')
+        self.assertAlmostEqual(cfg['budget'], 1000.0)
+
+    def test_pnc_production_ticket_blocked_by_upstream_risk(self):
+        risk = _upstream_risk()
+        now = risk.parse_now('2026-12-15 10:15')
+        import operation_params as op
+
+        sig = {
+            'provider': 'tradingview',
+            'signal_id': 'N101-PNC',
+            'symbol': 'PNC',
+            'side': 'sell',
+            'asset_class': 'us_equity',
+            'entry': '190.74',
+            'stop': '202.40',
+            'target': '167.42',
+            'quantity': 4,
+            'strategy_key': 'signal_copy',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'risk_pct': 3.0, 'min_reward_risk': 2.0})
+            with patch.object(op, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                cfg = gb.config_for_fx(
+                    self.fx,
+                    self.flags,
+                    allow_short=True,
+                    dashboard_root=root,
+                    env=self.env,
+                )
+                order = gb.signal_to_bracket_order(sig)
+                res = risk.check([order], cfg, None, {sig['symbol']: 190.74}, now=now)
+        row = res['results'][0]
+        self.assertNotEqual(row['verdict'], 'PASS')
+
+    def test_amd_production_ticket_avoids_cash_rejection(self):
+        risk = _upstream_risk()
+        now = risk.parse_now('2026-12-15 10:15')
+        import operation_params as op
+
+        sig = {
+            'provider': 'tradingview',
+            'signal_id': 'N101-AMD',
+            'symbol': 'AMD',
+            'side': 'buy',
+            'asset_class': 'us_equity',
+            'entry': '422.50',
+            'stop': '417.50',
+            'target': '432.50',
+            'quantity': 2,
+            'strategy_key': 'signal_copy',
+        }
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'risk_pct': 3.0, 'min_reward_risk': 2.0})
+            with patch.object(op, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                cfg = gb.config_for_fx(
+                    self.fx,
+                    self.flags,
+                    dashboard_root=root,
+                    env=self.env,
+                )
+                order = gb.signal_to_bracket_order(sig)
+                res = risk.check([order], cfg, None, {sig['symbol']: 422.50}, now=now)
+        reasons = res['results'][0].get('reasons') or []
+        first = (reasons[0] if reasons else '').lower()
+        self.assertFalse(first.startswith('cash:'))
 
 
 if __name__ == '__main__':

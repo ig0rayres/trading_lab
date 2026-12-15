@@ -290,18 +290,101 @@ def _equity_cache_key(env: dict[str, str]) -> str:
     return f'{scope}:{fx}'
 
 
-def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+def _fx_decimal_from_env(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+    raw = env.get('USD_BRL_REFERENCE', '')
+    if not str(raw).strip():
+        return None, 'FX_MISSING'
+    try:
+        from paper_audit import amount  # noqa: PLC0415
+
+        fx = Decimal(str(amount(raw)))
+    except (ImportError, TypeError, ValueError):
+        return None, 'FX_MISSING'
+    if fx <= 0 or fx < Decimal('2') or fx > Decimal('12'):
+        return None, 'FX_MISSING'
+    return fx, None
+
+
+def _fetch_paper_equity_usd(env: dict[str, str]) -> tuple[float | None, str | None]:
     try:
         from paper_audit import amount, get_json  # noqa: PLC0415
 
         account = get_json('/v2/account', env)
-        equity_usd = amount(account.get('equity', '0'))
+        equity_usd = float(amount(account.get('equity', '0')))
         if equity_usd <= 0:
             return None, 'ACCOUNT_ERROR'
-        fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
-        return equity_usd * fx, None
+        return equity_usd, None
     except Exception:
         return None, 'ACCOUNT_ERROR'
+
+
+_EQUITY_USD_CACHE: dict[str, tuple[float, float | None, str | None]] = {}
+
+
+def read_paper_equity_usd(
+    env: dict[str, str] | None = None,
+    *,
+    use_cache: bool = True,
+) -> tuple[float | None, str | None]:
+    env = env or os.environ
+    if not use_cache:
+        return _fetch_paper_equity_usd(env)
+    scope = _order_risk_scope or 'global'
+    key = f'{scope}:usd'
+    now = time.monotonic()
+    cached = _EQUITY_USD_CACHE.get(key)
+    if cached is not None and (now - cached[0]) < _EQUITY_CACHE_TTL_SEC:
+        return cached[1], cached[2]
+    equity, err = _fetch_paper_equity_usd(env)
+    _EQUITY_USD_CACHE[key] = (now, equity, err)
+    return equity, err
+
+
+def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+    equity_usd, err = _fetch_paper_equity_usd(env)
+    if equity_usd is None:
+        return None, err
+    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+    return Decimal(str(equity_usd)) * fx, None
+
+
+def _control_flags_for_limits(
+    conn_factory: Any | None = None,
+) -> dict[str, Any]:
+    from risk_control_flags import TIGHT_DEFAULTS, fetch_control_flags  # noqa: PLC0415
+
+    if not os.environ.get('LEDGER_DATABASE_URL', '').strip():
+        return dict(TIGHT_DEFAULTS)
+    try:
+        return fetch_control_flags(conn_factory=conn_factory)
+    except Exception:
+        return dict(TIGHT_DEFAULTS)
+
+
+def us_paper_limits_for_env(
+    env: dict[str, str] | None = None,
+    *,
+    flags: dict[str, Any] | None = None,
+    conn_factory: Any | None = None,
+    fx: Decimal | float | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    from risk_control_flags import us_paper_limits  # noqa: PLC0415
+
+    env = env or os.environ
+    meta: dict[str, Any] = {}
+    if fx is None:
+        rate, fx_err = _fx_decimal_from_env(env)
+        if rate is None:
+            code = fx_err or 'FX_MISSING'
+            raise ValueError(code)
+    else:
+        rate = fx if isinstance(fx, Decimal) else Decimal(str(fx))
+        if rate <= 0:
+            raise ValueError('FX_MISSING')
+    flag_row = flags if flags is not None else _control_flags_for_limits(conn_factory)
+    equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
+    view = us_paper_limits(flag_row, rate, equity_usd)
+    return view, meta
 
 
 def read_paper_equity_brl(
@@ -325,24 +408,25 @@ def read_paper_equity_brl(
 def resolve_max_loss_usd(
     root: Path,
     env: dict[str, str] | None = None,
+    *,
+    flags: dict[str, Any] | None = None,
+    conn_factory: Any | None = None,
+    fx: Decimal | float | None = None,
 ) -> tuple[float, dict[str, Any]]:
+    del root  # limits come from control_flags, not operation_settings
     env = env or os.environ
-    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
-    fixed = float(_DEFAULT_RISK_BRL / fx)
-    settings = load_settings(root)
-    risk_pct = settings.get('risk_pct')
-    if risk_pct is None:
-        return fixed, {}
-    equity_brl, err = read_paper_equity_brl(env, use_cache=True)
-    if equity_brl is None or err:
-        return fixed, {'notes': ['PRINCIPAL_FALLBACK'], 'fallback_codes': ['PRINCIPAL_FALLBACK']}
-    meta: dict[str, Any] = {}
-    pct = float(risk_pct)
-    if pct > RISK_PCT_MAX:
-        pct = RISK_PCT_MAX
-        meta = {'notes': ['RISK_PCT_CLAMPED'], 'fallback_codes': ['RISK_PCT_CLAMPED']}
-    risk_brl = float(equity_brl) * pct / 100.0
-    return float(Decimal(str(risk_brl)) / fx), meta
+    try:
+        view, meta = us_paper_limits_for_env(
+            env,
+            flags=flags,
+            conn_factory=conn_factory,
+            fx=fx,
+        )
+    except ValueError as exc:
+        if str(exc) == 'FX_MISSING':
+            return 0.0, {'notes': ['FX_MISSING'], 'fallback_codes': ['FX_MISSING']}
+        raise
+    return float(view['max_loss_per_trade_usd']), meta
 
 
 def resolve_notional_cap_usd(
@@ -361,7 +445,7 @@ def trade_caps_usd(
 ) -> tuple[float, float, dict[str, Any]]:
     env = env or os.environ
     meta: dict[str, Any] = {}
-    risk_usd, risk_meta = resolve_max_loss_usd(root, env=env)
+    risk_usd, risk_meta = resolve_max_loss_usd(root, env=env, fx=fx)
     meta.update(risk_meta)
     notional_usd = resolve_notional_cap_usd(root, env=env)
     return risk_usd, notional_usd, meta

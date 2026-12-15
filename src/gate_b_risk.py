@@ -4,11 +4,12 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 from gate_b_session import within_signal_session
 from paper_audit import amount
-from risk_control_flags import TIGHT_DEFAULTS, brl_from_cents, fetch_control_flags
+from risk_control_flags import TIGHT_DEFAULTS, brl_from_cents, fetch_control_flags, us_paper_limits
 
 PAPER_CAPITAL_BRL = brl_from_cents(int(TIGHT_DEFAULTS['capital_cents']))
 PAPER_RISK_BRL = brl_from_cents(int(TIGHT_DEFAULTS['max_risk_per_trade_cents']))
@@ -55,32 +56,27 @@ def config_for_fx(
     dashboard_root: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    from pathlib import Path
-
     flags = flags or TIGHT_DEFAULTS
-    cap_brl = brl_from_cents(int(flags['capital_cents']))
-    risk_brl = brl_from_cents(int(flags['max_risk_per_trade_cents']))
-    daily_brl = brl_from_cents(int(flags['max_daily_loss_cents']))
-    max_trades = int(flags['max_open_positions'])
-    cap_usd = float(cap_brl / fx)
-    min_rr = 2.0
-    max_loss_usd = float(risk_brl / fx)
-    root = dashboard_root
-    if root is None:
-        root = Path(os.environ.get('DASHBOARD_ROOT', '/app/reports'))
-    try:
-        from operation_params import load_settings, resolve_max_loss_usd  # noqa: PLC0415
+    env = env or os.environ
+    from operation_params import load_settings, read_paper_equity_usd  # noqa: PLC0415
 
+    equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
+    view = us_paper_limits(flags, fx, equity_usd)
+    cap_usd = float(view['capital_usd'])
+    max_loss_usd = float(view['max_loss_per_trade_usd'])
+    max_daily = float(view['max_daily_loss_usd'])
+    max_trades = int(view['max_open_positions'])
+    root = dashboard_root or Path(env.get('DASHBOARD_ROOT', '/app/reports'))
+    min_rr = 2.0
+    try:
         op = load_settings(root)
         min_rr = float(op.get('min_reward_risk') or 2.0)
-        if op.get('risk_pct') is not None:
-            max_loss_usd, _meta = resolve_max_loss_usd(root, env=env)
     except Exception:
         pass
     return {
         'budget': cap_usd,
         'max_loss_per_trade_usd': max_loss_usd,
-        'max_daily_loss_usd': float(daily_brl / fx),
+        'max_daily_loss_usd': max_daily,
         'max_trades_per_day': max_trades,
         'max_orders_per_day': max_trades,
         'max_order_usd': cap_usd,

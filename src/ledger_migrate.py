@@ -9,6 +9,7 @@ MIGRATIONS_DIR = Path(__file__).resolve().parents[1] / 'migrations'
 VERSION = '001_ledger'
 VERSION_TRIGGERS = '002_triggers'
 VERSION_PROVIDER_APPROVALS = '003_signal_provider_approvals'
+VERSION_US_LIMITS = '004_us_limits'
 
 
 def dsn():
@@ -80,6 +81,9 @@ def apply():
     if not status()['provider_approvals_applied']:
         _execute_migration('003_signal_provider_approvals_up.sql')
         applied_any = True
+    if not status()['us_limits_applied']:
+        _execute_migration('004_us_limits_up.sql')
+        applied_any = True
     _seed_strategy_catalog()
     _seed_operational_defaults()
     status_label = 'applied' if applied_any else 'already_applied'
@@ -88,8 +92,15 @@ def apply():
 
 def rollback():
     st = status()
-    if not st['applied'] and not st['triggers_applied'] and not st['provider_approvals_applied']:
+    if (
+        not st['applied']
+        and not st['triggers_applied']
+        and not st['provider_approvals_applied']
+        and not st['us_limits_applied']
+    ):
         return {'status': 'not_applied', 'version': VERSION}
+    if st['us_limits_applied']:
+        _execute_migration('004_us_limits_down.sql')
     if st['provider_approvals_applied']:
         _execute_migration('003_signal_provider_approvals_down.sql')
     if st['triggers_applied']:
@@ -120,15 +131,22 @@ def status():
                     (VERSION_PROVIDER_APPROVALS,),
                 )
                 row_approvals = cur.fetchone()
+                cur.execute(
+                    'SELECT version FROM schema_migrations WHERE version = %s',
+                    (VERSION_US_LIMITS,),
+                )
+                row_us_limits = cur.fetchone()
             except psycopg.errors.UndefinedTable:
                 row = None
                 row_triggers = None
                 row_approvals = None
+                row_us_limits = None
     return {
         'version': VERSION,
         'applied': row is not None,
         'triggers_applied': row_triggers is not None,
         'provider_approvals_applied': row_approvals is not None,
+        'us_limits_applied': row_us_limits is not None,
     }
 
 

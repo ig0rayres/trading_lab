@@ -72,6 +72,60 @@ class LedgerMigrationFilesTest(unittest.TestCase):
         self.assertIn('DROP TABLE IF EXISTS signal_provider_approvals', down)
         self.assertIn("DELETE FROM schema_migrations WHERE version = '003_signal_provider_approvals'", down)
 
+    def test_004_up_adds_us_limit_columns_on_control_flags(self):
+        up = (MIG / '004_us_limits_up.sql').read_text(encoding='utf-8')
+        lower = up.lower()
+        for col in (
+            'us_capital_cents',
+            'us_max_risk_per_trade_cents',
+            'us_max_aggregate_risk_cents',
+            'us_max_daily_loss_cents',
+            'us_max_weekly_loss_cents',
+            'us_prodigy_risk_cents',
+        ):
+            self.assertIn(col, up, col)
+            self.assertIn(
+                'alter table control_flags add column if not exists %s bigint null' % col,
+                lower,
+                col,
+            )
+        self.assertIn(
+            "INSERT INTO schema_migrations (version) VALUES ('004_us_limits')",
+            up,
+        )
+        self.assertNotIn('update control_flags', lower)
+
+    def test_004_down_drops_us_limit_columns_only(self):
+        down = (MIG / '004_us_limits_down.sql').read_text(encoding='utf-8')
+        lower = down.lower()
+        self.assertIn("DELETE FROM schema_migrations WHERE version = '004_us_limits'", down)
+        for col in (
+            'us_prodigy_risk_cents',
+            'us_max_weekly_loss_cents',
+            'us_max_daily_loss_cents',
+            'us_max_aggregate_risk_cents',
+            'us_max_risk_per_trade_cents',
+            'us_capital_cents',
+        ):
+            self.assertIn(
+                'alter table control_flags drop column if exists %s' % col,
+                lower,
+                col,
+            )
+        self.assertNotIn('drop column if exists capital_cents', lower)
+
+    def test_ledger_migrate_tracks_us_limits(self):
+        import sys
+
+        sys.path.insert(0, str(ROOT / 'src'))
+        import ledger_migrate as lm
+
+        self.assertEqual(lm.VERSION_US_LIMITS, '004_us_limits')
+        body = (ROOT / 'src' / 'ledger_migrate.py').read_text(encoding='utf-8')
+        self.assertIn("'us_limits_applied'", body)
+        self.assertIn("004_us_limits_down.sql", body)
+        self.assertRegex(body, r"if st\['us_limits_applied'\]:")
+
 
 @unittest.skipUnless(os.environ.get('LEDGER_DATABASE_URL'), 'LEDGER_DATABASE_URL not set')
 class LedgerMigrationIntegrationTest(unittest.TestCase):

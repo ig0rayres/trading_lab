@@ -268,26 +268,42 @@ class OperationRiskBudgetTests(unittest.TestCase):
         self.assertAlmostEqual(usd, 10.0)
         self.assertNotIn('PRINCIPAL_FALLBACK', (meta or {}).get('notes', []))
 
-    def test_equity_failure_uses_fixed_caps_and_fallback(self):
+    def test_equity_failure_keeps_central_trade_cap_despite_risk_pct(self):
         mod = op
+        from risk_control_flags import TIGHT_DEFAULTS
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             mod.save_settings(root, {'risk_pct': 1.0})
-            with patch.object(mod, 'read_paper_equity_brl', return_value=(None, 'ACCOUNT_ERROR')):
-                usd, meta = mod.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+            with patch.object(mod, 'read_paper_equity_usd', return_value=(None, 'ACCOUNT_ERROR')):
+                usd, meta = mod.resolve_max_loss_usd(
+                    root,
+                    env={'USD_BRL_REFERENCE': '5'},
+                    flags=TIGHT_DEFAULTS,
+                )
         self.assertAlmostEqual(usd, 10.0)
-        notes = meta.get('notes') or meta.get('fallback_codes') or []
-        joined = ' '.join(notes) if isinstance(notes, list) else str(notes)
-        self.assertIn('PRINCIPAL_FALLBACK', joined)
+        self.assertEqual(meta, {})
 
-    def test_risk_pct_with_equity_sizes_gate_b_config(self):
+    def test_risk_pct_ignored_for_gate_b_max_loss_with_equity(self):
         mod = op
+        from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            mod.save_settings(root, {'risk_pct': 1.0, 'min_reward_risk': 2.0})
-            with patch.object(mod, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
-                cfg = gb.config_for_fx(Decimal('5'), {}, dashboard_root=root)
-        self.assertGreater(cfg['max_loss_per_trade_usd'], 10.0)
+            mod.save_settings(root, {'risk_pct': 3.0, 'min_reward_risk': 2.0})
+            fx = Decimal('5')
+            with patch.object(mod, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                view = us_paper_limits(TIGHT_DEFAULTS, fx, 5000.0)
+                usd, _meta = mod.resolve_max_loss_usd(
+                    root,
+                    env={'USD_BRL_REFERENCE': '5'},
+                    flags=TIGHT_DEFAULTS,
+                )
+                cfg = gb.config_for_fx(fx, TIGHT_DEFAULTS, dashboard_root=root)
+        self.assertAlmostEqual(float(view['max_loss_per_trade_usd']), 10.0)
+        self.assertAlmostEqual(usd, 10.0)
+        self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 10.0)
+        self.assertAlmostEqual(cfg['budget'], 5000.0)
 
     def test_risk_pct_at_ceiling_saves(self):
         with tempfile.TemporaryDirectory() as d:
@@ -307,29 +323,41 @@ class OperationRiskBudgetTests(unittest.TestCase):
                     self.assertEqual(str(ctx.exception), 'RISK_PCT_ABOVE_MAX')
                     self.assertEqual(path.read_text(encoding='utf-8'), before)
 
-    def test_legacy_file_above_ceiling_is_clamped_in_sizing(self):
+    def test_legacy_risk_pct_above_ceiling_uses_central_cap_not_pct(self):
+        from risk_control_flags import TIGHT_DEFAULTS
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             path = root / 'intelligence' / 'operation_settings.json'
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps({'risk_pct': 10.0}), encoding='utf-8')
-            with patch.object(op, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
-                usd, meta = op.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
-        self.assertAlmostEqual(usd, 10000 * 0.03 / 5)
-        self.assertIn('RISK_PCT_CLAMPED', meta.get('notes', []))
+            with patch.object(op, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                usd, meta = op.resolve_max_loss_usd(
+                    root,
+                    env={'USD_BRL_REFERENCE': '5'},
+                    flags=TIGHT_DEFAULTS,
+                )
+        self.assertAlmostEqual(usd, 10.0)
+        self.assertNotIn('RISK_PCT_CLAMPED', meta.get('notes', []))
 
-    def test_risk_pct_within_ceiling_not_clamped(self):
+    def test_risk_pct_within_ceiling_still_uses_central_cap(self):
+        from risk_control_flags import TIGHT_DEFAULTS
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             op.save_settings(root, {'risk_pct': 2.0})
-            with patch.object(op, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
-                usd, meta = op.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
-        self.assertAlmostEqual(usd, 10000 * 0.02 / 5)
+            with patch.object(op, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                usd, meta = op.resolve_max_loss_usd(
+                    root,
+                    env={'USD_BRL_REFERENCE': '5'},
+                    flags=TIGHT_DEFAULTS,
+                )
+        self.assertAlmostEqual(usd, 10.0)
         self.assertEqual(meta, {})
 
 
 class OperationGateARiskCapTests(unittest.TestCase):
-    def test_risk_pct_raises_gate_a_cap_above_fifty_brl_fixed(self):
+    def test_risk_pct_does_not_raise_gate_a_above_central_cap(self):
         from datetime import datetime, timezone
         from signal_copy import sign, validate
 
@@ -343,11 +371,11 @@ class OperationGateARiskCapTests(unittest.TestCase):
                 'DASHBOARD_ROOT': str(root),
                 'USD_BRL_REFERENCE': '5',
             }
-            with patch.object(mod, 'read_paper_equity_brl', return_value=(Decimal('10000'), None)):
+            with patch.object(mod, 'read_paper_equity_usd', return_value=(5000.0, None)):
                 with patch.dict(os.environ, env, clear=False):
                     body = {
                         'provider': 'tv',
-                        'signal_id': 'risk-cap-15',
+                        'signal_id': 'risk-cap-10',
                         'symbol': 'AAPL',
                         'side': 'buy',
                         'asset_class': 'us_equity',
@@ -356,13 +384,13 @@ class OperationGateARiskCapTests(unittest.TestCase):
                         'entry': '50',
                         'stop': '49',
                         'target': '52',
-                        'quantity': 15,
+                        'quantity': 10,
                         'ttl_seconds': 30,
                     }
                     body['provider_signature'] = sign(body, secret)
                     self.assertEqual(validate(body, secret, Decimal('5'), now), [])
-                    body['quantity'] = 22
-                    body['signal_id'] = 'risk-cap-22'
+                    body['quantity'] = 11
+                    body['signal_id'] = 'risk-cap-11'
                     body['provider_signature'] = sign(body, secret)
                     self.assertIn('RISK_OR_NOTIONAL_LIMIT', validate(body, secret, Decimal('5'), now))
 

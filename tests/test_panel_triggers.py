@@ -255,6 +255,66 @@ class PanelTriggerHttpTests(unittest.TestCase):
         finally:
             self._shutdown(server, thread)
 
+    def test_patch_max_daily_loss_usd_with_fx_writes_cents_and_audit(self):
+        store = _default_store()
+        server, thread, base, _store = self._server(store=store)
+        with patch.dict(os.environ, {'USD_BRL_REFERENCE': '5'}, clear=False):
+            try:
+                req = _patch(
+                    base + '/api/triggers',
+                    {'max_daily_loss_usd': 41},
+                    session='op-session-token',
+                )
+                with urlopen(req, timeout=3) as response:
+                    body = json.load(response)
+                self.assertEqual(body['max_daily_loss_cents'], 20_500)
+                self.assertEqual(store['control_flags']['max_daily_loss_cents'], 20_500)
+                self.assertEqual(len(store['trigger_changes']), 1)
+                audit = store['trigger_changes'][0]
+                self.assertEqual(audit['field_name'], 'max_daily_loss_cents')
+                self.assertEqual(audit['old_value'], '20000')
+                self.assertEqual(audit['new_value'], '20500')
+            finally:
+                self._shutdown(server, thread)
+
+    def test_patch_max_daily_loss_usd_without_fx_is_422_and_no_write(self):
+        store = _default_store()
+        server, thread, base, _store = self._server(store=store)
+        original = store['control_flags']['max_daily_loss_cents']
+        with patch.dict(os.environ, {}, clear=True):
+            try:
+                req = _patch(
+                    base + '/api/triggers',
+                    {'max_daily_loss_usd': 40},
+                    session='op-session-token',
+                )
+                with self.assertRaises(HTTPError) as caught:
+                    urlopen(req, timeout=3)
+                self.assertEqual(caught.exception.code, 422)
+                payload = json.loads(caught.exception.read().decode('utf-8'))
+                self.assertEqual(payload['reject_code'], 'FX_MISSING')
+                self.assertEqual(store['control_flags']['max_daily_loss_cents'], original)
+                self.assertEqual(store['trigger_changes'], [])
+            finally:
+                self._shutdown(server, thread)
+
+    def test_patch_capital_cents_without_usd_fields_unchanged(self):
+        store = _default_store()
+        server, thread, base, _store = self._server(store=store)
+        try:
+            req = _patch(
+                base + '/api/triggers',
+                {'capital_cents': 600_000},
+                session='op-session-token',
+            )
+            with urlopen(req, timeout=3) as response:
+                body = json.load(response)
+            self.assertEqual(body['capital_cents'], 600_000)
+            self.assertEqual(store['control_flags']['capital_cents'], 600_000)
+            self.assertEqual(len(store['trigger_changes']), 1)
+        finally:
+            self._shutdown(server, thread)
+
     def test_invalid_market_is_422(self):
         server, thread, base, _store = self._server()
         try:
@@ -417,6 +477,29 @@ class PanelTriggerUnitTests(unittest.TestCase):
         self.assertEqual(audit['old_value'], '3')
         self.assertEqual(audit['new_value'], '5')
         self.assertIsInstance(audit.get('changed_at'), datetime)
+
+    def test_normalize_max_daily_loss_usd_converts_to_cents(self):
+        from v4_web_dashboard import normalize_trigger_patch_body
+
+        with patch.dict(os.environ, {'USD_BRL_REFERENCE': '5'}, clear=False):
+            body, err = normalize_trigger_patch_body({'max_daily_loss_usd': 40})
+        self.assertIsNone(err)
+        self.assertEqual(body, {'max_daily_loss_cents': 20_000})
+        self.assertNotIn('max_daily_loss_usd', body)
+
+    def test_normalize_usd_without_fx_reference_rejects(self):
+        from v4_web_dashboard import normalize_trigger_patch_body
+
+        with patch.dict(os.environ, {}, clear=True):
+            _body, err = normalize_trigger_patch_body({'max_daily_loss_usd': 40})
+        self.assertEqual(err, 'FX_MISSING')
+
+    def test_normalize_usd_bool_rejects_invalid_field(self):
+        from v4_web_dashboard import normalize_trigger_patch_body
+
+        with patch.dict(os.environ, {'USD_BRL_REFERENCE': '5'}, clear=False):
+            _body, err = normalize_trigger_patch_body({'max_daily_loss_usd': True})
+        self.assertEqual(err, 'INVALID_FIELD')
 
     def test_platform_never_loosens_anchors_when_db_unavailable(self):
         from risk_control_flags import TIGHT_DEFAULTS, fetch_control_flags

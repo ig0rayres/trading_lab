@@ -200,7 +200,7 @@ class F028RiskPercentSizingTests(unittest.TestCase):
     def setUp(self):
         self.short_plan = {'entry': 100.0, 'stop': 102.0, 'target': 96.0}
 
-    def test_short_size_uses_equity_risk_when_risk_pct_set(self):
+    def test_short_size_keeps_central_cap_when_risk_pct_set(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             op.save_settings(root, {'risk_pct': 1.0})
@@ -208,9 +208,7 @@ class F028RiskPercentSizingTests(unittest.TestCase):
                 with _patch_env(DASHBOARD_ROOT=str(root)):
                     qty, err = short_sz.size_short_trade(self.short_plan, FX)
         self.assertIsNone(err)
-        self.assertIsNotNone(qty)
-        assert qty is not None
-        self.assertGreater(qty, 5)
+        self.assertEqual(qty, 5)
 
     def test_timesfm_size_with_upstream_respects_equity_risk(self):
         row = {
@@ -252,7 +250,7 @@ class F028RiskPercentSizingTests(unittest.TestCase):
                     errs = pg.ticket_gate(ticket, FX, now=OPEN_UTC)
         self.assertEqual(errs, [])
 
-    def test_notional_stays_five_thousand_brl_per_fx_with_risk_pct(self):
+    def test_risk_pct_does_not_raise_trade_caps(self):
         loss, notional = pg._trade_caps(FX)
         self.assertAlmostEqual(float(loss), 10.0)
         self.assertAlmostEqual(float(notional), 1000.0)
@@ -269,7 +267,7 @@ class F028RiskPercentSizingTests(unittest.TestCase):
                 with _patch_env(DASHBOARD_ROOT=str(root)):
                     loss2, notional2 = pg._trade_caps(FX, dashboard_root=root)
         self.assertAlmostEqual(float(notional2), 1000.0)
-        self.assertGreater(float(loss2), 10.0)
+        self.assertAlmostEqual(float(loss2), 10.0)
 
     def test_worker_records_principal_fallback_on_equity_failure(self):
         with tempfile.TemporaryDirectory() as d:

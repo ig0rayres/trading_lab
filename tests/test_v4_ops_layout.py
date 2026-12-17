@@ -123,6 +123,42 @@ class V4OpsLayoutTests(unittest.TestCase):
         docker = dockerfile.read_text(encoding='utf-8')
         self.assertIn('CMD ["v4-ops"', docker)
 
+    def _health_supervisor_snippet(self, body: str) -> str:
+        lines = body.splitlines()
+        snippet_lines: list[str] = []
+        depth = 0
+        started = False
+        for line in lines:
+            if line.startswith('_health_supervisor()'):
+                started = True
+            if started:
+                snippet_lines.append(line)
+                depth += line.count('{') - line.count('}')
+                if depth == 0 and started and line.strip() == '}' and len(snippet_lines) > 1:
+                    break
+        return '\n'.join(snippet_lines)
+
+    def test_health_supervisor_refreshes_paper_audit_each_loop(self):
+        ops = _REPO / 'scripts' / 'v4_ops_main.sh'
+        if not ops.is_file():
+            self.skipTest('v4_ops_main.sh missing')
+        body = ops.read_text(encoding='utf-8')
+        snippet = self._health_supervisor_snippet(body)
+        self.assertTrue(snippet.splitlines())
+        self.assertIn('PLATFORM_HEALTH_INTERVAL_SEC', snippet)
+        self.assertNotIn('PAPER_AUDIT_INTERVAL', body)
+        audit_lines = [ln for ln in snippet.splitlines() if 'paper-audit' in ln]
+        self.assertEqual(len(audit_lines), 1)
+        self.assertIn('|| true', audit_lines[0])
+        self.assertIn('paper/paper-audit.json', audit_lines[0])
+        self.assertIn('--output', audit_lines[0])
+
+    def test_v4_ops_main_shell_syntax(self):
+        ops = _REPO / 'scripts' / 'v4_ops_main.sh'
+        if not ops.is_file():
+            self.skipTest('v4_ops_main.sh missing')
+        subprocess.run(['sh', '-n', str(ops)], check=True)
+
 
 if __name__ == '__main__':
     unittest.main()

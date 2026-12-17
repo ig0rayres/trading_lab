@@ -9125,3 +9125,158 @@ Detalhe por task (entrega, aceite, arquivos, testes): ver o brief.
 | [x] | P | N100.11 Preparar o único pedido de revisão | N100.10 | nenhum arquivo de produto |
 
 Detalhe por task: ver o brief.
+
+## Sprint N101 — Destravar a conta demo
+
+> Categoria: N  
+> Status: planejada  
+> titulo_humano: A demo usa um limite e o painel explica a recusa  
+> resumo_humano: A conta demo nunca executou uma ordem paper. Três lugares guardam o limite de risco, o login aceita qualquer senha e a página não mostra por que a ordem parou. Esta sprint unifica o limite em dólar, exige a senha do ambiente e traz para o painel a fila, a venda e o funil. A conta real continua desligada.  
+> Gate: suíte verde sem rede; tickets no formato AMD e PNC com o mesmo limite nos dois caminhos; login recusa senha errada; LIVE_TRADING_ENABLED false  
+> Brief: `docs/.briefs/N101-paper-unblock.plan.md`  
+> review: pendente (plan_only)  
+> Decisões 2026-12-15: fonte única em dólar; capital = patrimônio da corretora com reserva explícita; percentual deixa de substituir o risco; sem mínimo novo; sem apagar a ordem antiga  
+> Branch: `front/paper-unblock`  
+> plan_only: true
+
+### Em uma frase
+
+A conta demo passa a usar um único limite em dólar, o painel deixa de aceitar qualquer senha, e a página mostra por que a ordem não saiu — a conta real continua desligada.
+
+### O que muda para você
+
+- Os limites da Central, o tamanho da ordem e a recusa passam a ser o mesmo número em dólar. O percentual da operação deixa de substituir o risco por operação.
+- Você edita esses limites na Central. A mudança fica registrada como as outras mudanças de gatilho.
+- O login só entra com a senha gravada no ambiente do serviço. Sem essa senha, o painel responde indisponível.
+- A prontidão avisa quando a fila automática está desligada porque o mínimo está vazio, mostra a hora da auditoria de venda e lista as oportunidades das três famílias com o motivo quando a lista vem vazia.
+- O funil da página liga sugestão, decisão, envio, fill e resultado. O que depende da corretora, do TradingView ou da Collective2 fica no roteiro, fora do código.
+
+| nº | Entrega | Como você confere |
+|----|---------|-------------------|
+| 1 | Um só limite em dólar, igual no tamanho da ordem e na recusa | Pedir o teste no formato dos tickets AMD e PNC e ver o mesmo capital, o mesmo risco por operação e a mesma perda diária nos dois caminhos |
+| 2 | Limites editáveis na Central, com histórico | Alterar a perda diária na Central e ver o valor novo e o registro da mudança |
+| 3 | Login que exige a senha do ambiente | Tentar entrar com senha errada e ver que a sessão não abre; a frase de protótipo sai da página |
+| 4 | Aviso de fila automática desligada quando o mínimo está vazio | Na prontidão, ler que a fila está desligada e que o mínimo continua o que você gravar |
+| 5 | Hora da auditoria de venda, regravada no laço que já roda | Na prontidão, ver a data; depois de um ciclo, a data muda se a corretora respondeu |
+| 6 | Lista nativa com símbolo, lado, entrada, stop, alvo, erro de coleta e motivo de pulo | Abrir a página e ler a lista ou a lista vazia com o motivo que já estava no arquivo |
+| 7 | Funil por estratégia | Seguir uma linha da sugestão até o código da recusa ou até o identificador da ordem na corretora |
+| 8 | Saúde do webhook ao lado do último sinal TradingView | Na Central, ler se a checagem foi pulada e a hora do último sinal no livro |
+| 9 | Aviso 403 da Collective2 com o caminho da chamada | No status do laço demo, ver o 403 junto do caminho, sem chave |
+| 10 | Roteiro do que continua com você | Abrir o roteiro e achar senha, taxa, mínimo, venda na corretora, webhook, Collective2 e a ordem antiga |
+
+Tabela para o agente; o operador lê as tarefas abaixo.
+
+| Status | Tamanho | Tarefa | Depende de | Arquivos |
+|--------|---------|--------|------------|----------|
+| [x] | P | N101.0 Registrar a base e o reuso | — | `docs/.briefs/N101-GIT-FIRST-REUSE.md` |
+| [x] | M | N101.1 Centralizar a leitura dos limites em dólar | N101.0 | `src/risk_control_flags.py`, `tests/test_risk_control_flags.py` |
+| [x] | M | N101.2 Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite | N101.1 | `src/gate_b_risk.py`, `src/operation_params.py`, `tests/test_gate_b_risk.py`, `tests/test_operation_params.py` |
+| [x] | M | N101.3 Fazer o corredor paper ler o mesmo limite | N101.1 | `src/signal_paper_runner.py`, `tests/test_signal_paper_runner.py` |
+| [x] | M | N101.4 Exigir a senha do painel | N101.0 | `src/dashboard_login.py`, `src/v4_web_dashboard.py`, `tests/test_dashboard_login.py`, `tests/test_v4_web_dashboard.py` |
+| [x] | M | N101.5 Montar no painel os dados que hoje ficam no disco | N101.1 | `src/panel_ops_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
+| [x] | P | N101.6 Diagnosticar a auditoria de venda americana | — | `docs/.briefs/N101-short-audit.md` |
+| [x] | M | N101.7 Regravar a auditoria paper em cada volta do laço | N101.6 | `scripts/v4_ops_main.sh`, `tests/test_v4_ops_layout.py` |
+| [x] | P | N101.8 Diagnosticar a lista nativa vazia | — | `docs/.briefs/N101-native-zero.md` |
+| [x] | P | N101.9 Diagnosticar o webhook e o TradingView | — | `docs/.briefs/N101-webhook-tv.md` |
+| [x] | M | N101.10 Mostrar qual chamada da Collective2 devolveu 403 | N101.0 | `src/c2_signal_feed.py`, `src/c2_demo_ingest.py`, `tests/test_c2_signal_feed.py`, `tests/test_c2_demo_ingest.py` |
+| [x] | P | N101.11 Diagnosticar a ordem que ficou na fila | — | `docs/.briefs/N101-queued-intent.md` |
+| [x] | M | N101.12 Gravar os limites em dólar pelo caminho que já audita | N101.1, N101.4 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
+| [x] | M | N101.13 Mostrar limites, fila, venda e o funil na página | N101.5, N101.12 | `src/panel_ops_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
+| [x] | P | N101.14 Escrever o roteiro do que só o operador faz | N101.6, N101.8, N101.9, N101.11 | `docs/PAPER-UNBLOCK-OPERATOR.md` |
+| [x] | P | N101.15 Rodar a suíte sem rede | N101.2, N101.3, N101.7, N101.10, N101.13 | nenhum arquivo de produto |
+
+Ondas (arquivos disjuntos na mesma onda): 0 = N101.0, N101.6, N101.8, N101.9, N101.11. 1 = N101.1, N101.4, N101.7, N101.10. 2 = N101.2, N101.3, N101.5, N101.12, N101.14. 3 = N101.13. 4 = N101.15.
+
+Achados: F-046 a F-054. Prompt de cada tarefa: `docs/.briefs/N101-paper-unblock.plan.md`.
+
+### Task N101.1 — Centralizar a leitura dos limites em dólar
+
+**Entrega:** Uma função que transforma a linha já gravada em limites em dólar, com o patrimônio da corretora quando ele vem de fora.
+**Como conferir:** O teste com os centavos de produção, taxa 5 e patrimônio 5000 devolve capital 5000, risco por operação 10 e perda diária 40.
+**Por quê:** A Central, o percentual e o patrimônio contam três histórias. Esta função é a única conta.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.1. `depends_on: [N101.0]`.
+
+### Task N101.2 — Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite
+
+**Entrega:** A recusa e o tamanho da ordem usam a mesma vista. O percentual gravado deixa de aumentar o teto.
+**Como conferir:** Com percentual 3 e patrimônio 5000, o teto por operação continua o da Central na mesma taxa, nos dois caminhos. O ticket no formato PNC é recusado pela checagem que já existe. O ticket no formato AMD, com esse patrimônio, não leva motivo de caixa.
+**Por quê:** Os dois tickets de hoje morreram porque o orçamento e o teto não eram o patrimônio nem a Central.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.2. `depends_on: [N101.1]`.
+
+### Task N101.3 — Fazer o corredor paper ler o mesmo limite
+
+**Entrega:** O corredor que ainda converte centavos por conta própria passa a usar a mesma vista.
+**Como conferir:** O teste do corredor devolve o mesmo capital e o mesmo teto da vista.
+**Por quê:** Uma ordem pode passar num caminho e morrer no outro se os números divergirem.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.3. `depends_on: [N101.1]`.
+
+### Task N101.4 — Exigir a senha do painel
+
+**Entrega:** O painel só grava o cookie quando a senha confere com o segredo do ambiente.
+**Como conferir:** Senha certa abre a sessão como hoje. Senha errada não grava cookie. Sem a variável, o login fica indisponível.
+**Por quê:** A página pública aceita qualquer senha não vazia.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.4. `depends_on: [N101.0]`.
+
+### Task N101.5 — Montar no painel os dados que hoje ficam no disco
+
+**Entrega:** O pacote de dados traz limites em dólar, o aviso de mínimo vazio, a hora da auditoria, a lista nativa, o funil e a hora do último sinal.
+**Como conferir:** O teste com arquivos temporários mostra uma oportunidade, um erro de coleta, um motivo de pulo e uma recusa do diário.
+**Por quê:** Esses fatos já estão no disco e a página não junta.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.5. `depends_on: [N101.1]`.
+
+### Task N101.7 — Regravar a auditoria paper em cada volta do laço
+
+**Entrega:** Cada volta do supervisor de saúde regrava a auditoria com o comando que já existe.
+**Como conferir:** O teste de layout encontra a chamada. O teste não dispara o laço.
+**Por quê:** Sem isso, a hora da venda fica congelada.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.7. `depends_on: [N101.6]`.
+
+### Task N101.10 — Mostrar qual chamada da Collective2 devolveu 403
+
+**Entrega:** O aviso 403 inclui o caminho da chamada que o código já faz.
+**Como conferir:** O teste de HTTP 403 mostra o caminho das ordens ativas e não mostra a chave.
+**Por quê:** O aviso de hoje não diz qual chamada falhou. Chave vazia já tem outro texto.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.10. `depends_on: [N101.0]`.
+
+### Task N101.12 — Gravar os limites em dólar pelo caminho que já audita
+
+**Entrega:** A Central grava os limites em dólar e o banco continua em centavos, com o histórico de gatilho.
+**Como conferir:** Enviar 40 dólares de perda diária com taxa 5 grava 20000 centavos e o registro da mudança. Sem taxa, nada é gravado.
+**Por quê:** Os números hoje aparecem só para leitura.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.12. `depends_on: [N101.1, N101.4]`.
+
+### Task N101.13 — Mostrar limites, fila, venda e o funil na página
+
+**Entrega:** A página edita os limites, explica o mínimo vazio, mostra a hora da venda, a lista nativa, o funil e o último sinal. A frase de senha de protótipo sai.
+**Como conferir:** O HTML do teste tem o formulário, o aviso, a hora, uma linha nativa e uma recusa no funil. A frase de qualquer senha não aparece.
+**Por quê:** O dado da tarefa anterior precisa aparecer onde você já olha.
+
+**Detalhe técnico**
+
+executor_prompt no brief, tarefa N101.13. `depends_on: [N101.5, N101.12]`.
+
+Tarefas P (N101.0, N101.6, N101.8, N101.9, N101.11, N101.14, N101.15): entrega e aceite no brief. Nenhuma delas edita `src/`.

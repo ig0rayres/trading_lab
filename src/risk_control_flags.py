@@ -36,6 +36,80 @@ def brl_from_cents(cents: int) -> Decimal:
     return Decimal(cents) / Decimal(100)
 
 
+def _require_positive_fx(fx: Any) -> Decimal:
+    if fx is None:
+        raise ValueError('fx must be a positive number')
+    try:
+        rate = fx if isinstance(fx, Decimal) else Decimal(str(fx))
+    except Exception as exc:
+        raise ValueError('fx must be a positive number') from exc
+    if rate <= 0:
+        raise ValueError('fx must be a positive number')
+    return rate
+
+
+def _flag_cents(flags: dict[str, Any], key: str) -> int:
+    return _coerce_int(flags.get(key), int(TIGHT_DEFAULTS[key]))
+
+
+def _brl_cents_to_usd(cents: int, fx: Decimal) -> Decimal:
+    return brl_from_cents(cents) / fx
+
+
+def _capital_usd_and_source(
+    flags: dict[str, Any],
+    fx: Decimal,
+    equity_usd: Any,
+) -> tuple[Decimal, str]:
+    if equity_usd is not None:
+        try:
+            equity = (
+                equity_usd
+                if isinstance(equity_usd, Decimal)
+                else Decimal(str(equity_usd))
+            )
+        except Exception:
+            equity = Decimal(0)
+        if equity > 0:
+            return equity, 'broker_equity'
+    cents = _flag_cents(flags, 'capital_cents')
+    return _brl_cents_to_usd(cents, fx), 'explicit_fallback'
+
+
+def us_paper_limits(
+    flags: dict[str, Any],
+    fx: Decimal,
+    equity_usd: Decimal | float | int | None = None,
+) -> dict[str, Any]:
+    rate = _require_positive_fx(fx)
+    capital_usd, capital_source = _capital_usd_and_source(flags, rate, equity_usd)
+    return {
+        'capital_usd': capital_usd,
+        'capital_source': capital_source,
+        'max_loss_per_trade_usd': _brl_cents_to_usd(
+            _flag_cents(flags, 'max_risk_per_trade_cents'),
+            rate,
+        ),
+        'max_daily_loss_usd': _brl_cents_to_usd(
+            _flag_cents(flags, 'max_daily_loss_cents'),
+            rate,
+        ),
+        'max_weekly_loss_usd': _brl_cents_to_usd(
+            _flag_cents(flags, 'max_weekly_loss_cents'),
+            rate,
+        ),
+        'max_aggregate_risk_usd': _brl_cents_to_usd(
+            _flag_cents(flags, 'max_aggregate_risk_cents'),
+            rate,
+        ),
+        'prodigy_risk_usd': _brl_cents_to_usd(
+            _flag_cents(flags, 'prodigy_risk_cents'),
+            rate,
+        ),
+        'max_open_positions': _flag_cents(flags, 'max_open_positions'),
+    }
+
+
 def merge_row(row: tuple[Any, ...] | None) -> dict[str, Any]:
     out = dict(TIGHT_DEFAULTS)
     if not row:

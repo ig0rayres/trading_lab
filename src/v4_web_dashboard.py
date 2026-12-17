@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO
@@ -39,6 +40,7 @@ try:
     from . import panel_ops_data as _panel_ops
     from . import panel_ops_html as _panel_html
     from .demo_account_gate import demo_market_block_reason
+    from . import dashboard_login as _dashboard_login
     from . import supervised_adjustment as _supervised
     from . import c2_history_collect
     from . import c2_signal_feed
@@ -47,6 +49,7 @@ except ImportError:
     import panel_ops_data as _panel_ops
     import panel_ops_html as _panel_html
     from demo_account_gate import demo_market_block_reason
+    import dashboard_login as _dashboard_login
     import supervised_adjustment as _supervised
     import c2_history_collect
     import c2_signal_feed
@@ -61,6 +64,14 @@ TRIGGER_PATCH_FIELDS = frozenset({
     'max_open_positions', 'max_aggregate_risk_cents', 'max_daily_loss_cents',
     'max_weekly_loss_cents', 'prodigy_risk_cents',
 })
+TRIGGER_USD_TO_CENTS = {
+    'capital_usd_fallback': 'capital_cents',
+    'max_risk_per_trade_usd': 'max_risk_per_trade_cents',
+    'max_daily_loss_usd': 'max_daily_loss_cents',
+    'max_weekly_loss_usd': 'max_weekly_loss_cents',
+    'max_aggregate_risk_usd': 'max_aggregate_risk_cents',
+    'prodigy_risk_usd': 'prodigy_risk_cents',
+}
 INTEGER_PATCH_FIELDS = frozenset({
     'capital_cents', 'max_risk_per_trade_cents', 'max_open_positions',
     'max_aggregate_risk_cents', 'max_daily_loss_cents', 'max_weekly_loss_cents',
@@ -428,6 +439,67 @@ def known_trigger_patch_keys(body):
     return [key for key in body if key in TRIGGER_PATCH_FIELDS]
 
 
+def trigger_usd_keys_in_body(body):
+    if not isinstance(body, dict):
+        return []
+    return [key for key in body if key in TRIGGER_USD_TO_CENTS]
+
+
+def _trigger_fx_from_environ():
+    raw = os.environ.get('USD_BRL_REFERENCE', '')
+    if not str(raw).strip():
+        return None, 'FX_MISSING'
+    try:
+        from paper_audit import amount  # noqa: PLC0415
+
+        fx = Decimal(str(amount(raw)))
+    except (ImportError, TypeError, ValueError):
+        return None, 'FX_MISSING'
+    if fx <= 0 or fx < Decimal('2') or fx > Decimal('12'):
+        return None, 'FX_MISSING'
+    return fx, None
+
+
+def _usd_patch_amount_ok(value):
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, (int, float))
+
+
+def _usd_to_brl_cents(usd, fx):
+    amount_usd = Decimal(str(usd))
+    if not amount_usd.is_finite():
+        return None, 'INVALID_FIELD'
+    cents = (amount_usd * fx * Decimal(100)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    if cents < 1:
+        return None, 'BELOW_MINIMUM'
+    return int(cents), None
+
+
+def normalize_trigger_patch_body(body):
+    if not isinstance(body, dict):
+        return None, 'INVALID_BODY'
+    if reject_live_field_names(body):
+        return None, 'LIVE_TRADING_FIELD_FORBIDDEN'
+    usd_keys = trigger_usd_keys_in_body(body)
+    if not usd_keys:
+        return dict(body), None
+    fx, fx_err = _trigger_fx_from_environ()
+    if fx_err:
+        return None, fx_err
+    out = dict(body)
+    for key in usd_keys:
+        value = body[key]
+        if not _usd_patch_amount_ok(value):
+            return None, 'INVALID_FIELD'
+        cents, err = _usd_to_brl_cents(value, fx)
+        if err:
+            return None, err
+        out[TRIGGER_USD_TO_CENTS[key]] = cents
+        del out[key]
+    return out, None
+
+
 def validate_trigger_patch(body):
     if not isinstance(body, dict):
         return 'INVALID_BODY'
@@ -597,7 +669,10 @@ def mutation_outcome(op, connect_factory):
 
 def patch_triggers_op(body):
     def op(conn):
-        updated, code = apply_trigger_patch(conn, body)
+        normalized, norm_err = normalize_trigger_patch_body(body)
+        if norm_err:
+            return ('reject', norm_err)
+        updated, code = apply_trigger_patch(conn, normalized)
         if code:
             return ('reject', code)
         return ('ok', updated)
@@ -840,9 +915,25 @@ def serve_login_page(handler, *, error: bool = False):
     send_html_page(handler, _panel_html.render_login_page(error='empty' if error else None))
 
 
+def _login_client_key(handler) -> str:
+    if handler.client_address:
+        return str(handler.client_address[0])
+    return ''
+
+
 def handle_login_post(handler, operator_session: str | None):
     if not operator_session:
         send_empty_response(handler, 503)
+        return
+    configured_password = _dashboard_login.operator_password_from_env()
+    if not configured_password:
+        send_empty_response(handler, 503)
+        return
+    client_key = _login_client_key(handler)
+    lockout = _dashboard_login.process_lockout()
+    lockout_settings = _dashboard_login.lockout_settings_from_env()
+    if lockout_settings and lockout.is_locked(client_key):
+        serve_login_page(handler)
         return
     try:
         payload = parse_login_payload(handler)
@@ -853,6 +944,13 @@ def handle_login_post(handler, operator_session: str | None):
     if not password:
         send_html_page(handler, _panel_html.render_login_page(error='empty'), status=HTTPStatus.BAD_REQUEST)
         return
+    if not _dashboard_login.verify_operator_password(password, configured_password):
+        if lockout_settings:
+            max_attempts, lockout_sec = lockout_settings
+            lockout.register_failure(client_key, max_attempts, lockout_sec)
+        serve_login_page(handler)
+        return
+    lockout.clear(client_key)
     handler.send_response(HTTPStatus.SEE_OTHER)
     handler.send_header('Location', '/sinais')
     set_operator_session_cookie(handler, operator_session)

@@ -60,6 +60,22 @@ def _control_flags(**overrides):
     flags.update(overrides)
     return flags
 
+
+def _n101_production_flags(**overrides):
+    flags = {
+        'capital_cents': 500_000,
+        'max_risk_per_trade_cents': 5_000,
+        'max_daily_loss_cents': 20_000,
+        'max_weekly_loss_cents': 50_000,
+        'max_aggregate_risk_cents': 20_000,
+        'max_open_positions': 3,
+        'prodigy_risk_cents': 2_000,
+        'risk_pct': 3,
+    }
+    flags.update(overrides)
+    return flags
+
+
 class PaperRunnerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
@@ -333,7 +349,18 @@ class PaperRunnerTests(unittest.TestCase):
         """N32.2 scenario 2: lowered capital_cents → BLOCKED, CAPITAL_LIMIT, no POST."""
         mock_flags.return_value = _control_flags(capital_cents=5_000)
         self._auto_env_with_snapshot()
-        getter = self._broker_getter()
+
+        def getter(endpoint, env):
+            if endpoint.endswith('account'):
+                return {
+                    'status': 'ACTIVE',
+                    'currency': 'USD',
+                    'trading_blocked': False,
+                    'cash': '100',
+                    'equity': '0',
+                }
+            return []
+
         post_calls, poster = self._tracking_poster()
         result = x.run(self.signal, self.env, self.ledger, broker_get=getter, broker_post=poster)
         self.assertEqual(result['status'], 'BLOCKED')
@@ -362,15 +389,59 @@ class PaperRunnerTests(unittest.TestCase):
     @patch('src.signal_paper_runner.fetch_control_flags', create=True)
     @patch.object(x, 'evaluate_portfolio_risk', return_value={'reasons': []})
     def test_n32_risk_check_tight_cap_not_parallel_10k_usd(self, _mock_eval, mock_flags):
-        """N32.2 scenario 4: parallel cap follows TIGHT (R$5k), not hardcoded 10k USD."""
+        """N32.2 scenario 4: parallel cap follows explicit fallback (1k USD at fx=5), not 10k."""
         mock_flags.return_value = _control_flags()
         self._auto_env_with_snapshot()
         fx = Decimal(self.env['USD_BRL_REFERENCE'])
         account = {'status': 'ACTIVE', 'currency': 'USD', 'trading_blocked': False,
-                   'cash': '5000', 'equity': '5000'}
+                   'cash': '1000', 'equity': '0'}
         ticket = dict(self.signal, entry=1500, stop=1499, target=1510, quantity=1)
         reasons = x.risk_check(ticket, account, [], [], fx, self.env)
         self.assertIn('CAPITAL_LIMIT', reasons)
+
+    def test_n101_parallel_usd_limits_matches_view_with_broker_equity(self):
+        """N101.3: US path uses us_paper_limits with account equity."""
+        fx = Decimal('5')
+        flags = _n101_production_flags()
+        account = {'equity': '5000'}
+        cap, per_trade, max_pos = x._parallel_usd_limits(
+            flags, self.signal, self.env, fx, account=account,
+        )
+        self.assertEqual(cap, Decimal('5000'))
+        self.assertEqual(per_trade, Decimal('10'))
+        self.assertEqual(max_pos, 3)
+
+    def test_n101_parallel_usd_limits_explicit_capital_without_equity(self):
+        """N101.3: without positive equity, capital is centavos convertidos pela taxa."""
+        fx = Decimal('5')
+        flags = _n101_production_flags()
+        cap, per_trade, _max_pos = x._parallel_usd_limits(
+            flags, self.signal, self.env, fx, account={},
+        )
+        self.assertEqual(cap, Decimal('1000'))
+        self.assertEqual(per_trade, Decimal('10'))
+
+    @patch('src.signal_paper_runner.validate', return_value=[])
+    @patch('src.risk_control_flags.demo_send_allowed', return_value=(True, None))
+    @patch('src.signal_paper_runner.fetch_control_flags', create=True)
+    def test_n101_us_runner_limits_do_not_send_orders(
+        self, mock_flags, _demo, _validate,
+    ):
+        """N101.3: limit probe stays preview-only; orders_sent remains 0."""
+        mock_flags.return_value = _n101_production_flags()
+        fx = Decimal(self.env['USD_BRL_REFERENCE'])
+        account = {'status': 'ACTIVE', 'currency': 'USD', 'trading_blocked': False,
+                   'equity': '5000'}
+        cap, per_trade, _ = x._parallel_usd_limits(
+            mock_flags.return_value, self.signal, self.env, fx, account=account,
+        )
+        self.assertEqual(cap, Decimal('5000'))
+        self.assertEqual(per_trade, Decimal('10'))
+        post_calls, poster = self._tracking_poster()
+        result = x.run(self.signal, self.env, self.ledger, broker_get=lambda *_a, **_k: account,
+                       broker_post=poster)
+        self.assertEqual(result.get('orders_sent', 0), 0)
+        self.assertFalse(post_calls)
 
     @patch('src.signal_paper_runner.validate', return_value=[])
     def test_n32_b3_equity_auto_blocked_no_alpaca_post(self, _mock_validate):

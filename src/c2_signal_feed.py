@@ -15,6 +15,12 @@ BASE='https://api4-general.collective2.com'
 ENDPOINT='/Strategies/GetStrategyActiveOrders'
 
 
+def _http_error_note(code):
+    if code is None:
+        return 'C2_API_HTTPError'
+    return f'C2_API_HTTP_{code} {ENDPOINT}'
+
+
 def fetch_orders(strategy_ids, key, opener=request.urlopen):
     if not key or not strategy_ids:
         raise ValueError('missing API key or strategy IDs')
@@ -158,7 +164,7 @@ def snapshot_paper_copy_ids(root, output_dir=None, *, conn_factory=None):
         return snapshot(ids, key, str(base))
     except error.HTTPError as exc:
         code = getattr(exc, 'code', None)
-        note = f'C2_API_HTTP_{code}' if code else 'C2_API_HTTPError'
+        note = _http_error_note(code)
         stub = _empty_active_orders_report(strategy_ids=ids, note=note)
         stub['error_type'] = 'HTTPError'
         if code is not None:

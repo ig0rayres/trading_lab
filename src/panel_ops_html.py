@@ -338,12 +338,15 @@ def _deferred_signals_section_html(block: dict[str, Any] | None) -> str:
 
 
 def render_login_page(*, error: str | None = None) -> str:
-    err = f'<p role="alert" class="warn">Informe a senha do protótipo.</p>' if error else ''
+    err = (
+        '<p role="alert" class="warn">Não foi possível entrar. Verifique a senha.</p>'
+        if error
+        else ''
+    )
     return f'''<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Entrar — Trading Lab</title>
 <style>{_PANEL_CSS}</style></head><body><div class="login-wrap">
 <main class="login-card"><h1>Trading Lab — Painel operador</h1>
-<span class="login-badge">Paper · Live desligado</span>
-<p class="muted">Protótipo: informe qualquer senha não vazia.</p>{err}
+<span class="login-badge">Paper · Live desligado</span>{err}
 <form method="post" action="/api/login"><label>E-mail<input name="email" type="email"
 placeholder="operador@demo" autocomplete="username"></label>
 <label>Senha<input name="password" type="password" required autocomplete="current-password"></label>
@@ -497,6 +500,17 @@ const demoOn=document.getElementById('demo-on');
 if(demoOn)demoOn.onclick=()=>patchTriggers({demo_operation_on:true});
 const demoOff=document.getElementById('demo-off');
 if(demoOff)demoOff.onclick=()=>patchTriggers({demo_operation_on:false});
+function collectRiskLimitsForm(form){
+const body={};
+form.querySelectorAll('input[name]').forEach((el)=>{
+if(el.disabled||!el.name){return;}
+const raw=String(el.value||'').trim();
+if(raw===''){return;}
+body[el.name]=el.type==='number'?Number(raw):raw;});
+return body;}
+const riskForm=document.getElementById('risk-limits-form');
+if(riskForm){riskForm.addEventListener('submit',async(e)=>{
+e.preventDefault();await patchTriggers(collectRiskLimitsForm(riskForm));});}
 '''
 
 _STRATEGY_PHASE_ALL = ('research', 'shadow', 'paper_limited', 'paper_validated')
@@ -658,7 +672,24 @@ _CANDIDATES_RELOAD_SCRIPT = '''
 '''
 
 
-def _platform_health_block(ph: dict[str, Any] | None) -> str:
+def _webhook_health_line(ph: dict[str, Any] | None) -> str:
+    ph = ph or {}
+    for comp in ph.get('components') or []:
+        if not isinstance(comp, dict):
+            continue
+        if str(comp.get('id') or '') == 'webhook':
+            return (
+                f'Webhook: <strong>{esc(comp.get("status") or "—")}</strong> · '
+                f'{esc(comp.get("detail") or "—")}'
+            )
+    return 'Webhook: <strong>—</strong> · sem leitura no semáforo'
+
+
+def _platform_health_block(
+    ph: dict[str, Any] | None,
+    *,
+    last_tradingview_received_at: str | None = None,
+) -> str:
     ph = ph or {}
     overall = ph.get('overall') or 'unknown'
     comp_rows = ''.join(
@@ -667,12 +698,261 @@ def _platform_health_block(ph: dict[str, Any] | None) -> str:
         f'<td>{esc(c.get("detail", ""))}</td></tr>'
         for c in (ph.get('components') or [])
     ) or '<tr><td colspan="3">Aguardando primeira checagem automática (v4-ops)</td></tr>'
+    tv_at = last_tradingview_received_at or 'nenhum registrado'
     return (
         f'<h2>Plataforma — semáforo</h2>'
         f'<p class="muted">Agregado: <strong>{esc(overall)}</strong> · '
         f'atualizado em {esc(ph.get("generated_at", "—"))}</p>'
+        f'<p class="muted">{_webhook_health_line(ph)} · '
+        f'Último TradingView: <strong>{esc(tv_at)}</strong></p>'
         f'<table><thead><tr><th>Componente</th><th>Status</th><th>Detalhe</th></tr></thead>'
         f'<tbody>{comp_rows}</tbody></table>'
+    )
+
+
+def _n101_shorting_label(readiness: dict[str, Any] | None) -> str:
+    data = readiness if isinstance(readiness, dict) else {}
+    if data.get('account_shorting_enabled') is True:
+        return 'sim (auditoria gravada)'
+    if data.get('account_shorting_enabled') is False:
+        return 'não (auditoria gravada)'
+    return 'desconhecido'
+
+
+def _n101_us_sale_audit_html(
+    readiness: dict[str, Any] | None,
+    audit_ts: str | None,
+) -> str:
+    shorting = _n101_shorting_label(readiness)
+    audit_bit = esc(audit_ts) if audit_ts else '—'
+    return (
+        '<p class="muted">'
+        f'Venda US: <strong>{esc(shorting)}</strong> · '
+        f'Auditoria paper: <strong>{audit_bit}</strong></p>'
+    )
+
+
+def _n101_timesfm_queue_notice(state: str | None) -> str:
+    if state != 'off_minimum_empty':
+        return ''
+    return (
+        '<p class="warn" role="status">'
+        'A fila automática do TimesFM está desligada porque o mínimo está vazio.'
+        '</p>'
+    )
+
+
+def _n101_usd_input_attrs(fx_on: bool) -> str:
+    return '' if fx_on else ' disabled'
+
+
+def _n101_usd_field_value(view: dict[str, Any], key: str) -> str:
+    val = view.get(key)
+    if val is None:
+        return ''
+    return esc(val)
+
+
+def _n101_risk_pct_readout(bundle: dict[str, Any]) -> str:
+    timesfm = bundle.get('timesfm') if isinstance(bundle.get('timesfm'), dict) else {}
+    op = timesfm.get('operation') if isinstance(timesfm.get('operation'), dict) else {}
+    raw = op.get('risk_pct')
+    shown = '—' if raw is None else esc(raw)
+    return (
+        f'<p class="muted">Risco % gravado na operação: <strong>{shown}</strong> '
+        '(não define o teto da Central em dólar).</p>'
+    )
+
+
+def _n101_capital_fields_html(view: dict[str, Any], fx_on: bool) -> str:
+    dis = _n101_usd_input_attrs(fx_on)
+    source = str(view.get('capital_source') or '')
+    capital = _n101_usd_field_value(view, 'capital_usd')
+    equity_row = ''
+    if source == 'broker_equity' and capital:
+        equity_row = (
+            '<label>Patrimônio em uso (corretora, somente leitura) '
+            f'<input type="text" readonly value="{capital}"></label>'
+        )
+    fallback_val = capital if source == 'explicit_fallback' else ''
+    return (
+        f'{equity_row}'
+        '<label>Patrimônio fallback (USD) '
+        f'<input name="capital_usd_fallback" type="number" step="any" value="{fallback_val}"{dis}>'
+        '</label>'
+    )
+
+
+def _n101_risk_limits_form_html(
+    view: dict[str, Any] | None,
+    triggers: dict[str, Any] | None,
+    bundle: dict[str, Any],
+) -> str:
+    data = view if isinstance(view, dict) else {}
+    fx_on = data.get('fx_configured') is True
+    flags = (triggers or {}).get('control_flags') or {}
+    max_pos = flags.get('max_open_positions')
+    if max_pos is None:
+        max_pos = data.get('max_open_positions')
+    max_pos_val = '' if max_pos is None else esc(max_pos)
+    dis = _n101_usd_input_attrs(fx_on)
+    fx_note = ''
+    if not fx_on:
+        fx_note = (
+            '<p class="warn">Falta a taxa USD/BRL já configurada no ambiente. '
+            'Os campos em dólar ficam visíveis, mas não podem ser gravados.</p>'
+        )
+    return (
+        '<section class="panel-section"><h2>Limites em dólar (Central)</h2>'
+        f'{fx_note}'
+        f'{_n101_risk_pct_readout(bundle)}'
+        '<form id="risk-limits-form" class="form-grid">'
+        f'{_n101_capital_fields_html(data, fx_on)}'
+        f'{_n101_risk_limits_usd_inputs_html(data, dis)}'
+        '<label>Posições abertas máximas '
+        f'<input name="max_open_positions" type="number" step="1" min="1" value="{max_pos_val}"></label>'
+        '<button type="submit" class="btn btn-primary">Salvar limites</button>'
+        '</form></section>'
+    )
+
+
+def _n101_native_board_html(board: dict[str, Any] | None) -> str:
+    data = board if isinstance(board, dict) else {}
+    if data.get('missing'):
+        empty = '<p class="muted">arquivo não encontrado</p>'
+        return f'<section class="panel-section"><h2>Oportunidades nativas</h2>{empty}</section>'
+    opps = data.get('opportunities') or []
+    rows = ''.join(
+        f'<tr><td class="mono">{esc(o.get("strategy_key"))}</td>'
+        f'<td>{esc(o.get("symbol"))}</td>'
+        f'<td>{esc(_trade_side_label(o.get("side")))}</td>'
+        f'<td>{esc(o.get("entry"))}</td>'
+        f'<td>{esc(o.get("stop"))}</td>'
+        f'<td>{esc(o.get("target"))}</td></tr>'
+        for o in opps
+        if isinstance(o, dict)
+    )
+    if not rows:
+        rows = '<tr><td colspan="6">nenhuma oportunidade nesta leitura</td></tr>'
+    err_rows = ''.join(
+        f'<li>{esc(e.get("strategy_key"))} · {esc(e.get("symbol"))} · {esc(e.get("reason"))}</li>'
+        for e in (data.get('collect_errors') or [])
+        if isinstance(e, dict)
+    )
+    skip_rows = ''.join(
+        f'<li>{esc(s.get("symbol"))} · {esc(s.get("reason"))}</li>'
+        for s in (data.get('skipped') or [])
+        if isinstance(s, dict)
+    )
+    errors_html = f'<ul>{err_rows}</ul>' if err_rows else '<p class="muted">Nenhum erro de coleta.</p>'
+    skip_html = f'<ul>{skip_rows}</ul>' if skip_rows else ''
+    meta = (
+        f'<p class="muted">as_of={esc(data.get("as_of_utc") or "—")} · '
+        f'registrado={esc(data.get("recorded_at_utc") or "—")}</p>'
+    )
+    return (
+        '<section class="panel-section"><h2>Oportunidades nativas</h2>'
+        f'{meta}'
+        '<table><thead><tr><th>Estratégia</th><th>Símbolo</th><th>Lado</th>'
+        '<th>Entrada</th><th>Stop</th><th>Alvo</th></tr></thead>'
+        f'<tbody>{rows}</tbody></table>'
+        '<h3>Erros de coleta</h3>'
+        f'{errors_html}'
+        + (f'<h3>Ignorados no scan</h3>{skip_html}' if skip_html else '')
+        + '</section>'
+    )
+
+
+def _n101_funnel_decision_cell(decided: dict[str, Any]) -> str:
+    if not isinstance(decided, dict):
+        return '—'
+    code = str(decided.get('reject_code') or '').strip()
+    if code:
+        return esc(code)
+    status = str(decided.get('status') or '').strip()
+    return esc(status) if status else '—'
+
+
+def _n101_funnel_fill_label(fill_status: str, broker_id: str) -> str:
+    fill = str(fill_status or '').strip().lower()
+    broker = str(broker_id or '').strip()
+    if fill == 'filled':
+        return 'preenchida'
+    if fill == 'queued_intent' and not broker:
+        return 'enfileirada (não enviada)'
+    if fill:
+        return esc(fill_status)
+    return '—'
+
+
+def _n101_funnel_sent_cell(broker_id: str, fill_status: str) -> str:
+    broker = str(broker_id or '').strip()
+    if broker:
+        return esc(broker)
+    fill = str(fill_status or '').strip().lower()
+    if fill == 'queued_intent':
+        return '—'
+    return '—'
+
+
+def _n101_funnel_row_html(row: dict[str, Any]) -> str:
+    suggested = row.get('suggested') if isinstance(row.get('suggested'), dict) else {}
+    sug = (
+        f'{esc(suggested.get("entry"))} / {esc(suggested.get("stop"))} / '
+        f'{esc(suggested.get("target"))}'
+    )
+    decided = row.get('decided') if isinstance(row.get('decided'), dict) else {}
+    broker = str(row.get('broker_order_id') or '')
+    fill_raw = str(row.get('fill_status') or '')
+    fill_lbl = _n101_funnel_fill_label(fill_raw, broker)
+    pnl = row.get('result_pnl_usd')
+    pnl_show = '—' if pnl is None or pnl == '' else esc(pnl)
+    return (
+        f'<tr><td>{esc(row.get("kind"))}</td>'
+        f'<td class="mono">{esc(row.get("strategy_key"))}</td>'
+        f'<td>{esc(row.get("symbol"))}</td>'
+        f'<td>{esc(_trade_side_label(row.get("side")))}</td>'
+        f'<td>{sug}</td>'
+        f'<td>{_n101_funnel_decision_cell(decided)}</td>'
+        f'<td>{_n101_funnel_sent_cell(broker, fill_raw)}</td>'
+        f'<td>{fill_lbl}</td>'
+        f'<td>{pnl_show}</td></tr>'
+    )
+
+
+def _n101_validation_funnel_html(rows: list[Any] | None) -> str:
+    items = rows if isinstance(rows, list) else []
+    body_rows = ''.join(_n101_funnel_row_html(r) for r in items if isinstance(r, dict))
+    if not body_rows:
+        body_rows = '<tr><td colspan="9">Nenhuma linha no funil nesta leitura.</td></tr>'
+    return (
+        '<section class="panel-section"><h2>Funil de validação</h2>'
+        '<p class="muted">Sugestão → decisão → envio na corretora → status de fill. '
+        'Sugestão sem fill confirmado não conta como executada.</p>'
+        '<table><thead><tr><th>Origem</th><th>Estratégia</th><th>Símbolo</th><th>Lado</th>'
+        '<th>Sugestão</th><th>Decisão</th><th>Enviado</th><th>Fill</th><th>Resultado USD</th>'
+        '</tr></thead>'
+        f'<tbody>{body_rows}</tbody></table></section>'
+    )
+
+
+def _n101_risk_limits_usd_inputs_html(data: dict[str, Any], dis: str) -> str:
+    trade = _n101_usd_field_value(data, 'max_loss_per_trade_usd')
+    daily = _n101_usd_field_value(data, 'max_daily_loss_usd')
+    weekly = _n101_usd_field_value(data, 'max_weekly_loss_usd')
+    agg = _n101_usd_field_value(data, 'max_aggregate_risk_usd')
+    prod = _n101_usd_field_value(data, 'prodigy_risk_usd')
+    return (
+        '<label>Perda máxima por operação (USD) '
+        f'<input name="max_risk_per_trade_usd" type="number" step="any" value="{trade}"{dis}></label>'
+        '<label>Perda diária máxima (USD) '
+        f'<input name="max_daily_loss_usd" type="number" step="any" value="{daily}"{dis}></label>'
+        '<label>Perda semanal máxima (USD) '
+        f'<input name="max_weekly_loss_usd" type="number" step="any" value="{weekly}"{dis}></label>'
+        '<label>Risco agregado máximo (USD) '
+        f'<input name="max_aggregate_risk_usd" type="number" step="any" value="{agg}"{dis}></label>'
+        '<label>Risco Prodígio (USD) '
+        f'<input name="prodigy_risk_usd" type="number" step="any" value="{prod}"{dis}></label>'
     )
 
 
@@ -706,12 +986,22 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
     demo_loop = _demo_loop_status_html(copy)
     paper_obs = _paper_observability_html(data.get('paper_observability'))
     op_banner = _demo_operational_banner_html(data.get('demo_operational_status'))
+    n101_limits = _n101_risk_limits_form_html(
+        data.get('risk_limits_view'),
+        triggers,
+        data,
+    )
     body = (
         f'{strips_html}'
         f'{op_banner}'
+        f'{_n101_us_sale_audit_html(data.get("paper_readiness"), data.get("paper_audit_timestamp_utc"))}'
+        f'{_n101_timesfm_queue_notice(data.get("timesfm_auto_queue"))}'
+        f'{n101_limits}'
         f'{paper_obs}'
         f'{demo_loop}'
-        f'{_platform_health_block(data.get("platform_health"))}'
+        f'{_platform_health_block(data.get("platform_health"), last_tradingview_received_at=data.get("last_tradingview_received_at"))}'
+        f'{_n101_native_board_html(data.get("native_board"))}'
+        f'{_n101_validation_funnel_html(data.get("validation_funnel"))}'
         f'<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px">{cards}</div>'
         f'<h2>Mercados</h2><table><tbody>{market_rows}</tbody></table>'
         f'<h2>Sinais recentes</h2><table><tbody>{sig_rows}</tbody></table>'

@@ -28,6 +28,7 @@ _health_supervisor() {
   while true; do
     echo "v4-ops: platform-health probe (interval ${interval}s)" >&2
     PYTHONPATH=/app/src python3 /app/src/platform_health.py --root "$root" || true
+    /app/scripts/run.sh paper-audit --output "${root}/paper/paper-audit.json" || true
     sleep "${interval}"
   done
 }

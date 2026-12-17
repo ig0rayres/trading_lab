@@ -284,11 +284,11 @@
   ],
   "checkpoint": {
     "sprint": "N102",
-    "phase": "planning",
+    "phase": "verify_green",
     "branch": "front/signals-fx-value",
     "base_sha": "d90470a39dfb6dbd4e415da618731629cfae8079",
     "plan": "docs/.briefs/N102-native-reasons-currency.plan.md",
-    "plan_only": true,
+    "plan_only": false,
     "front": "signals-fx-value",
     "next_sprint": "N103",
     "next_plan": "docs/.briefs/N103-ta-barato-fundamentals.plan.md"

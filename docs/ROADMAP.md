@@ -9319,18 +9319,18 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Depende de | Arquivos |
 |--------|---------|--------|------------|----------|
-| [ ] | P | N102.0 Registrar a base e o reuso | — | `docs/.briefs/N102-GIT-FIRST-REUSE.md` |
-| [ ] | M | N102.1 Gravar o motivo quando a estratégia recusa o símbolo | N102.0 | `src/native_strategy_scan.py`, `tests/test_native_strategy_scan.py` |
-| [ ] | M | N102.2 Tirar a taxa 5 do caminho sem cotação | N102.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
-| [ ] | M | N102.4 Abrir colunas de limite em dólar sem copiar o real | N102.0 | `migrations/004_us_limits_up.sql`, `migrations/004_us_limits_down.sql`, `src/ledger_migrate.py`, `tests/test_ledger_migration.py` |
-| [ ] | M | N102.5 Buscar o câmbio do dia com faixa e validade | N102.0 | `src/v4_equity_feed.py`, `src/paper_audit.py`, `tests/test_v4_fx_quote.py`, `tests/test_paper_audit.py` |
-| [ ] | M | N102.3 Ler o limite americano em dólar e o da B3 em reais | N102.2, N102.4, N102.5 | `src/risk_control_flags.py`, `src/gate_b_risk.py`, `src/signal_paper_runner.py`, `src/operation_params.py`, `tests/test_risk_control_flags.py`, `tests/test_gate_b_risk.py`, `tests/test_signal_paper_runner.py`, `tests/test_operation_params.py` |
-| [ ] | M | N102.6 Gravar o limite americano em centavos de dólar | N102.3 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
-| [ ] | M | N102.8 Levar recusa, estrutura e câmbio para o pacote da página | N102.1, N102.3, N102.5 | `src/panel_ops_data.py`, `tests/test_panel_n102_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
-| [ ] | M | N102.9 Mostrar recusa, estrutura, moeda e câmbio na página | N102.6, N102.8 | `src/panel_ops_html.py`, `tests/test_panel_n102_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
-| [ ] | P | N102.10 Escrever o roteiro do que só o operador faz | N102.0 | `docs/NATIVE-FX-OPERATOR.md` |
-| [ ] | M | N102.12 Um leitor de câmbio só, com a cotação ao vivo primeiro | N102.1, N102.5, N102.6, N102.8 | `src/paper_audit.py`, `src/native_strategy_scan.py`, `src/panel_ops_data.py`, `src/signal_copy.py`, `src/timesfm_scan.py`, `src/v4_decision_cycle.py`, `src/v4_run_once.py`, `src/v4_signal_intelligence.py`, `src/v4_web_dashboard.py`, `tests/test_fx_resolver.py`, `tests/test_paper_audit.py` |
-| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9, N102.12 | nenhum arquivo de produto |
+| [x] | P | N102.0 Registrar a base e o reuso | — | `docs/.briefs/N102-GIT-FIRST-REUSE.md` |
+| [x] | M | N102.1 Gravar o motivo quando a estratégia recusa o símbolo | N102.0 | `src/native_strategy_scan.py`, `tests/test_native_strategy_scan.py` |
+| [x] | M | N102.2 Tirar a taxa 5 do caminho sem cotação | N102.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
+| [x] | M | N102.4 Abrir colunas de limite em dólar sem copiar o real | N102.0 | `migrations/004_us_limits_up.sql`, `migrations/004_us_limits_down.sql`, `src/ledger_migrate.py`, `tests/test_ledger_migration.py` |
+| [x] | M | N102.5 Buscar o câmbio do dia com faixa e validade | N102.0 | `src/v4_equity_feed.py`, `src/paper_audit.py`, `tests/test_v4_fx_quote.py`, `tests/test_paper_audit.py` |
+| [x] | M | N102.3 Ler o limite americano em dólar e o da B3 em reais | N102.2, N102.4, N102.5 | `src/risk_control_flags.py`, `src/gate_b_risk.py`, `src/signal_paper_runner.py`, `src/operation_params.py`, `tests/test_risk_control_flags.py`, `tests/test_gate_b_risk.py`, `tests/test_signal_paper_runner.py`, `tests/test_operation_params.py` |
+| [x] | M | N102.6 Gravar o limite americano em centavos de dólar | N102.3 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
+| [x] | M | N102.8 Levar recusa, estrutura e câmbio para o pacote da página | N102.1, N102.3, N102.5 | `src/panel_ops_data.py`, `tests/test_panel_n102_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
+| [x] | M | N102.9 Mostrar recusa, estrutura, moeda e câmbio na página | N102.6, N102.8 | `src/panel_ops_html.py`, `tests/test_panel_n102_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
+| [x] | P | N102.10 Escrever o roteiro do que só o operador faz | N102.0 | `docs/NATIVE-FX-OPERATOR.md` |
+| [x] | M | N102.12 Um leitor de câmbio só, com a cotação ao vivo primeiro | N102.1, N102.5, N102.6, N102.8 | `src/paper_audit.py`, `src/native_strategy_scan.py`, `src/panel_ops_data.py`, `src/signal_copy.py`, `src/timesfm_scan.py`, `src/v4_decision_cycle.py`, `src/v4_run_once.py`, `src/v4_signal_intelligence.py`, `src/v4_web_dashboard.py`, `tests/test_fx_resolver.py`, `tests/test_paper_audit.py` |
+| [x] | P | N102.11 Rodar a suíte sem rede | N102.9, N102.12 | nenhum arquivo de produto |
 
 Ondas (arquivos disjuntos na mesma onda): 0 = N102.0, N102.10. 1 = N102.1, N102.2, N102.4, N102.5. 2 = N102.3. 3 = N102.6, N102.8. 4 = N102.9, N102.12. 5 = N102.11.
 

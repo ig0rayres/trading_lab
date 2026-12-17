@@ -9628,34 +9628,35 @@ Tarefas P (N102.0, N102.10, N102.11): entrega e aceite no brief. Nenhuma delas e
 > Categoria: N
 > Status: planejada
 > titulo_humano: Tá Barato olha o balanço, sem número inventado
-> resumo_humano: Tá Barato hoje é uma queda de preço de 5% e não responde se o papel está barato. Esta sprint troca essa definição pelos fatores de balanço que o operador pediu, cada corte sem número de fábrica. Venda e comparação com pares ficam sem regra até o operador confirmar, e por isso nenhum ticket sai antes disso. A conta real continua desligada.
-> Gate: suíte verde sem rede; ticket de compra não nasce de queda de preço; parâmetro vazio ou dado ausente tem motivo; nenhum `ok` verdadeiro enquanto a comparação com pares não tiver regra; LIVE_TRADING_ENABLED false
+> resumo_humano: Tá Barato hoje é uma queda de preço de 5% e não responde se o papel está barato. Esta sprint troca essa definição pelos fatores de balanço do próprio papel, só na compra, cada corte sem número de fábrica. A comparação é com a história desta empresa, não com o setor. A conta real continua desligada.
+> Gate: suíte verde sem rede; ticket de compra não nasce de queda de preço; parâmetro vazio ou dado ausente tem motivo; venda devolve só-compra antes da SEC; teste de compra pode fechar com cortes injetados e orders_sent 0; LIVE_TRADING_ENABLED false
 > Brief: `docs/.briefs/N103-ta-barato-fundamentals.plan.md`
 > review: pendente (plan_only)
-> Decisões 2026-12-17: P/L, P/VP, dividendo, ROE, dívida/EBITDA, dívida/patrimônio, pares e DCF; sem limiar inventado; B3 fora; venda e pares aguardam o operador
-> Branch: `front/signals-fx-value`
+> Decisões 2026-12-17: só compra (exceção à meta long e short); comparação com a história do próprio papel; média ou mediana sem padrão; Gordon de um estágio; B3 fora; sem limiar inventado
+> Branch: `front/ta-barato-fundamentals`
+> Base: `32dd6eab4dd3d087df88ea53bb2ec007125df7ea`
 > plan_only: true
-> sprint_atual da sessão: N102 (esta sprint não está ativa)
+> sprint_atual: esta sprint não está ativa
 
 ### Em uma frase
 
-Tá Barato deixa de ser uma queda de preço e passa a juntar os fatores de balanço que você pediu, cada um com um número que só você grava — sem esse conjunto, o papel não vira ticket.
+Tá Barato passa a olhar o balanço do próprio papel, só na compra, e cada corte — inclusive a janela da história dessa empresa — só existe se você gravar o número.
 
 ### O que muda para você
 
 - Um papel não entra como barato só porque caiu. A queda de 5% deixa de ser a definição.
-- Você grava os cortes de P/L, P/VP, dividendo, ROE, dívida e do desconto. Vazio aparece como motivo e não vira ticket.
-- A página mostra o que deu para calcular e o que faltou. Entrada, stop e alvo, quando um ticket existir, continuam saindo da estrutura que você já configura.
-- A venda e a comparação com pares ficam paradas até você dizer a regra. Enquanto a comparação não tiver regra, a compra também não sai.
-- Papel da B3 fica de fora: o repositório não tem fonte de balanço da B3.
+- Você grava os cortes de P/L, P/VP, dividendo, ROE, dívida, desconto do fluxo de caixa e o desconto contra a história desta empresa. Campo vazio aparece como motivo e não vira ticket.
+- A comparação é do papel com ele mesmo: o P/L e o P/VP de hoje contra a história desta empresa. Não há cesta de pares nem setor.
+- Tá Barato só compra. Papel caro não gera ordem e não há tela espelho de venda nesta sprint.
+- A página mostra o que deu para calcular e o que faltou. Entrada, stop e alvo, quando um ticket de compra existir, continuam saindo da estrutura que você já configura. Papel da B3 fica de fora.
 
 | nº | Entrega | Como você confere |
 |----|---------|-------------------|
 | 1 | Tá Barato deixa de ser a queda de 5% | Um papel que só caiu no preço não ganha ticket por isso |
-| 2 | Fatores de balanço na leitura, cada um com motivo se faltar dado ou parâmetro | No painel, ver P/L, P/VP, dividendo, ROE, dívidas e o desconto, ou o motivo de cada um |
+| 2 | Fatores de balanço na leitura, cada um com motivo se faltar dado ou parâmetro | No painel, ver P/L, P/VP, dividendo, ROE, dívidas, o desconto e a comparação com a história do papel, ou o motivo de cada um |
 | 3 | Nenhum corte vem de fábrica | Sem você gravar o número, o motivo diz que o parâmetro está vazio e não sai ticket |
-| 4 | Entrada, stop e alvo continuam nos níveis de estrutura | Quando um ticket existir, stop e alvo vêm da estrutura; sem estrutura, o motivo é o de estrutura vazia |
-| 5 | Venda e comparação com pares ficam sem regra até você confirmar | A venda não gera ticket. A compra também não, enquanto a comparação com pares não tiver a regra que você definir |
+| 4 | Compra completa quando os cortes e a estrutura estão preenchidos | No teste, com os números injetados e a estrutura presente, o ticket de compra fecha; sem ordem enviada |
+| 5 | Tá Barato só compra | Pedido de venda não busca balanço e não gera ordem |
 | 6 | B3 fora desta conta | Papel da B3 não entra nesta análise |
 
 Tabela para o agente; o operador lê as tarefas abaixo.
@@ -9674,56 +9675,78 @@ Ondas (arquivos disjuntos na mesma onda): 0 = N103.0, N103.6. 1 = N103.1, N103.2
 
 Achado: F-058. Prompt de cada tarefa: `docs/.briefs/N103-ta-barato-fundamentals.plan.md`.
 
+
+## Tarefas
+
+### Task N103.0 — Registrar a base e o reuso do balanço
+
+**Entrega:** Inventário com o commit do vendor, o que já calcula histórico e a lacuna do patrimônio.
+**Como conferir:** Abrir o inventário e ver o lucro por ação trimestral como reuso, e o patrimônio por período como lacuna, com o nome da função que não existe.
+**Por quê:** A regra do repositório manda cravar o commit antes de trocar a estratégia.
+
+**Detalhe técnico**
+
+depends_on: []
+files:
+  - docs/.briefs/N103-GIT-FIRST-REUSE.md
+bom_ref: BOM-2
+
+**executor_prompt**:
+Repita o Git First no pin `3d0f4ef6986f4984b7c6bd46f7ff4f87744c3abd` (checkout em `/home/igor/cursor/trading-lab/vendor/day-trader-skill`, fora desta worktree). Cite `user_agent`, `facts_for`, `periods`, `series`, `analyse`, `ticker_ciks` e `CONCEPTS` em `trader-analyst/facts.py`. Registre que `series(companyfacts, "eps_diluted")` devolve o mapa trimestral e que `analyse` limita as linhas a `quarters`. Registre a lacuna: nenhum callable devolve série de `StockholdersEquity` nem de `CommonStockSharesOutstanding`; `periods` exige `start`. Cite `chart_path`, `yahoo_get` e `series_from_result` em `trader-scanner/scan.py` como a busca de preço cuja janela vem do parâmetro. Confirme que `src/original.py` ainda não carrega `trader-analyst` e que `load_original` já exige `yahoo_get` e `chart_path`. Não edite o vendor. Não leia `.env`. Não copie `facts.py` para `src/`.
+
+**Aceite:** o arquivo distingue reuso e a lacuna do patrimônio. Remoto inacessível para a implementação.
+
 ### Task N103.1 — Abrir os cortes do Tá Barato sem número padrão
 
-**Entrega:** O painel de operação ganha um campo para cada corte, e o campo nasce vazio.
-**Como conferir:** Salvar sem o campo deixa o valor vazio. Salvar um número grava esse número. Salvar texto recusa.
-**Por quê:** Sem o corte gravado por você, o código não tem como dizer se o papel está barato.
+**Entrega:** O painel de operação ganha um campo para cada corte, inclusive a janela da história do próprio papel, e todo campo nasce vazio.
+**Como conferir:** Salvar sem o campo deixa vazio. Salvar um número grava esse número. Salvar texto no lugar de número, ou uma opção que não seja média nem mediana, recusa e não grava.
+**Por quê:** Sem o corte gravado por você, o código não tem como dizer se o papel está barato nem contra qual história.
 
 **Detalhe técnico**
 
 depends_on: [N103.0]
-
-- **Arquivo(s)**: `src/operation_params.py`
-- **Arquivo(s)**: `tests/test_operation_params.py`
+files:
+  - src/operation_params.py
+  - tests/test_operation_params.py
 
 **executor_prompt**:
-Acrescente em `DEFAULT_SETTINGS` as chaves do contrato, todas `None`: `tb_pe_max`, `tb_pb_max`, `tb_dy_min`, `tb_roe_min`, `tb_net_debt_ebitda_max`, `tb_net_debt_equity_max`, `tb_dcf_discount_rate`, `tb_dcf_growth`, `tb_dcf_margin_of_safety`. Inclua em `_KNOWN_KEYS` pelo caminho que `DEFAULT_SETTINGS` já alimenta. Valide como os outros números do save: finito. `tb_dcf_margin_of_safety`, se vier preenchida, tem que ser maior ou igual a zero e menor que 1; senão o save recusa. Vazio continua `None`. Não escolha 10, 15, 0,05 nem qualquer outro corte. Não leia `.env`. Não edite `market_opportunities.py`.
-Testes: chave ausente no arquivo antigo carrega `None`; número válido grava; `NaN` recusa.
+Acrescente em `DEFAULT_SETTINGS`, todas `None`: `tb_pe_max`, `tb_pb_max`, `tb_dy_min`, `tb_roe_min`, `tb_net_debt_ebitda_max`, `tb_net_debt_equity_max`, `tb_dcf_discount_rate`, `tb_dcf_growth`, `tb_dcf_margin_of_safety`, `tb_history_window`, `tb_history_min_points`, `tb_history_stat`, `tb_history_discount`. Sem `tb_peer_rule`. Inclua em `_KNOWN_KEYS` pelo caminho que `DEFAULT_SETTINGS` já alimenta. Números: finitos, no mesmo save dos outros. `tb_dcf_margin_of_safety` e `tb_history_discount`, se preenchidos, ≥ 0 e < 1; senão o save recusa. `tb_history_min_points`, se preenchido, inteiro ≥ 1. `tb_history_window`, se preenchida, texto não vazio depois do trim; não substitua por `5y`, `10y` nem `max`. `tb_history_stat`, se preenchido, só `mean` ou `median`, no mesmo desenho de `STRUCTURE_DETECTORS` (vazio permanece `None`). Não escolha 10, 15, 0,05, média nem mediana no lugar do vazio. Não leia `.env`. Não edite `market_opportunities.py`.
+Testes: chave ausente carrega `None`; número válido grava; `NaN` recusa; `stat` fora do par recusa; desconto ≥ 1 recusa.
 guardrail_contract:
   - class: secrets
     guardrails:
       - id: n103-1-no-threshold-literal
         target: src/operation_params.py
-        check: 'rg -n "tb_pe_max.: [^N]" src/operation_params.py && exit 1 || exit 0'
+        check: 'rg -n "tb_(pe_max|history_stat|history_window|history_discount).: [^N]" src/operation_params.py && exit 1 || exit 0'
         pass_condition: exit 0
 reuse_targets:
   - component: src/operation_params.py
     reuse_as: extend
     convergence_check: python3 -m unittest tests.test_operation_params
 
-**Aceite:** nenhum default numérico novo para essas chaves.
-
+**Aceite:** nenhum default numérico novo e nenhum default `mean` ou `median`.
 
 ### Task N103.2 — Ler o balanço pelo módulo que já existe no vendor
 
-**Entrega:** Uma função que devolve os fatores, ou o motivo do que faltou, sem buscar a rede no teste.
-**Como conferir:** O teste com balanço falso devolve o P/L quando há lucro por ação, e um motivo explícito quando o EBITDA não veio no arquivo.
-**Por quê:** O vendor já lê o balanço publicado. O laboratório ainda não pede esses conceitos.
+**Entrega:** Uma função que devolve os fatores do contrato, ou o motivo do que faltou, sem buscar a rede no teste.
+**Como conferir:** O teste com balanço falso devolve o P/L quando há lucro por ação e preço. Devolve motivo explícito quando o EBITDA não veio. Devolve motivo de história curta quando os pontos do próprio papel não atingem o mínimo injetado. Sem agente da SEC, não chama a busca.
+**Por quê:** O vendor já lê o balanço publicado e a série de lucro por ação. O patrimônio por período é a única conta que esse módulo não entrega pronta.
 
 **Detalhe técnico**
 
 depends_on: [N103.0]
-
-- **Arquivo(s)**: `src/ta_barato_fundamentals.py`
-- **Arquivo(s)**: `src/original.py`
-- **Arquivo(s)**: `tests/test_ta_barato_fundamentals.py`
+files:
+  - src/ta_barato_fundamentals.py
+  - src/original.py
+  - tests/test_ta_barato_fundamentals.py
+bom_ref: BOM-2
 
 **executor_prompt**:
-Em `src/original.py`, crie `load_analyst(repo=None)` que carrega `trader-analyst/facts.py` do mesmo jeito que `load_original` carrega os outros, exigindo chamáveis `user_agent`, `facts_for`, `analyse`, `ticker_ciks`. Não acrescente `analyst` ao dicionário `SCRIPTS` de `load_original`. `LIVE_TRADING_ENABLED` diferente de false continua recusando, como `load_original` já faz.
-`src/ta_barato_fundamentals.py`: função pura `evaluate_fundamentals(symbol, price, params, *, companyfacts=None, fetcher=None) -> dict` com `factors` e `reason` na ordem do contrato. Busca o JSON uma vez. Janela anual igual à de `sec_fundamentals` (10-K, 330 a 380 dias). Lista de conceitos fechada no contrato. Não sintetize EBITDA. Não trate tag ausente como zero. Não implemente pares: `reason` chega em `PEER_RULE_UNCONFIRMED` se todo o resto passar. Gordon como no contrato.
-Sem `SEC_USER_AGENT` válido segundo `facts.user_agent`, devolva `SEC_USER_AGENT_MISSING` e não chame o fetcher. Não leia arquivo `.env`. Não imprima o agente. Não copie `facts.py`.
-Testes 100% com fetcher ou `companyfacts` injetado. Sem rede. Mercado não entra aqui; o ticket é quem recusa B3.
+Em `src/original.py`, crie `load_analyst(repo=None)` no mesmo desenho de `load_original`, exigindo chamáveis `user_agent`, `facts_for`, `periods`, `series`, `analyse`, `ticker_ciks`. Não acrescente `analyst` ao dicionário `SCRIPTS`. `LIVE_TRADING_ENABLED` diferente de false continua recusando.
+`src/ta_barato_fundamentals.py`: `evaluate_fundamentals(symbol, price, params, *, companyfacts=None, fetcher=None, price_bars=None) -> dict` com `factors` e `reason` na ordem do contrato. Uma busca do JSON. Janela anual igual à de `sec_fundamentals` (10-K, 330 a 380 dias). P/L atual via `analyse` (`ttm.eps_diluted`). História de P/L via `series(..., "eps_diluted")`, soma de quatro trimestres com o teto de 300 dias que `analyse` já usa. História de P/VP: agrupar a lista de `facts_for` para `StockholdersEquity` (USD) e `CommonStockSharesOutstanding` (ações), por `end`, arquivamento mais recente (`filed`, `accn`), só 10-K. Não edite o vendor. Não trate tag ausente como zero. Não sintetize EBITDA.
+Referência: `mean` ou `median` conforme o parâmetro, sem escolher um dos dois no código. Múltiplo atual ≤ referência × (1 − desconto). Quatro chaves de história vazias → `TB_HISTORY_PARAMS_UNSET` e não leia `price_bars`. Pontos válidos abaixo de `tb_history_min_points` → `TB_HISTORY_INSUFFICIENT`. Fechamento do ponto: último close diário em ou antes do `end`, dentro das barras recebidas.
+Gordon como no contrato. Sem `SEC_USER_AGENT` válido segundo `facts.user_agent`, devolva `SEC_USER_AGENT_MISSING` e não chame o fetcher. Não leia `.env`. Não imprima o agente. Não copie `facts.py`. Mercado não entra aqui.
+Testes 100% com fetcher, `companyfacts` e `price_bars` injetados. Sem rede. Cubra amostra suficiente com reason vazio quando os cortes injetados passam, e `TB_HISTORY_INSUFFICIENT` quando os pontos não bastam. Os números ficam no teste.
 guardrail_contract:
   - class: secrets
     guardrails:
@@ -9739,30 +9762,28 @@ reuse_targets:
     reuse_as: pattern
     convergence_check: rg "330 <= duration" src/swing_radar.py
 
-**Aceite:** `load_original` segue importando sem `trader-analyst`. Nenhum teste abre socket.
-
+**Aceite:** `load_original` segue importando sem `trader-analyst`. Nenhum teste abre socket. Vendor sem diff.
 
 ### Task N103.3 — Trocar a definição de barato no ticket
 
-**Entrega:** O ticket de Tá Barato passa a depender dos fatores de balanço. A queda de preço deixa de gerar compra ou venda.
-**Como conferir:** Uma queda grande sem balanço não vira ticket. A venda devolve o motivo de lado ainda não confirmado. A compra com o resto preenchido para na comparação com pares.
-**Por quê:** Você definiu barato pelo balanço. A tela de queda não responde isso.
+**Entrega:** O ticket de compra passa a depender do balanço e da história do próprio papel. A venda não gera ordem. A queda de preço deixa de gerar ticket.
+**Como conferir:** Uma queda grande com fundamentos faltando não vira ticket. A venda não dispara busca de balanço. A compra, no teste, com cortes injetados, história suficiente e estrutura preenchida, fecha o ticket sem enviar ordem.
+**Por quê:** Você definiu barato pelo balanço do próprio papel, e só na compra.
 
 **Detalhe técnico**
 
 depends_on: [N103.1, N103.2]
-
-- **Arquivo(s)**: `src/market_opportunities.py`
-- **Arquivo(s)**: `src/native_strategy_scan.py`
-- **Arquivo(s)**: `tests/test_ta_barato_ticket.py`
-- **Arquivo(s)**: `tests/test_native_strategy_scan.py`
-- **Arquivo(s)**: `tests/test_n99_long_short_symmetry.py`
+files:
+  - src/market_opportunities.py
+  - src/native_strategy_scan.py
+  - tests/test_ta_barato_ticket.py
+  - tests/test_native_strategy_scan.py
+  - tests/test_n99_long_short_symmetry.py
 
 **executor_prompt**:
-`build_ta_barato_ticket`: lado `sell` devolve `{'ok': False, 'reason': 'SHORT_SIDE_UNCONFIRMED'}` sem chamar a SEC e sem chamar `screen_ta_barato_short`. Lado `buy` chama `evaluate_fundamentals`. Se houver `reason`, devolve `ok` falso, o motivo e `factors`. Só se não houver motivo fundamental chama `_compose_ta_barato_levels`. Stop e alvo continuam esse helper. Não use `DROP_RADAR` neste caminho. Pode deixar `inspect` e `screen_ta_barato_short` para o comando de sombra; o ticket não os chama.
-Mercado diferente de `US_EQUITY`: `MARKET_FUNDAMENTALS_UNAVAILABLE`, sem HTTP.
-No scan nativo, ao gravar `rejections` (chave da N102), a amostra do símbolo pode incluir `factors` quando o ticket devolver esse objeto. Não aumente o teto de 5. Não mude momentum nem reversão média.
-Testes: queda de 10% não produz ticket; venda é `SHORT_SIDE_UNCONFIRMED`; compra com fatores ok e peer ainda não confirmado é `PEER_RULE_UNCONFIRMED` e `ok` falso. Nenhum teste novo com `ok` verdadeiro no ticket completo. Não adicione flag de teste que ignore o peer. Atualize `tests/test_n99_long_short_symmetry.py` para exigir o motivo da venda, não um ticket de venda. `orders_sent` permanece 0.
+`build_ta_barato_ticket`: lado `sell` devolve `{'ok': False, 'reason': 'TB_LONG_ONLY'}` sem chamar a SEC, sem `yahoo_get` e sem `screen_ta_barato_short`. Não implemente espelho de venda. Lado `buy` e mercado diferente de `US_EQUITY`: `MARKET_FUNDAMENTALS_UNAVAILABLE`, sem HTTP. Lado `buy` em ação americana chama `evaluate_fundamentals`. Se alguma chave de história estiver vazia, não chame `yahoo_get`. Se as quatro estiverem preenchidas, busque as barras com `chart_path(symbol, tb_history_window, '1d')`, `yahoo_get` e `series_from_result` do scanner que `load_original` já carrega, e passe as barras para `evaluate_fundamentals`. Não reutilize o literal `3mo` dessa outra chamada do scan, nem `yahoo_daily`, nem o teto de três meses do feed v4. Se houver `reason`, devolva `ok` falso, o motivo e `factors`. Só sem motivo fundamental chame `_compose_ta_barato_levels`. Stop e alvo continuam esse helper. Não use `DROP_RADAR` neste caminho. `inspect` e `screen_ta_barato_short` podem ficar no comando de sombra; o ticket não os chama.
+No scan nativo, a amostra em `rejections` pode incluir `factors`. Não aumente o teto de 5. Não mude momentum nem reversão média.
+Testes: queda de 10% não produz ticket; venda é `TB_LONG_ONLY` e o fetcher da SEC não é chamado; história sem parâmetro é `TB_HISTORY_PARAMS_UNSET` e `yahoo_get` não é chamado; história curta é `TB_HISTORY_INSUFFICIENT`; compra com fatores, história e estrutura ok devolve `ok: True` com entrada, stop e alvo. Os cortes desse caso moram no teste, não em `DEFAULT_SETTINGS`. Atualize `tests/test_n99_long_short_symmetry.py` para exigir `TB_LONG_ONLY` na venda, não um ticket de venda — exceção desta estratégia à meta long e short. `orders_sent` permanece 0. `ok: True` não é fill.
 guardrail_contract:
   - class: secrets
     guardrails:
@@ -9774,29 +9795,31 @@ reuse_targets:
   - component: src/ta_barato_fundamentals.py
     reuse_as: call
     convergence_check: python3 -m unittest tests.test_ta_barato_ticket tests.test_native_strategy_scan tests.test_n99_long_short_symmetry
+  - component: src/original.py
+    reuse_as: call
+    convergence_check: rg "chart_path" src/market_opportunities.py
   - component: src/timesfm_scan.py
     reuse_as: call
     convergence_check: rg "compose_structural_levels" src/market_opportunities.py
 
-**Aceite:** `DROP_BELOW_RADAR_THRESHOLD` não é mais motivo do ticket. LIVE false.
-
+**Aceite:** `DROP_BELOW_RADAR_THRESHOLD` não é mais motivo do ticket. LIVE false. Há um teste de compra com `ok` verdadeiro e `orders_sent` 0.
 
 ### Task N103.4 — Mostrar os fatores e o motivo na página
 
-**Entrega:** A lista nativa mostra os fatores calculados e o motivo que impediu o ticket.
-**Como conferir:** O HTML do teste mostra o P/L da amostra e a frase de comparação com pares ainda sem regra.
-**Por quê:** Sem isso você só veria um código e não saberia qual fator faltou.
+**Entrega:** A lista nativa mostra os fatores calculados e o motivo que impediu o ticket, em português.
+**Como conferir:** O HTML do teste, com uma amostra que traz P/L e o motivo de história curta, mostra os dois textos. Amostra de venda mostra a frase de que esta estratégia só compra.
+**Por quê:** Sem isso você só veria um código cru e não saberia qual fator faltou.
 
 **Detalhe técnico**
 
 depends_on: [N103.3]
-
-- **Arquivo(s)**: `src/panel_ops_data.py`
-- **Arquivo(s)**: `src/panel_ops_html.py`
-- **Arquivo(s)**: `tests/test_panel_n103_html.py`
+files:
+  - src/panel_ops_data.py
+  - src/panel_ops_html.py
+  - tests/test_panel_n103_html.py
 
 **executor_prompt**:
-Se `load_native_board` ainda não repassa `factors` dentro de `rejections`, repasse sem recalcular. No HTML do quadro nativo, para cada amostra que trouxer `factors`, mostre o valor ou o motivo daquele fator. Traduza os códigos do contrato (`TB_PE_UNSET`, `MISSING_EBITDA`, `PEER_RULE_UNCONFIRMED`, `SHORT_SIDE_UNCONFIRMED`, `MARKET_FUNDAMENTALS_UNAVAILABLE`, e os demais do contrato) no dicionário de frases que a página já tem. Frase curta, sem número que o código não recebeu. Não busque a SEC na renderização. Não edite `market_opportunities.py`.
+Se `load_native_board` ainda não repassa `factors` dentro de `rejections`, repasse sem recalcular. No HTML do quadro nativo, para cada amostra que trouxer `factors`, mostre o valor ou o motivo daquele fator. Traduza os códigos do contrato (`TB_PE_UNSET`, `MISSING_EBITDA`, `TB_LONG_ONLY`, `TB_HISTORY_PARAMS_UNSET`, `TB_HISTORY_INSUFFICIENT`, `TB_PE_ABOVE_OWN_HISTORY`, `TB_PB_ABOVE_OWN_HISTORY`, `MARKET_FUNDAMENTALS_UNAVAILABLE`, e os demais do contrato) no dicionário de frases que a página já tem. Não inclua frase de pares nem de lado de venda ainda em aberto: esses motivos saíram do contrato. Frase curta, sem número que o código não recebeu. Não busque a SEC nem a Yahoo na renderização. Não edite `market_opportunities.py`.
 guardrail_contract:
   - class: secrets
     guardrails:
@@ -9811,5 +9834,37 @@ reuse_targets:
 
 **Aceite:** o teste não precisa de rede.
 
+### Task N103.6 — Escrever as fontes e as lacunas
+
+**Entrega:** Uma página que diz de onde vem cada fator, que a estratégia só compra, e o que o repositório não tem.
+**Como conferir:** Abrir o texto e achar a SEC, a comparação com a história do próprio papel, a frase de que o patrimônio por período não vem pronto do vendor, e a frase de que a B3 ficou de fora.
+**Por quê:** O ticket vai falhar por dado ausente com frequência. Você precisa saber que isso é lacuna, não pane.
+
+**Detalhe técnico**
+
+depends_on: [N103.0]
+files:
+  - docs/TA-BARATO-FUNDAMENTALS.md
+
+**executor_prompt**:
+Escreva `docs/TA-BARATO-FUNDAMENTALS.md` em português com a tabela de fontes deste brief, a decisão do Gordon, a decisão de só compra (exceção à meta long e short), a comparação com a história do próprio papel, a lacuna de `facts.series` para patrimônio, e a B3 fora de escopo. Diga que `SEC_USER_AGENT` é variável do serviço, com e-mail de contato, e que o plano não lê `.env`. Não cole agente, chave nem limiar de exemplo. Não apresente a queda de 5% como definição vigente. Não descreva cesta de pares.
+
+**Aceite:** o arquivo não contém segredo nem um P/L padrão.
+
+### Task N103.5 — Rodar a suíte sem rede
+
+**Entrega:** A suíte local fecha sem rede e sem ordem enviada.
+**Como conferir:** O comando da suíte termina verde e a conta real segue desligada.
+**Por quê:** A troca de definição mexe em teste antigo de simetria e de ticket.
+
+**Detalhe técnico**
+
+depends_on: [N103.4]
+files: []
+
+**executor_prompt**:
+Rode `python3 -m unittest discover -s tests` sem rede. Não suba Docker. Não chame a SEC nem a Yahoo. Se um teste antigo ainda esperar ticket de Tá Barato por queda de preço, ou um ticket de venda, atualize o teste para o motivo novo e registre o arquivo. Não edite `src/` nesta tarefa. O caso com `ok: True` só existe se os cortes estiverem no teste. Não grave default em produção para fazer a suíte passar. `orders_sent` não é fill.
+
+**Aceite:** suíte verde, vendor não modificado, LIVE false.
 
 Tarefas P (N103.0, N103.5, N103.6): entrega e aceite no brief. Nenhuma delas edita `src/`.

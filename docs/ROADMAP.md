@@ -9663,13 +9663,13 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 
 | Status | Tamanho | Tarefa | Depende de | Arquivos |
 |--------|---------|--------|------------|----------|
-| [ ] | P | N103.0 Registrar a base e o reuso do balanço | — | `docs/.briefs/N103-GIT-FIRST-REUSE.md` |
-| [ ] | M | N103.1 Abrir os cortes do Tá Barato sem número padrão | N103.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
-| [ ] | M | N103.2 Ler o balanço pelo módulo que já existe no vendor | N103.0 | `src/ta_barato_fundamentals.py`, `src/original.py`, `tests/test_ta_barato_fundamentals.py` |
-| [ ] | M | N103.3 Trocar a definição de barato no ticket | N103.1, N103.2 | `src/market_opportunities.py`, `src/native_strategy_scan.py`, `tests/test_ta_barato_ticket.py`, `tests/test_native_strategy_scan.py`, `tests/test_n99_long_short_symmetry.py` |
-| [ ] | M | N103.4 Mostrar os fatores e o motivo na página | N103.3 | `src/panel_ops_data.py`, `src/panel_ops_html.py`, `tests/test_panel_n103_html.py` |
-| [ ] | P | N103.6 Escrever as fontes e as lacunas | N103.0 | `docs/TA-BARATO-FUNDAMENTALS.md` |
-| [ ] | P | N103.5 Rodar a suíte sem rede | N103.4 | nenhum arquivo de produto |
+| [x] | P | N103.0 Registrar a base e o reuso do balanço | — | `docs/.briefs/N103-GIT-FIRST-REUSE.md` |
+| [x] | M | N103.1 Abrir os cortes do Tá Barato sem número padrão | N103.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
+| [x] | M | N103.2 Ler o balanço pelo módulo que já existe no vendor | N103.0 | `src/ta_barato_fundamentals.py`, `src/original.py`, `tests/test_ta_barato_fundamentals.py` |
+| [x] | M | N103.3 Trocar a definição de barato no ticket | N103.1, N103.2 | `src/market_opportunities.py`, `src/native_strategy_scan.py`, `tests/test_ta_barato_ticket.py`, `tests/test_native_strategy_scan.py`, `tests/test_n99_long_short_symmetry.py` |
+| [x] | M | N103.4 Mostrar os fatores e o motivo na página | N103.3 | `src/panel_ops_data.py`, `src/panel_ops_html.py`, `tests/test_panel_n103_html.py` |
+| [x] | P | N103.6 Escrever as fontes e as lacunas | N103.0 | `docs/TA-BARATO-FUNDAMENTALS.md` |
+| [x] | P | N103.5 Rodar a suíte sem rede | N103.4 | nenhum arquivo de produto |
 
 Ondas (arquivos disjuntos na mesma onda): 0 = N103.0, N103.6. 1 = N103.1, N103.2. 2 = N103.3. 3 = N103.4. 4 = N103.5.
 

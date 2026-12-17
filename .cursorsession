@@ -284,7 +284,7 @@
   ],
   "checkpoint": {
     "sprint": "N103",
-    "phase": "executing",
+    "phase": "verify_green",
     "branch": "front/ta-barato-fundamentals",
     "base_sha": "32dd6eab4dd3d087df88ea53bb2ec007125df7ea",
     "plan": "docs/.briefs/N103-ta-barato-fundamentals.plan.md",

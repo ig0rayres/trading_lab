@@ -63,19 +63,23 @@ TRIGGER_PATCH_FIELDS = frozenset({
     'kill_switch_on', 'demo_operation_on', 'capital_cents', 'max_risk_per_trade_cents',
     'max_open_positions', 'max_aggregate_risk_cents', 'max_daily_loss_cents',
     'max_weekly_loss_cents', 'prodigy_risk_cents',
+    'us_capital_cents', 'us_max_risk_per_trade_cents', 'us_max_aggregate_risk_cents',
+    'us_max_daily_loss_cents', 'us_max_weekly_loss_cents', 'us_prodigy_risk_cents',
 })
 TRIGGER_USD_TO_CENTS = {
-    'capital_usd_fallback': 'capital_cents',
-    'max_risk_per_trade_usd': 'max_risk_per_trade_cents',
-    'max_daily_loss_usd': 'max_daily_loss_cents',
-    'max_weekly_loss_usd': 'max_weekly_loss_cents',
-    'max_aggregate_risk_usd': 'max_aggregate_risk_cents',
-    'prodigy_risk_usd': 'prodigy_risk_cents',
+    'capital_usd_fallback': 'us_capital_cents',
+    'max_risk_per_trade_usd': 'us_max_risk_per_trade_cents',
+    'max_daily_loss_usd': 'us_max_daily_loss_cents',
+    'max_weekly_loss_usd': 'us_max_weekly_loss_cents',
+    'max_aggregate_risk_usd': 'us_max_aggregate_risk_cents',
+    'prodigy_risk_usd': 'us_prodigy_risk_cents',
 }
 INTEGER_PATCH_FIELDS = frozenset({
     'capital_cents', 'max_risk_per_trade_cents', 'max_open_positions',
     'max_aggregate_risk_cents', 'max_daily_loss_cents', 'max_weekly_loss_cents',
     'prodigy_risk_cents',
+    'us_capital_cents', 'us_max_risk_per_trade_cents', 'us_max_aggregate_risk_cents',
+    'us_max_daily_loss_cents', 'us_max_weekly_loss_cents', 'us_prodigy_risk_cents',
 })
 CONTROL_FLAG_RESPONSE_FIELDS = tuple(TRIGGER_PATCH_FIELDS)
 _LIVE_FIELD_RE = re.compile(r'live[_ ]?trading', re.I)
@@ -445,32 +449,17 @@ def trigger_usd_keys_in_body(body):
     return [key for key in body if key in TRIGGER_USD_TO_CENTS]
 
 
-def _trigger_fx_from_environ():
-    raw = os.environ.get('USD_BRL_REFERENCE', '')
-    if not str(raw).strip():
-        return None, 'FX_MISSING'
-    try:
-        from paper_audit import amount  # noqa: PLC0415
-
-        fx = Decimal(str(amount(raw)))
-    except (ImportError, TypeError, ValueError):
-        return None, 'FX_MISSING'
-    if fx <= 0 or fx < Decimal('2') or fx > Decimal('12'):
-        return None, 'FX_MISSING'
-    return fx, None
-
-
 def _usd_patch_amount_ok(value):
     if isinstance(value, bool):
         return False
     return isinstance(value, (int, float))
 
 
-def _usd_to_brl_cents(usd, fx):
+def _usd_to_us_cents(usd):
     amount_usd = Decimal(str(usd))
     if not amount_usd.is_finite():
         return None, 'INVALID_FIELD'
-    cents = (amount_usd * fx * Decimal(100)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    cents = (amount_usd * Decimal(100)).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
     if cents < 1:
         return None, 'BELOW_MINIMUM'
     return int(cents), None
@@ -484,15 +473,12 @@ def normalize_trigger_patch_body(body):
     usd_keys = trigger_usd_keys_in_body(body)
     if not usd_keys:
         return dict(body), None
-    fx, fx_err = _trigger_fx_from_environ()
-    if fx_err:
-        return None, fx_err
     out = dict(body)
     for key in usd_keys:
         value = body[key]
         if not _usd_patch_amount_ok(value):
             return None, 'INVALID_FIELD'
-        cents, err = _usd_to_brl_cents(value, fx)
+        cents, err = _usd_to_us_cents(value)
         if err:
             return None, err
         out[TRIGGER_USD_TO_CENTS[key]] = cents

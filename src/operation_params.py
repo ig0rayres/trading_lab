@@ -286,8 +286,9 @@ def end_order_risk_scope() -> None:
 
 def _equity_cache_key(env: dict[str, str]) -> str:
     scope = _order_risk_scope or 'global'
-    fx = str(env.get('USD_BRL_REFERENCE', '5'))
-    return f'{scope}:{fx}'
+    fx, _fx_err = _fx_decimal_from_env(env)
+    suffix = 'missing' if fx is None else str(fx)
+    return f'{scope}:{suffix}'
 
 
 def _fx_decimal_from_env(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
@@ -344,7 +345,9 @@ def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | 
     equity_usd, err = _fetch_paper_equity_usd(env)
     if equity_usd is None:
         return None, err
-    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+    fx, fx_err = _fx_decimal_from_env(env)
+    if fx is None:
+        return None, fx_err or 'FX_MISSING'
     return Decimal(str(equity_usd)) * fx, None
 
 
@@ -432,10 +435,18 @@ def resolve_max_loss_usd(
 def resolve_notional_cap_usd(
     root: Path,
     env: dict[str, str] | None = None,
+    fx: Decimal | float | None = None,
 ) -> float:
-    env = env or os.environ
-    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
-    return float(_DEFAULT_NOTIONAL_BRL / fx)
+    del root
+    if fx is not None:
+        fx_dec = Decimal(str(fx))
+        if fx_dec <= 0:
+            return 0.0
+    else:
+        fx_dec, _fx_err = _fx_decimal_from_env(env or os.environ)
+        if fx_dec is None:
+            return 0.0
+    return float(_DEFAULT_NOTIONAL_BRL / fx_dec)
 
 
 def trade_caps_usd(
@@ -447,7 +458,7 @@ def trade_caps_usd(
     meta: dict[str, Any] = {}
     risk_usd, risk_meta = resolve_max_loss_usd(root, env=env, fx=fx)
     meta.update(risk_meta)
-    notional_usd = resolve_notional_cap_usd(root, env=env)
+    notional_usd = resolve_notional_cap_usd(root, env=env, fx=fx)
     return risk_usd, notional_usd, meta
 
 

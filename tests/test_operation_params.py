@@ -260,6 +260,51 @@ class OperationGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(rr, 2.0)
 
 
+class OperationParamsN102NoDefaultFxTests(unittest.TestCase):
+    """N102.2: missing USD_BRL_REFERENCE must not imply rate 5."""
+
+    def test_resolve_notional_cap_without_fx_is_zero_not_thousand(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        with tempfile.TemporaryDirectory() as d:
+            cap = mod.resolve_notional_cap_usd(Path(d), env=env)
+        self.assertEqual(cap, 0.0)
+        self.assertNotAlmostEqual(cap, 1000.0)
+
+    def test_resolve_notional_cap_explicit_five_still_divides_notional(self):
+        mod = op
+        with tempfile.TemporaryDirectory() as d:
+            cap = mod.resolve_notional_cap_usd(Path(d), env={'USD_BRL_REFERENCE': '5'})
+        self.assertAlmostEqual(cap, 1000.0)
+
+    def test_equity_cache_key_missing_fx_uses_missing_suffix(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        key = mod._equity_cache_key(env)
+        self.assertTrue(key.endswith(':missing'), key)
+        self.assertNotIn(':5', key)
+
+    def test_equity_cache_key_explicit_five(self):
+        mod = op
+        key = mod._equity_cache_key({'USD_BRL_REFERENCE': '5'})
+        self.assertTrue(key.endswith(':5'), key)
+
+    def test_fetch_paper_equity_brl_without_fx_returns_fx_missing(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        with patch.object(mod, '_fetch_paper_equity_usd', return_value=(5000.0, None)):
+            brl, err = mod._fetch_paper_equity_brl(env)
+        self.assertIsNone(brl)
+        self.assertEqual(err, 'FX_MISSING')
+
+    def test_fetch_paper_equity_brl_with_explicit_fx_multiplies(self):
+        mod = op
+        with patch.object(mod, '_fetch_paper_equity_usd', return_value=(100.0, None)):
+            brl, err = mod._fetch_paper_equity_brl({'USD_BRL_REFERENCE': '5'})
+        self.assertIsNone(err)
+        self.assertEqual(brl, Decimal('500'))
+
+
 class OperationRiskBudgetTests(unittest.TestCase):
     def test_empty_risk_pct_keeps_fixed_fifty_brl_cap(self):
         mod = op

@@ -10,6 +10,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import gate_b_risk as gb
 from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits
 
+US_LIMITS_CONFIRMED = {
+    'us_capital_cents': 100_000,
+    'us_max_risk_per_trade_cents': 1000,
+    'us_max_daily_loss_cents': 4000,
+    'us_max_weekly_loss_cents': 10_000,
+    'us_max_aggregate_risk_cents': 4000,
+    'us_prodigy_risk_cents': 400,
+}
+
+
+def _flags_with_us(**overrides):
+    flags = dict(TIGHT_DEFAULTS)
+    flags.update(US_LIMITS_CONFIRMED)
+    flags.update(overrides)
+    return flags
+
 
 _UPSTREAM_DIR = Path(
     os.environ.get('UPSTREAM_DIR', '/home/igor/cursor/trading-lab/vendor/day-trader-skill'),
@@ -49,6 +65,14 @@ class GateBRiskTest(unittest.TestCase):
         self.risk = load_original().risk
         self.now = self.risk.parse_now('2026-10-28 10:15')
         self.fx = Decimal('5')
+        self._flags_patch = patch(
+            'gate_b_risk.fetch_control_flags',
+            return_value=_flags_with_us(),
+        )
+        self._flags_patch.start()
+
+    def tearDown(self):
+        self._flags_patch.stop()
 
     def test_within_risk_passes(self):
         d = gb.evaluate_signed_signal(
@@ -127,16 +151,35 @@ class GateBRiskTest(unittest.TestCase):
         self.assertEqual(d['reject_code'], 'STRATEGY_KEY_REQUIRED')
 
     def test_control_flags_tighten_capital_config(self):
-        flags = {
-            'capital_cents': 300_000,
-            'max_risk_per_trade_cents': 3_000,
-            'max_daily_loss_cents': 10_000,
-            'max_open_positions': 2,
-        }
-        cfg = gb.config_for_fx(self.fx, flags)
+        flags = _flags_with_us(
+            capital_cents=300_000,
+            max_risk_per_trade_cents=3_000,
+            max_daily_loss_cents=10_000,
+            max_open_positions=2,
+            us_capital_cents=60_000,
+            us_max_risk_per_trade_cents=600,
+            us_max_daily_loss_cents=2000,
+            us_max_weekly_loss_cents=5000,
+            us_max_aggregate_risk_cents=2000,
+            us_prodigy_risk_cents=200,
+        )
+        import operation_params as op
+
+        with patch.object(op, 'read_paper_equity_usd', return_value=(None, 'ACCOUNT_ERROR')):
+            cfg = gb.config_for_fx(self.fx, flags, env={'USD_BRL_REFERENCE': '5'})
         self.assertAlmostEqual(cfg['budget'], 600.0)
         self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 6.0)
         self.assertEqual(cfg['max_trades_per_day'], 2)
+
+    def test_unconfirmed_us_limits_rejected(self):
+        with patch(
+            'gate_b_risk.fetch_control_flags',
+            return_value=dict(TIGHT_DEFAULTS),
+        ):
+            d = gb.evaluate_signed_signal(
+                _signal(), fx=self.fx, now=self.now, strategy_phase='paper_limited',
+            )
+        self.assertEqual(d['reject_code'], 'LIMITS_CURRENCY_UNCONFIRMED')
 
     def test_short_bracket_side_and_pass(self):
         sig = _signal(entry='100', stop='102', target='96')
@@ -173,7 +216,7 @@ class GateBRiskTest(unittest.TestCase):
 class N101UnifiedPaperLimitsTests(unittest.TestCase):
     def setUp(self):
         self.fx = Decimal('5')
-        self.flags = dict(TIGHT_DEFAULTS)
+        self.flags = _flags_with_us()
         self.env = {'USD_BRL_REFERENCE': '5'}
 
     def test_production_cents_agree_across_view_config_and_resolve(self):
@@ -203,7 +246,7 @@ class N101UnifiedPaperLimitsTests(unittest.TestCase):
         self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 10.0)
         self.assertAlmostEqual(cfg['max_daily_loss_usd'], 40.0)
         self.assertAlmostEqual(resolved, 10.0)
-        self.assertEqual(meta, {})
+        self.assertEqual(meta.get('limits_currency'), 'USD')
 
     def test_explicit_capital_budget_without_equity(self):
         import operation_params as op
@@ -219,7 +262,7 @@ class N101UnifiedPaperLimitsTests(unittest.TestCase):
                     env=self.env,
                 )
         self.assertAlmostEqual(float(view['capital_usd']), 1000.0)
-        self.assertEqual(view['capital_source'], 'explicit_fallback')
+        self.assertEqual(view['capital_source'], 'explicit_usd')
         self.assertAlmostEqual(cfg['budget'], 1000.0)
 
     def test_pnc_production_ticket_blocked_by_upstream_risk(self):

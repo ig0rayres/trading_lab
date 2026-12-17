@@ -341,11 +341,29 @@ def read_paper_equity_usd(
     return equity, err
 
 
+def _fx_brl_per_usd(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+    fx, fx_err = _fx_decimal_from_env(env)
+    if fx is not None:
+        return fx, None
+    from v4_equity_feed import fetch_usd_brl_quote  # noqa: PLC0415
+
+    quote = fetch_usd_brl_quote(env=env)
+    if quote.get('status') == 'ok' and quote.get('rate') is not None:
+        try:
+            return Decimal(str(quote['rate'])), None
+        except (TypeError, ValueError):
+            pass
+    code = str(quote.get('status') or quote.get('code') or 'FX_MISSING')
+    if code == 'ok':
+        code = 'FX_MISSING'
+    return None, code
+
+
 def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
     equity_usd, err = _fetch_paper_equity_usd(env)
     if equity_usd is None:
         return None, err
-    fx, fx_err = _fx_decimal_from_env(env)
+    fx, fx_err = _fx_brl_per_usd(env)
     if fx is None:
         return None, fx_err or 'FX_MISSING'
     return Decimal(str(equity_usd)) * fx, None
@@ -354,14 +372,9 @@ def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | 
 def _control_flags_for_limits(
     conn_factory: Any | None = None,
 ) -> dict[str, Any]:
-    from risk_control_flags import TIGHT_DEFAULTS, fetch_control_flags  # noqa: PLC0415
+    from risk_control_flags import fetch_control_flags  # noqa: PLC0415
 
-    if not os.environ.get('LEDGER_DATABASE_URL', '').strip():
-        return dict(TIGHT_DEFAULTS)
-    try:
-        return fetch_control_flags(conn_factory=conn_factory)
-    except Exception:
-        return dict(TIGHT_DEFAULTS)
+    return fetch_control_flags(conn_factory=conn_factory)
 
 
 def us_paper_limits_for_env(
@@ -387,6 +400,8 @@ def us_paper_limits_for_env(
     flag_row = flags if flags is not None else _control_flags_for_limits(conn_factory)
     equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
     view = us_paper_limits(flag_row, rate, equity_usd)
+    meta['limits_currency'] = view.get('limits_currency')
+    meta['us_limits_status'] = view.get('us_limits_status')
     return view, meta
 
 
@@ -428,25 +443,55 @@ def resolve_max_loss_usd(
     except ValueError as exc:
         if str(exc) == 'FX_MISSING':
             return 0.0, {'notes': ['FX_MISSING'], 'fallback_codes': ['FX_MISSING']}
+        if str(exc) == 'LIMITS_CURRENCY_UNCONFIRMED':
+            return 0.0, {
+                'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+                'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            }
         raise
-    return float(view['max_loss_per_trade_usd']), meta
+    if view.get('limits_currency') != 'USD':
+        return 0.0, {
+            'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+        }
+    loss = view.get('max_loss_per_trade_usd')
+    if loss is None:
+        return 0.0, {
+            'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+        }
+    return float(loss), meta
 
 
 def resolve_notional_cap_usd(
     root: Path,
     env: dict[str, str] | None = None,
     fx: Decimal | float | None = None,
+    *,
+    flags: dict[str, Any] | None = None,
+    conn_factory: Any | None = None,
 ) -> float:
     del root
+    from risk_control_flags import us_paper_limits  # noqa: PLC0415
+
+    env = env or os.environ
     if fx is not None:
         fx_dec = Decimal(str(fx))
         if fx_dec <= 0:
             return 0.0
     else:
-        fx_dec, _fx_err = _fx_decimal_from_env(env or os.environ)
+        fx_dec, _fx_err = _fx_brl_per_usd(env)
         if fx_dec is None:
             return 0.0
-    return float(_DEFAULT_NOTIONAL_BRL / fx_dec)
+    flag_row = flags if flags is not None else _control_flags_for_limits(conn_factory)
+    equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
+    view = us_paper_limits(flag_row, fx_dec, equity_usd)
+    if view.get('limits_currency') != 'USD':
+        return 0.0
+    cap = view.get('capital_usd')
+    if cap is None:
+        return 0.0
+    return float(cap)
 
 
 def trade_caps_usd(

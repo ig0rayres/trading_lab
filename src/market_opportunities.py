@@ -104,16 +104,88 @@ def _compose_ta_barato_levels(item,*,side,operation_params):
         zigzag_m=op.get('structure_zigzag_m'),structure_atr_k=op.get('structure_atr_k'),
         target_r=float(op.get('target_r') or 2.0),min_rr=float(op.get('min_reward_risk') or 2.0))
 
+_TB_HISTORY_KEYS = ('tb_history_window', 'tb_history_min_points', 'tb_history_stat', 'tb_history_discount')
+
+def _tb_history_params_filled(operation_params):
+    op = operation_params or {}
+    return all(op.get(key) not in (None, '') for key in _TB_HISTORY_KEYS)
+
+def _bars_from_yahoo_series(series):
+    stamp = series.get('t') or []
+    closes = series.get('c') or []
+    bars = []
+    for ts, close in zip(stamp, closes):
+        if ts is None or close is None:
+            continue
+        day = datetime.fromtimestamp(int(ts), timezone.utc).date().isoformat()
+        bars.append({'date': day, 'close': float(close)})
+    return bars
+
+def _tb_history_bars_from_scanner(symbol, window, scanner):
+    path = scanner.chart_path(symbol, str(window), '1d')
+    raw = scanner.yahoo_get(path)
+    chart = raw.get('chart') if isinstance(raw, dict) else None
+    results = chart.get('result') if isinstance(chart, dict) else None
+    if not results:
+        return []
+    series_fn = getattr(scanner, 'series_from_result', None)
+    if not callable(series_fn):
+        raise RuntimeError('scanner.series_from_result unavailable')
+    return _bars_from_yahoo_series(series_fn(results[0]))
+
+def _load_tb_history_bars(symbol, operation_params):
+    if not _tb_history_params_filled(operation_params):
+        return None
+    from original import load_original
+    scanner = load_original().scanner
+    window = operation_params['tb_history_window']
+    return _tb_history_bars_from_scanner(symbol, window, scanner)
+
+def _sec_fetcher():
+    from original import load_analyst
+    facts_mod = load_analyst().facts
+    ua = facts_mod.user_agent()
+    if not ua:
+        return None
+    inner = facts_mod.Fetcher(ua=ua)
+
+    class _Adapter:
+        @staticmethod
+        def json(url, name='sec.json'):
+            return inner.json(url, name)
+
+    return _Adapter()
+
+def _evaluate_tb_fundamentals(symbol, price, operation_params):
+    from ta_barato_fundamentals import evaluate_fundamentals
+    params = operation_params or {}
+    price_bars = _load_tb_history_bars(symbol, params) if _tb_history_params_filled(params) else None
+    return evaluate_fundamentals(symbol, price, params, fetcher=_sec_fetcher(), price_bars=price_bars)
+
 def build_ta_barato_ticket(item,*,side='buy',operation_params=None):
     side_n='sell' if str(side).lower() in {'sell','short','s'} else 'buy'
-    screen=screen_ta_barato_short(item) if side_n=='sell' else inspect(item)
-    block=_ticket_block_reason(screen.get('issues') or [])
-    if block:return {'ok':False,'reason':block}
-    composed=_compose_ta_barato_levels(item,side=side_n,operation_params=operation_params)
-    if composed.get('reason'):return {'ok':False,'reason':composed['reason']}
-    entry=float(item['bars'][-1]['close'])
-    return {'ok':True,'ticket':{'strategy_key':'ta_barato','side':side_n,'ticket_entry':entry,
-        'ticket_stop':composed['stop'],'ticket_target':composed['target'],'levels_source':'structure_1h'}}
+    if side_n == 'sell':
+        return {'ok': False, 'reason': 'TB_LONG_ONLY'}
+    market = item.get('market')
+    if market != 'US_EQUITY':
+        return {'ok': False, 'reason': 'MARKET_FUNDAMENTALS_UNAVAILABLE'}
+    symbol = str(item.get('symbol') or '').strip()
+    if not symbol:
+        raise ValueError('INVALID_MARKET_OR_SYMBOL')
+    bars = item.get('bars')
+    if not isinstance(bars, list) or len(bars) < 1:
+        raise ValueError('INSUFFICIENT_BARS')
+    entry = float(bars[-1]['close'])
+    fundamentals = _evaluate_tb_fundamentals(symbol, entry, operation_params)
+    reason = fundamentals.get('reason') or ''
+    factors = fundamentals.get('factors') or {}
+    if reason:
+        return {'ok': False, 'reason': reason, 'factors': factors}
+    composed = _compose_ta_barato_levels(item, side=side_n, operation_params=operation_params)
+    if composed.get('reason'):
+        return {'ok': False, 'reason': composed['reason'], 'factors': factors}
+    return {'ok': True, 'ticket': {'strategy_key': 'ta_barato', 'side': side_n, 'ticket_entry': entry,
+        'ticket_stop': composed['stop'], 'ticket_target': composed['target'], 'levels_source': 'structure_1h'}}
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--input',required=True);parser.add_argument('--output')

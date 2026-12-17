@@ -37,7 +37,7 @@ KNOWN_MARKET_LIMITS: dict[str, str] = {
     'signal_paper_runner': 'sell only on US_EQUITY',
     'paper_gateway': 'us_equity only, both sides (UNSUPPORTED_ASSET otherwise)',
     'momentum_lab': 'native producers enqueue sell only on US_EQUITY',
-    'ta_barato_screen': 'native producers enqueue sell only on US_EQUITY',
+    'ta_barato_screen': 'long-only; sell returns TB_LONG_ONLY (no sell ticket)',
     'mean_reversion_daily': 'daily scan US_EQUITY only; enqueue sell only on US_EQUITY',
     'native_strategy_scan': 'sell outside US_EQUITY → INVALID_TICKET before queue',
 }
@@ -439,65 +439,35 @@ class N994SymmetryPathTests(unittest.TestCase):
     def test_ta_barato_screen_buy_and_sell(self):
         if 'ta_barato_screen' in KNOWN_SYMMETRY_GAPS:
             self.skipTest(KNOWN_SYMMETRY_GAPS['ta_barato_screen'])
-        from datetime import timedelta
+        from unittest.mock import patch
 
         from market_opportunities import build_ta_barato_ticket
+        from test_ta_barato_fundamentals import _full_params
+        from test_ta_barato_ticket import _long_item, _structure_params
 
-        start = NOW.replace(hour=15, minute=0, second=0, microsecond=0)
-
-        def _bars(closes: list[float]) -> list[dict]:
-            bars = []
-            for i, close in enumerate(closes):
-                at = (start + timedelta(hours=i)).isoformat()
-                bars.append(
-                    {
-                        'at': at,
-                        'close': close,
-                        'high': close + 0.6,
-                        'low': close - 0.6,
-                        'volume': 1000.0 + float(i),
-                    },
-                )
-            return bars
-
-        swing: list[float] = []
-        price = 100.0
-        direction = 1
-        for _ in range(30):
-            price += direction * 2.0
-            if price >= 118:
-                price, direction = 118.0, -1
-            elif price <= 92:
-                price, direction = 92.0, 1
-            swing.append(price)
-        long_closes = swing + [100.0, 100.0, 100.0, 100.0, 100.0, 93.0, 94.0]
-        short_closes = swing + [100.0, 100.0, 100.0, 100.0, 100.0, 107.5, 105.0]
         op = {
-            'structure_detector': 'zigzag',
+            **_structure_params(),
+            **_full_params(),
             'structure_zigzag_m': ZIGZAG_M,
             'structure_atr_k': ATR_K,
             'target_r': TARGET_R,
             'min_reward_risk': MIN_RR,
         }
-        for side, closes in (('buy', long_closes), ('sell', short_closes)):
-            with self.subTest(side=side):
-                item = {
-                    'market': 'US_EQUITY',
-                    'symbol': 'AAPL',
-                    'bars': _bars(closes),
-                    'quality_verified': True,
-                    'event_reviewed': False,
-                }
-                out = build_ta_barato_ticket(item, side=side, operation_params=op)
-                self.assertTrue(out.get('ok'), out)
-                ticket = out['ticket']
-                _assert_bracket(
-                    side,
-                    ticket['ticket_entry'],
-                    ticket['ticket_stop'],
-                    ticket['ticket_target'],
-                    min_rr=MIN_RR,
-                )
+        item = _long_item()
+        fundamentals = {'reason': '', 'factors': {'pe': {'value': 2.5}}}
+        with patch('market_opportunities._evaluate_tb_fundamentals', return_value=fundamentals):
+            buy = build_ta_barato_ticket(item, side='buy', operation_params=op)
+        self.assertTrue(buy.get('ok'), buy)
+        ticket = buy['ticket']
+        _assert_bracket(
+            'buy',
+            ticket['ticket_entry'],
+            ticket['ticket_stop'],
+            ticket['ticket_target'],
+            min_rr=MIN_RR,
+        )
+        sell = build_ta_barato_ticket(item, side='sell', operation_params=op)
+        self.assertEqual(sell, {'ok': False, 'reason': 'TB_LONG_ONLY'})
 
     def test_mean_reversion_daily_buy_and_sell(self):
         if 'mean_reversion_daily' in KNOWN_SYMMETRY_GAPS:
@@ -554,7 +524,7 @@ class N994SymmetryPathTests(unittest.TestCase):
             KNOWN_MARKET_LIMITS['native_strategy_scan'],
             'sell outside US_EQUITY → INVALID_TICKET before queue',
         )
-        self.assertEqual(KNOWN_MARKET_LIMITS['momentum_lab'], KNOWN_MARKET_LIMITS['ta_barato_screen'])
+        self.assertNotEqual(KNOWN_MARKET_LIMITS['momentum_lab'], KNOWN_MARKET_LIMITS['ta_barato_screen'])
         self.assertIn('US_EQUITY only', KNOWN_MARKET_LIMITS['mean_reversion_daily'])
         b3_opp = {'side': 'sell', 'market': 'B3_EQUITY', 'symbol': 'PETR4'}
         self.assertEqual(nss._skip_short_non_us(b3_opp), 'INVALID_TICKET')

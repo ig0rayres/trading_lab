@@ -8,7 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from n102_fixtures import apply_n102_fixtures
 from signal_copy import sign
 import tradingview_worker as tvw
 from tradingview_worker import process_one
@@ -16,6 +18,7 @@ from tradingview_worker import process_one
 
 class TradingviewWorkerCriteriaGateTests(unittest.TestCase):
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         wh = Path(self.tmp.name)

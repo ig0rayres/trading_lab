@@ -20,6 +20,7 @@ from native_strategy_scan import run_once  # noqa: E402
 from operation_params import save_settings  # noqa: E402
 
 from market_opportunities import build_ta_barato_ticket, inspect  # noqa: E402
+from n102_fixtures import apply_n102_fixtures, offline_fx_missing  # noqa: E402
 
 
 def _upstream_ready() -> bool:
@@ -114,6 +115,7 @@ def _ta_barato_short_b3() -> dict:
 @unittest.skipUnless(_upstream_ready(), 'vendor trader-exit missing')
 class NativeStrategyScanTests(unittest.TestCase):
     def setUp(self) -> None:
+        apply_n102_fixtures(self)
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         save_settings(
@@ -210,11 +212,7 @@ class NativeStrategyScanTests(unittest.TestCase):
 
     def test_fx_missing_blocks_submit_but_collect_persists_snapshot(self):
         self.env['USD_BRL_REFERENCE'] = ''
-
-        def _fail_fetch(**_kwargs):
-            return {'status': 'FX_MISSING', 'source': 'yahoo'}
-
-        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+        with offline_fx_missing():
             out = self._run(opportunities=[_momentum_long_opp()])
             self.assertEqual(out['reject_code'], 'FX_MISSING')
             self.assertEqual(list(self.queue.glob('*.json')), [])

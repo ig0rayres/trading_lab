@@ -11,7 +11,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from n102_fixtures import offline_fx_missing  # noqa: E402
 from panel_ops_data import (  # noqa: E402
     build_panel_bundle,
     build_risk_limits_view,
@@ -106,7 +108,8 @@ class PanelN101DataTests(unittest.TestCase):
         self.assertEqual(view['max_daily_loss_usd'], '40')
 
     def test_risk_limits_view_without_fx_nulls_usd_fields(self):
-        view = build_risk_limits_view(PROD_FLAGS, None, {})
+        with offline_fx_missing():
+            view = build_risk_limits_view(PROD_FLAGS, None, {})
         self.assertFalse(view['fx_configured'])
         self.assertEqual(view['limits_currency'], 'unconfirmed')
         self.assertIsNone(view['capital_usd'])

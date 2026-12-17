@@ -33,6 +33,7 @@ from tradingview_worker import process_one
 import tradingview_worker as tvw
 
 import c2_demo_ingest as c2ingest
+from n102_fixtures import apply_n102_fixtures
 
 SECRET = 'q' * 32
 C2_INGEST_SECRET = 'x' * 32
@@ -198,6 +199,7 @@ class F027TradingViewOperationFillTests(unittest.TestCase):
 
 class F028RiskPercentSizingTests(unittest.TestCase):
     def setUp(self):
+        apply_n102_fixtures(self)
         self.short_plan = {'entry': 100.0, 'stop': 102.0, 'target': 96.0}
 
     def test_short_size_keeps_central_cap_when_risk_pct_set(self):
@@ -387,6 +389,9 @@ def _c2_conn_factory(store):
 
 
 class F029C2GateBPaperAllowedTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def _run_c2_pending(self, row, root, queue, *, bars_fn=None):
         from panel_ops_data import upsert_signal_provider_approval
 

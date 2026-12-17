@@ -20,6 +20,8 @@ RISK_ANCHOR_FIELDS = frozenset({
     'kill_switch_on', 'demo_operation_on', 'capital_cents', 'max_risk_per_trade_cents',
     'max_open_positions', 'max_aggregate_risk_cents', 'max_daily_loss_cents',
     'max_weekly_loss_cents', 'prodigy_risk_cents',
+    'us_capital_cents', 'us_max_risk_per_trade_cents', 'us_max_aggregate_risk_cents',
+    'us_max_daily_loss_cents', 'us_max_weekly_loss_cents', 'us_prodigy_risk_cents',
 })
 
 LABEL_SUPERVISED = 'continuous_improvement'

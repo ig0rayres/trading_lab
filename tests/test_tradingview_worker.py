@@ -12,11 +12,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from signal_copy import sign
 from gate_b_test_clock import patch_worker_gate_b_session
+from n102_fixtures import apply_n102_fixtures
 from tradingview_worker import BASE, process_one
 
 
 class TradingviewWorkerDeferTests(unittest.TestCase):
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.queue = Path(self.tmp.name) / 'pending'

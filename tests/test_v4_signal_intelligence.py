@@ -1,7 +1,12 @@
 import copy
+import sys
 import unittest
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from n102_fixtures import apply_n102_fixtures
 from src.v4_signal_intelligence import consolidate
 from src.signal_copy import sign
 
@@ -21,6 +26,9 @@ SIGNAL = {'provider': 'tradingview', 'signal_id': 'testsignal-123456', 'symbol':
           'entry': '100', 'stop': '99', 'target': '102', 'quantity': 1, 'ttl_seconds': 30}
 
 class TestSignalIntelligence(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_merges_three_sources_without_execution(self):
         payload = dict(SIGNAL); payload['provider_signature'] = sign(payload, SECRET)
         out = consolidate(BASE, NEWS, [payload], secret=SECRET, fx=Decimal('5'), now=NOW)

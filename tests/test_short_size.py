@@ -1,5 +1,10 @@
+import sys
 import unittest
 from decimal import Decimal
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from n102_fixtures import apply_n102_fixtures
 
 from short_size import (
     cent_reward_risk,
@@ -11,6 +16,9 @@ from short_size import (
 
 
 class ShortSizeTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_caps_respected(self):
         plan = {'entry': 100.0, 'stop': 102.0, 'target': 96.0}
         qty, err = size_short_trade(plan, Decimal('5'))

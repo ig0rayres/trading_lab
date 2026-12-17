@@ -13,7 +13,9 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from n102_fixtures import offline_fx_missing
 from panel_ops_data import (
     build_timesfm_execute_situation_index,
     timesfm_execute_situation_from_index,
@@ -428,8 +430,9 @@ class N95FxMissingPanelTests(unittest.TestCase):
                 'PATH': os.environ.get('PATH', ''),
                 'UPSTREAM_DIR': os.environ.get('UPSTREAM_DIR', ''),
             }
-            with patch.dict(os.environ, env, clear=True):
-                html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
+            with offline_fx_missing():
+                with patch.dict(os.environ, env, clear=True):
+                    html = render_analise_google_page(build_panel_bundle(root, conn_factory=None))
             self.assertIn('FX_MISSING', html)
 
 

@@ -3,8 +3,10 @@ import unittest
 from pathlib import Path
 from datetime import datetime, timezone
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from paper_gateway import ticket_gate,process,fingerprint,account_gate
 from decimal import Decimal
+from n102_fixtures import apply_n102_fixtures
 
 NOW=datetime(2026,10,28,17,0,tzinfo=timezone.utc)
 T={'symbol':'AAPL','side':'buy','asset_class':'us_equity', 'event_id':'sec-123',
@@ -17,6 +19,9 @@ ENV={'ALPACA_PAPER_TRADE':'true','ALPACA_BASE_URL':'https://paper-api.alpaca.mar
      'LIVE_TRADING_ENABLED':'false','ALPACA_API_KEY':'mock','ALPACA_SECRET_KEY':'mock',
      'USD_BRL_REFERENCE':'5.0','PAPER_EXECUTION_ENABLED':'false'}
 class PaperGatewayTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_valid_preview_without_post(self):
         r=process(T,ENV,now=NOW)
         self.assertEqual(r['status'],'PREVIEW_ONLY')

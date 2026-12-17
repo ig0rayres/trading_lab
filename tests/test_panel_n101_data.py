@@ -90,8 +90,17 @@ class PanelN101DataTests(unittest.TestCase):
     def test_risk_limits_view_with_fx_and_equity(self):
         audit = {'account_equity_usd': '5000'}
         env = {'USD_BRL_REFERENCE': '5'}
-        view = build_risk_limits_view(PROD_FLAGS, audit, env)
+        flags = {
+            **PROD_FLAGS,
+            'us_max_risk_per_trade_cents': 500,
+            'us_max_daily_loss_cents': 4000,
+            'us_max_weekly_loss_cents': 10_000,
+            'us_max_aggregate_risk_cents': 2000,
+            'us_prodigy_risk_cents': 200,
+        }
+        view = build_risk_limits_view(flags, audit, env)
         self.assertTrue(view['fx_configured'])
+        self.assertEqual(view['limits_currency'], 'USD')
         self.assertEqual(view['capital_source'], 'broker_equity')
         self.assertEqual(view['capital_usd'], '5000')
         self.assertEqual(view['max_daily_loss_usd'], '40')
@@ -99,6 +108,7 @@ class PanelN101DataTests(unittest.TestCase):
     def test_risk_limits_view_without_fx_nulls_usd_fields(self):
         view = build_risk_limits_view(PROD_FLAGS, None, {})
         self.assertFalse(view['fx_configured'])
+        self.assertEqual(view['limits_currency'], 'unconfirmed')
         self.assertIsNone(view['capital_usd'])
         self.assertIsNone(view['max_loss_per_trade_usd'])
 

@@ -2293,17 +2293,101 @@ def _equity_usd_from_audit(audit: dict[str, Any] | None) -> Decimal | float | No
     return equity if equity > 0 else None
 
 
-def _empty_usd_limits_view() -> dict[str, Any]:
+_STRUCTURE_PARAM_KEYS: tuple[str, ...] = (
+    'structure_detector',
+    'structure_pivot_bars',
+    'structure_zigzag_m',
+    'structure_atr_k',
+)
+
+def _empty_usd_limits_view(*, fx_configured: bool = False) -> dict[str, Any]:
     return {
-        'fx_configured': False,
+        'fx_configured': fx_configured,
+        'limits_currency': 'unconfirmed',
+        'us_limits_status': 'us_limits_unconfirmed',
         'capital_usd': None,
-        'capital_source': None,
+        'capital_source': 'unconfirmed',
         'max_loss_per_trade_usd': None,
         'max_daily_loss_usd': None,
         'max_weekly_loss_usd': None,
         'max_aggregate_risk_usd': None,
         'prodigy_risk_usd': None,
         'max_open_positions': None,
+        'brl_cents': None,
+    }
+
+
+def build_structure_params_view(settings: dict[str, Any] | None) -> dict[str, Any]:
+    src = settings if isinstance(settings, dict) else {}
+    missing = [key for key in _STRUCTURE_PARAM_KEYS if src.get(key) is None]
+    return {
+        'structure_params_unset': bool(missing),
+        'structure_params_missing': missing,
+    }
+
+
+def _panel_fx_status_from_fetch(status: str) -> str:
+    mapping = {
+        'ok': 'ok',
+        'FX_STALE': 'stale',
+        'FX_MISSING': 'missing',
+        'FX_OUT_OF_RANGE': 'out_of_range',
+    }
+    return mapping.get(str(status or ''), 'missing')
+
+
+def build_panel_fx_quote(
+    env: dict[str, str],
+    *,
+    fetch_usd_brl_quote: Callable[..., Any] | None = None,
+) -> dict[str, Any]:
+    explicit = _panel_fx_decimal(env)
+    if explicit is not None:
+        try:
+            from v4_equity_feed import FX_MAX_BRL_PER_USD, FX_MIN_BRL_PER_USD  # noqa: PLC0415
+
+            if FX_MIN_BRL_PER_USD <= explicit <= FX_MAX_BRL_PER_USD:
+                return {
+                    'rate': _panel_json_value(explicit),
+                    'as_of_utc': None,
+                    'status': 'ok',
+                    'source': 'explicit',
+                }
+        except ImportError:
+            return {
+                'rate': _panel_json_value(explicit),
+                'as_of_utc': None,
+                'status': 'ok',
+                'source': 'explicit',
+            }
+        return {
+            'rate': None,
+            'as_of_utc': None,
+            'status': 'out_of_range',
+            'source': 'explicit',
+        }
+    try:
+        from v4_equity_feed import fetch_usd_brl_quote as default_fetch  # noqa: PLC0415
+
+        fetch = fetch_usd_brl_quote if fetch_usd_brl_quote is not None else default_fetch
+        raw = fetch(env=env)
+    except Exception:
+        return {'rate': None, 'as_of_utc': None, 'status': 'missing', 'source': 'yahoo'}
+    if not isinstance(raw, dict):
+        return {'rate': None, 'as_of_utc': None, 'status': 'missing', 'source': 'yahoo'}
+    panel_status = _panel_fx_status_from_fetch(str(raw.get('status') or ''))
+    if panel_status != 'ok':
+        return {
+            'rate': None,
+            'as_of_utc': _panel_json_value(raw.get('as_of_utc')),
+            'status': panel_status,
+            'source': 'yahoo',
+        }
+    return {
+        'rate': _panel_json_value(raw.get('rate')),
+        'as_of_utc': _panel_json_value(raw.get('as_of_utc')),
+        'status': 'ok',
+        'source': 'yahoo',
     }
 
 
@@ -2315,12 +2399,13 @@ def build_risk_limits_view(
     from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits  # noqa: PLC0415
 
     merged = flags if isinstance(flags, dict) else dict(TIGHT_DEFAULTS)
-    fx = _panel_fx_decimal(env)
-    if fx is None:
-        return _empty_usd_limits_view()
+    env_fx = _panel_fx_decimal(env)
     equity = _equity_usd_from_audit(audit)
-    raw = us_paper_limits(merged, fx, equity_usd=equity)
-    out: dict[str, Any] = {'fx_configured': True}
+    try:
+        raw = us_paper_limits(merged, env_fx, equity_usd=equity)
+    except (ImportError, ValueError, TypeError):
+        return _empty_usd_limits_view(fx_configured=env_fx is not None)
+    out: dict[str, Any] = {'fx_configured': env_fx is not None}
     for key, val in raw.items():
         out[key] = _panel_json_value(val)
     return out
@@ -2377,11 +2462,16 @@ def load_native_board(root: Path) -> dict[str, Any]:
     skipped = [dict(x) for x in skipped_raw if isinstance(x, dict)] if isinstance(skipped_raw, list) else []
     as_of = opp_payload.get('as_of_utc') if opp_payload else None
     recorded = scan_payload.get('recorded_at_utc') if scan_payload else None
+    rejections_raw = opp_payload.get('rejections') if opp_payload else None
+    if rejections_raw is None and scan_payload:
+        rejections_raw = scan_payload.get('rejections')
+    rejections = rejections_raw if isinstance(rejections_raw, dict) else {}
     return {
         'missing': missing,
         'opportunities': opportunities,
         'collect_errors': collect_errors,
         'skipped': skipped,
+        'rejections': rejections,
         'as_of_utc': _panel_json_value(as_of),
         'recorded_at_utc': _panel_json_value(recorded),
     }
@@ -2592,6 +2682,7 @@ def build_panel_bundle(
     conn_factory: Callable[..., Any] | None = None,
     *,
     lean: bool = False,
+    fetch_usd_brl_quote: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     flags = None
     if conn_factory is not None:
@@ -2676,7 +2767,13 @@ def build_panel_bundle(
     )
     native_board = load_native_board(root)
     timesfm_candidates = (bundle.get('timesfm') or {}).get('candidates') or []
+    structure_view = build_structure_params_view(op_settings)
+    bundle.update(structure_view)
     bundle['risk_limits_view'] = build_risk_limits_view(flags, audit_snap, env_map)
+    bundle['fx_quote'] = build_panel_fx_quote(
+        env_map,
+        fetch_usd_brl_quote=fetch_usd_brl_quote,
+    )
     bundle['timesfm_auto_queue'] = build_timesfm_auto_queue_state(root)
     ts = audit_snap.get('timestamp_utc') if isinstance(audit_snap, dict) else None
     bundle['paper_audit_timestamp_utc'] = _panel_json_value(ts)

@@ -193,10 +193,14 @@ class RiskControlFlagsTest(unittest.TestCase):
 
     def test_us_paper_limits_rejects_non_positive_fx(self):
         flags = self._production_flags()
-        for bad in (None, Decimal('0'), Decimal('-1'), 0):
+        for bad in (Decimal('0'), Decimal('-1'), 0):
             with self.subTest(fx=bad):
                 with self.assertRaises(ValueError):
                     rcf.us_paper_limits(flags, bad)  # type: ignore[arg-type]
+
+    def test_us_paper_limits_without_fx_reads_usd_columns(self):
+        flags = self._production_flags()
+        self.assertEqual(rcf.us_paper_limits(flags), rcf.us_paper_limits(flags, Decimal('5')))
 
 
 if __name__ == '__main__':

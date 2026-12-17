@@ -134,10 +134,11 @@ def _us_limits_status(flags: dict[str, Any]) -> str:
 
 def us_paper_limits(
     flags: dict[str, Any],
-    fx: Decimal,
+    fx: Decimal | None = None,
     equity_usd: Decimal | float | int | None = None,
 ) -> dict[str, Any]:
-    _require_positive_fx(fx)
+    if fx is not None:
+        _require_positive_fx(fx)
     capital_usd, capital_source = _capital_usd_and_source(flags, equity_usd)
     confirmed = _us_loss_limits_confirmed(flags)
     limits_currency = 'USD' if confirmed else 'unconfirmed'

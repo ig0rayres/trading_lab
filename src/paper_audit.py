@@ -1,13 +1,20 @@
-"""Read-only Alpaca PAPER account audit. No order mutation imports or methods."""
+"""Read-only Alpaca PAPER account audit. No order mutation imports or methods.
+
+Operator decision 2026-12-17: live USD/BRL quote first (v4_equity_feed.fetch_usd_brl_quote);
+USD_BRL_REFERENCE is fallback when the quote fails. Guessed rates remain forbidden.
+"""
 import argparse
 import json
 import os
+import time
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import Any, Callable
 from urllib.request import Request, urlopen
 
 PAPER_URL = 'https://paper-api.alpaca.markets'
+_FX_RESOLVE_CACHE: tuple[float, dict[str, Any]] | None = None
 
 
 def amount(x):
@@ -20,7 +27,85 @@ def amount(x):
         raise ValueError('Invalid numeric value') from exc
 
 
-def validate_env(env):
+def _fx_quote_ttl_seconds(env: dict[str, str]) -> float | None:
+    raw = str(env.get('FX_QUOTE_TTL_SEC', '')).strip()
+    if not raw:
+        return None
+    try:
+        ttl = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return ttl if ttl > 0 else None
+
+
+def _env_usd_brl_reference(env: dict[str, str]) -> Decimal | None:
+    from v4_equity_feed import FX_MAX_BRL_PER_USD, FX_MIN_BRL_PER_USD  # noqa: PLC0415
+
+    ref = str(env.get('USD_BRL_REFERENCE') or '').strip()
+    if not ref:
+        return None
+    try:
+        fx = amount(ref)
+    except ValueError:
+        return None
+    if FX_MIN_BRL_PER_USD <= fx <= FX_MAX_BRL_PER_USD:
+        return fx
+    return None
+
+
+def _resolve_usd_brl_uncached(
+    env: dict[str, str],
+    *,
+    now_seconds: int | None,
+    fetch: Callable[..., dict[str, Any]] | None,
+) -> dict[str, Any]:
+    if fetch is None:
+        from v4_equity_feed import fetch_usd_brl_quote as fetch  # noqa: PLC0415
+
+    quote = fetch(env=env, now_seconds=now_seconds)
+    if isinstance(quote, dict) and quote.get('status') == 'ok' and quote.get('rate') is not None:
+        return {
+            'status': 'ok',
+            'rate': quote['rate'],
+            'source': 'live_quote',
+            'as_of_utc': quote.get('as_of_utc'),
+        }
+    quote_err = str(quote.get('status') if isinstance(quote, dict) else '') or 'FX_MISSING'
+    env_fx = _env_usd_brl_reference(env)
+    if env_fx is not None:
+        return {
+            'status': 'ok',
+            'rate': env_fx,
+            'source': 'env_fallback',
+            'as_of_utc': None,
+        }
+    return {'status': quote_err, 'rate': None, 'source': 'live_quote', 'as_of_utc': None}
+
+
+def resolve_usd_brl(
+    env: dict[str, str] | None = None,
+    *,
+    now_seconds: int | None = None,
+    fetch: Callable[..., dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    env = env if env is not None else os.environ
+    ttl = _fx_quote_ttl_seconds(env)
+    global _FX_RESOLVE_CACHE
+    if ttl is not None and _FX_RESOLVE_CACHE is not None:
+        cached_at, cached = _FX_RESOLVE_CACHE
+        if (time.monotonic() - cached_at) < ttl:
+            return dict(cached)
+    resolved = _resolve_usd_brl_uncached(env, now_seconds=now_seconds, fetch=fetch)
+    if (
+        ttl is not None
+        and resolved.get('status') == 'ok'
+        and resolved.get('source') == 'live_quote'
+    ):
+        _FX_RESOLVE_CACHE = (time.monotonic(), dict(resolved))
+    return resolved
+
+
+def validate_env(env, *, now_seconds=None, fetch=None):
     if env.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
         raise ValueError('LIVE_TRADING_ENABLED must be false')
     if env.get('ALPACA_PAPER_TRADE', '').lower() != 'true':
@@ -29,12 +114,10 @@ def validate_env(env):
         raise ValueError('Paper endpoint mismatch')
     if not env.get('ALPACA_API_KEY') or not env.get('ALPACA_SECRET_KEY'):
         raise ValueError('Paper credentials missing')
-    if not env.get('USD_BRL_REFERENCE'):
-        raise ValueError('USD_BRL_REFERENCE required: explicit BRL per USD, not fetched or guessed')
-    fx = amount(env['USD_BRL_REFERENCE'])
-    if not Decimal('2') <= fx <= Decimal('12'):
-        raise ValueError('USD_BRL_REFERENCE outside sanity range')
-    return fx
+    resolved = resolve_usd_brl(env, now_seconds=now_seconds, fetch=fetch)
+    if resolved.get('status') != 'ok' or resolved.get('rate') is None:
+        raise ValueError(str(resolved.get('status') or 'FX_MISSING'))
+    return amount(resolved['rate'])
 
 
 def get_json(endpoint, env, opener=urlopen):

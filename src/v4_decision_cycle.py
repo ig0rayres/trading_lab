@@ -53,8 +53,10 @@ def main(argv=None):
         print(json.dumps({'status': 'BLOCKED_LIVE_FLAG', 'orders_sent': 0}))
         return 2
     try:
-        fx_s = os.getenv('USD_BRL_REFERENCE')
-        fx = Decimal(fx_s) if fx_s else None
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+        resolved = resolve_usd_brl(os.environ)
+        fx = Decimal(str(resolved['rate'])) if resolved.get('status') == 'ok' else None
         output = Path(args.output)
         if output.is_symlink() or output.suffix.lower() != '.json':
             raise ValueError('UNSAFE_OUTPUT')

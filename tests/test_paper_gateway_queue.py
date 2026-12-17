@@ -8,7 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import paper_gateway_queue as pgq
+from n102_fixtures import apply_n102_fixtures, apply_offline_fx, us_limits_sql_set
 from demo_broker_adapters import G_MKT_ADAPTER_PATH_ALPACA_PAPER
 from signal_copy import sign
 
@@ -203,6 +205,7 @@ def _assert_n19_4_no_demo_block(test: unittest.TestCase, result: dict) -> None:
 
 class PaperAlpacaMarketGuardTest(unittest.TestCase):
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = _auto_env_with_snapshot(self.tmp.name)
@@ -260,6 +263,7 @@ class N27AlpacaOnlyGateBWiringTest(unittest.TestCase):
     """N27.2a: Gate-B -> paper_run; Alpaca-only (no Clear/OANDA) demo loop."""
 
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = _auto_env_with_snapshot(self.tmp.name)
@@ -315,6 +319,7 @@ class N30Feature7AlpacaPaperLoopTest(unittest.TestCase):
     """N30.1 Feature 7: gateway auto path keeps honest CRYPTO portfolio risk market."""
 
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = _auto_env_with_snapshot(self.tmp.name)
@@ -357,6 +362,7 @@ class N27AlpacaOnlyPaperRunnerMarketTest(unittest.TestCase):
     """N27.2a: signal_paper_runner honors demo path before Alpaca POST."""
 
     def setUp(self):
+        apply_n102_fixtures(self)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.env = _auto_env_with_snapshot(self.tmp.name)
@@ -535,12 +541,14 @@ class GateBLedgerIntegrationTest(unittest.TestCase):
         import ledger_store as store
         from gate_a_signal import idempotency_key, record_signal_event
 
+        apply_offline_fx(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         signal = _gated_signal('N19_BROKER_PERSIST_001')
         decision = {'decision': 'paper_allowed', 'risk_amount_cents': 500}
         env = _auto_env_with_snapshot(tmp.name)
         ledger = str(Path(tmp.name) / 'signal-orders.jsonl')
+        us_set, us_values = us_limits_sql_set()
         with store.connect() as conn:
             record_signal_event(
                 conn,
@@ -550,9 +558,10 @@ class GateBLedgerIntegrationTest(unittest.TestCase):
             )
             with conn.cursor() as cur:
                 cur.execute(
-                    'UPDATE control_flags SET demo_operation_on = TRUE '
+                    f'UPDATE control_flags SET demo_operation_on = TRUE, {us_set} '
                     'WHERE id = (SELECT id FROM control_flags WHERE deleted_at IS NULL '
-                    'ORDER BY created_at DESC LIMIT 1)'
+                    'ORDER BY created_at DESC LIMIT 1)',
+                    us_values,
                 )
             conn.commit()
         out = pgq.process_after_gate_b(

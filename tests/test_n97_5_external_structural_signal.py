@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import operation_params as op
+from n102_fixtures import apply_n102_fixtures
 from gate_b_test_clock import patch_worker_gate_b_session
 from market_defer import defer_signal_record, release_deferred_when_open
 from signal_copy import sign, validate
@@ -333,6 +334,9 @@ class N975WorkerTests(unittest.TestCase):
 
 
 class N975DeferTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_structural_defer_does_not_store_stop_pct(self):
         signal = {
             'provider': 'timesfm',

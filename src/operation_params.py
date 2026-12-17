@@ -286,8 +286,9 @@ def end_order_risk_scope() -> None:
 
 def _equity_cache_key(env: dict[str, str]) -> str:
     scope = _order_risk_scope or 'global'
-    fx = str(env.get('USD_BRL_REFERENCE', '5'))
-    return f'{scope}:{fx}'
+    fx, _fx_err = _fx_brl_per_usd(env)
+    suffix = 'missing' if fx is None else str(fx)
+    return f'{scope}:{suffix}'
 
 
 def _fx_decimal_from_env(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
@@ -340,25 +341,34 @@ def read_paper_equity_usd(
     return equity, err
 
 
+def _fx_brl_per_usd(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
+    from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+    resolved = resolve_usd_brl(env)
+    if resolved.get('status') == 'ok' and resolved.get('rate') is not None:
+        try:
+            return Decimal(str(resolved['rate'])), None
+        except (TypeError, ValueError):
+            return None, 'FX_MISSING'
+    return None, str(resolved.get('status') or 'FX_MISSING')
+
+
 def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
     equity_usd, err = _fetch_paper_equity_usd(env)
     if equity_usd is None:
         return None, err
-    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
+    fx, fx_err = _fx_brl_per_usd(env)
+    if fx is None:
+        return None, fx_err or 'FX_MISSING'
     return Decimal(str(equity_usd)) * fx, None
 
 
 def _control_flags_for_limits(
     conn_factory: Any | None = None,
 ) -> dict[str, Any]:
-    from risk_control_flags import TIGHT_DEFAULTS, fetch_control_flags  # noqa: PLC0415
+    from risk_control_flags import fetch_control_flags  # noqa: PLC0415
 
-    if not os.environ.get('LEDGER_DATABASE_URL', '').strip():
-        return dict(TIGHT_DEFAULTS)
-    try:
-        return fetch_control_flags(conn_factory=conn_factory)
-    except Exception:
-        return dict(TIGHT_DEFAULTS)
+    return fetch_control_flags(conn_factory=conn_factory)
 
 
 def us_paper_limits_for_env(
@@ -373,10 +383,9 @@ def us_paper_limits_for_env(
     env = env or os.environ
     meta: dict[str, Any] = {}
     if fx is None:
-        rate, fx_err = _fx_decimal_from_env(env)
+        rate, fx_err = _fx_brl_per_usd(env)
         if rate is None:
-            code = fx_err or 'FX_MISSING'
-            raise ValueError(code)
+            raise ValueError(fx_err or 'FX_MISSING')
     else:
         rate = fx if isinstance(fx, Decimal) else Decimal(str(fx))
         if rate <= 0:
@@ -384,6 +393,8 @@ def us_paper_limits_for_env(
     flag_row = flags if flags is not None else _control_flags_for_limits(conn_factory)
     equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
     view = us_paper_limits(flag_row, rate, equity_usd)
+    meta['limits_currency'] = view.get('limits_currency')
+    meta['us_limits_status'] = view.get('us_limits_status')
     return view, meta
 
 
@@ -425,17 +436,55 @@ def resolve_max_loss_usd(
     except ValueError as exc:
         if str(exc) == 'FX_MISSING':
             return 0.0, {'notes': ['FX_MISSING'], 'fallback_codes': ['FX_MISSING']}
+        if str(exc) == 'LIMITS_CURRENCY_UNCONFIRMED':
+            return 0.0, {
+                'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+                'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            }
         raise
-    return float(view['max_loss_per_trade_usd']), meta
+    if view.get('limits_currency') != 'USD':
+        return 0.0, {
+            'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+        }
+    loss = view.get('max_loss_per_trade_usd')
+    if loss is None:
+        return 0.0, {
+            'notes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+            'fallback_codes': ['LIMITS_CURRENCY_UNCONFIRMED'],
+        }
+    return float(loss), meta
 
 
 def resolve_notional_cap_usd(
     root: Path,
     env: dict[str, str] | None = None,
+    fx: Decimal | float | None = None,
+    *,
+    flags: dict[str, Any] | None = None,
+    conn_factory: Any | None = None,
 ) -> float:
+    del root
+    from risk_control_flags import us_paper_limits  # noqa: PLC0415
+
     env = env or os.environ
-    fx = Decimal(str(env.get('USD_BRL_REFERENCE', '5')))
-    return float(_DEFAULT_NOTIONAL_BRL / fx)
+    if fx is not None:
+        fx_dec = Decimal(str(fx))
+        if fx_dec <= 0:
+            return 0.0
+    else:
+        fx_dec, _fx_err = _fx_brl_per_usd(env)
+        if fx_dec is None:
+            return 0.0
+    flag_row = flags if flags is not None else _control_flags_for_limits(conn_factory)
+    equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
+    view = us_paper_limits(flag_row, fx_dec, equity_usd)
+    if view.get('limits_currency') != 'USD':
+        return 0.0
+    cap = view.get('capital_usd')
+    if cap is None:
+        return 0.0
+    return float(cap)
 
 
 def trade_caps_usd(
@@ -447,7 +496,7 @@ def trade_caps_usd(
     meta: dict[str, Any] = {}
     risk_usd, risk_meta = resolve_max_loss_usd(root, env=env, fx=fx)
     meta.update(risk_meta)
-    notional_usd = resolve_notional_cap_usd(root, env=env)
+    notional_usd = resolve_notional_cap_usd(root, env=env, fx=fx)
     return risk_usd, notional_usd, meta
 
 

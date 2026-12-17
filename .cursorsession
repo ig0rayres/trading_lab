@@ -21,7 +21,7 @@
   "sprint_pr": 85,
   "usuarios_alvo": "Operador do laboratorio (pesquisa e paper; sem clientes externos neste corte)",
   "prazo": null,
-  "ultimo_update": "2026-12-15T19:09:56.967039+00:00",
+  "ultimo_update": "2026-12-17T14:36:52.706263+00:00",
   "modulos": [
     {
       "nome": "market-data",
@@ -124,164 +124,102 @@
     "/pmo plan N59",
     "/pmo sprint N60"
   ],
-  "contexto_rapido": "N69 merged #91; N70 ativo; N69.5/N65 aguardam homolog; docs RoboQuant 0709eb9+",
+  "contexto_rapido": "N102 plan_only na frente signals-fx-value (base d90470a); N103 planejada e não ativa; LIVE false",
   "sprint_tasks": [
     {
-      "id": "N101.0",
+      "id": "N102.0",
       "title": "Registrar a base e o reuso",
       "size": "P",
       "status": "pending",
       "depends_on": [],
       "files": [
-        "docs/.briefs/N101-GIT-FIRST-REUSE.md"
+        "docs/.briefs/N102-GIT-FIRST-REUSE.md"
       ]
     },
     {
-      "id": "N101.1",
-      "title": "Centralizar a leitura dos limites em dólar",
+      "id": "N102.1",
+      "title": "Gravar o motivo quando a estratégia recusa o símbolo",
       "size": "M",
       "status": "pending",
       "depends_on": [
-        "N101.0"
+        "N102.0"
       ],
       "files": [
-        "src/risk_control_flags.py",
-        "tests/test_risk_control_flags.py"
+        "src/native_strategy_scan.py",
+        "tests/test_native_strategy_scan.py"
       ]
     },
     {
-      "id": "N101.2",
-      "title": "Fazer o portão de risco e o tamanho da ordem lerem o mesmo limite",
+      "id": "N102.2",
+      "title": "Tirar a taxa 5 do caminho sem cotação",
       "size": "M",
       "status": "pending",
       "depends_on": [
-        "N101.1"
+        "N102.0"
       ],
       "files": [
-        "src/gate_b_risk.py",
         "src/operation_params.py",
-        "tests/test_gate_b_risk.py",
         "tests/test_operation_params.py"
       ]
     },
     {
-      "id": "N101.3",
-      "title": "Fazer o corredor paper ler o mesmo limite",
+      "id": "N102.4",
+      "title": "Abrir colunas de limite em dólar sem copiar o real",
       "size": "M",
       "status": "pending",
       "depends_on": [
-        "N101.1"
+        "N102.0"
       ],
       "files": [
+        "migrations/004_us_limits_up.sql",
+        "migrations/004_us_limits_down.sql",
+        "src/ledger_migrate.py",
+        "tests/test_ledger_migration.py"
+      ]
+    },
+    {
+      "id": "N102.5",
+      "title": "Buscar o câmbio do dia com faixa e validade",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N102.0"
+      ],
+      "files": [
+        "src/v4_equity_feed.py",
+        "src/paper_audit.py",
+        "tests/test_v4_fx_quote.py",
+        "tests/test_paper_audit.py"
+      ]
+    },
+    {
+      "id": "N102.3",
+      "title": "Ler o limite americano em dólar e o da B3 em reais",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N102.2",
+        "N102.4",
+        "N102.5"
+      ],
+      "files": [
+        "src/risk_control_flags.py",
+        "src/gate_b_risk.py",
         "src/signal_paper_runner.py",
-        "tests/test_signal_paper_runner.py"
+        "src/operation_params.py",
+        "tests/test_risk_control_flags.py",
+        "tests/test_gate_b_risk.py",
+        "tests/test_signal_paper_runner.py",
+        "tests/test_operation_params.py"
       ]
     },
     {
-      "id": "N101.4",
-      "title": "Exigir a senha do painel",
+      "id": "N102.6",
+      "title": "Gravar o limite americano em centavos de dólar",
       "size": "M",
       "status": "pending",
       "depends_on": [
-        "N101.0"
-      ],
-      "files": [
-        "src/dashboard_login.py",
-        "src/v4_web_dashboard.py",
-        "tests/test_dashboard_login.py",
-        "tests/test_v4_web_dashboard.py"
-      ]
-    },
-    {
-      "id": "N101.5",
-      "title": "Montar no painel os dados que hoje ficam no disco",
-      "size": "M",
-      "status": "pending",
-      "depends_on": [
-        "N101.1"
-      ],
-      "files": [
-        "src/panel_ops_data.py",
-        "tests/test_panel_n101_data.py",
-        "tests/test_panel_paper_readiness.py"
-      ]
-    },
-    {
-      "id": "N101.6",
-      "title": "Diagnosticar a auditoria de venda americana",
-      "size": "P",
-      "status": "pending",
-      "depends_on": [],
-      "files": [
-        "docs/.briefs/N101-short-audit.md"
-      ]
-    },
-    {
-      "id": "N101.7",
-      "title": "Regravar a auditoria paper em cada volta do laço",
-      "size": "M",
-      "status": "pending",
-      "depends_on": [
-        "N101.6"
-      ],
-      "files": [
-        "scripts/v4_ops_main.sh",
-        "tests/test_v4_ops_layout.py"
-      ]
-    },
-    {
-      "id": "N101.8",
-      "title": "Diagnosticar a lista nativa vazia",
-      "size": "P",
-      "status": "pending",
-      "depends_on": [],
-      "files": [
-        "docs/.briefs/N101-native-zero.md"
-      ]
-    },
-    {
-      "id": "N101.9",
-      "title": "Diagnosticar o webhook e o TradingView",
-      "size": "P",
-      "status": "pending",
-      "depends_on": [],
-      "files": [
-        "docs/.briefs/N101-webhook-tv.md"
-      ]
-    },
-    {
-      "id": "N101.10",
-      "title": "Mostrar qual chamada da Collective2 devolveu 403",
-      "size": "M",
-      "status": "pending",
-      "depends_on": [
-        "N101.0"
-      ],
-      "files": [
-        "src/c2_signal_feed.py",
-        "src/c2_demo_ingest.py",
-        "tests/test_c2_signal_feed.py",
-        "tests/test_c2_demo_ingest.py"
-      ]
-    },
-    {
-      "id": "N101.11",
-      "title": "Diagnosticar a ordem que ficou na fila",
-      "size": "P",
-      "status": "pending",
-      "depends_on": [],
-      "files": [
-        "docs/.briefs/N101-queued-intent.md"
-      ]
-    },
-    {
-      "id": "N101.12",
-      "title": "Gravar os limites em dólar pelo caminho que já audita",
-      "size": "M",
-      "status": "pending",
-      "depends_on": [
-        "N101.1",
-        "N101.4"
+        "N102.3"
       ],
       "files": [
         "src/v4_web_dashboard.py",
@@ -289,58 +227,71 @@
       ]
     },
     {
-      "id": "N101.13",
-      "title": "Mostrar limites, fila, venda e o funil na página",
+      "id": "N102.8",
+      "title": "Levar recusa, estrutura e câmbio para o pacote da página",
       "size": "M",
       "status": "pending",
       "depends_on": [
-        "N101.5",
-        "N101.12"
+        "N102.1",
+        "N102.3",
+        "N102.5"
+      ],
+      "files": [
+        "src/panel_ops_data.py",
+        "tests/test_panel_n102_data.py",
+        "tests/test_panel_n101_data.py",
+        "tests/test_panel_paper_readiness.py"
+      ]
+    },
+    {
+      "id": "N102.9",
+      "title": "Mostrar recusa, estrutura, moeda e câmbio na página",
+      "size": "M",
+      "status": "pending",
+      "depends_on": [
+        "N102.6",
+        "N102.8"
       ],
       "files": [
         "src/panel_ops_html.py",
+        "tests/test_panel_n102_html.py",
         "tests/test_panel_n101_html.py",
         "tests/test_panel_html_baseline.py"
       ]
     },
     {
-      "id": "N101.14",
+      "id": "N102.10",
       "title": "Escrever o roteiro do que só o operador faz",
       "size": "P",
       "status": "pending",
       "depends_on": [
-        "N101.6",
-        "N101.8",
-        "N101.9",
-        "N101.11"
+        "N102.0"
       ],
       "files": [
-        "docs/PAPER-UNBLOCK-OPERATOR.md"
+        "docs/NATIVE-FX-OPERATOR.md"
       ]
     },
     {
-      "id": "N101.15",
+      "id": "N102.11",
       "title": "Rodar a suíte sem rede",
       "size": "P",
       "status": "pending",
       "depends_on": [
-        "N101.2",
-        "N101.3",
-        "N101.7",
-        "N101.10",
-        "N101.13"
+        "N102.9"
       ],
       "files": []
     }
   ],
   "checkpoint": {
-    "sprint": "N101",
-    "phase": "planning",
-    "branch": "front/paper-unblock",
-    "base_sha": "151cefd",
-    "plan": "docs/.briefs/N101-paper-unblock.plan.md",
-    "plan_only": true,
-    "front": "paper-unblock"
+    "sprint": "N102",
+    "phase": "verify_green",
+    "branch": "front/signals-fx-value",
+    "base_sha": "d90470a39dfb6dbd4e415da618731629cfae8079",
+    "plan": "docs/.briefs/N102-native-reasons-currency.plan.md",
+    "plan_only": false,
+    "front": "signals-fx-value",
+    "next_sprint": "N103",
+    "next_plan": "docs/.briefs/N103-ta-barato-fundamentals.plan.md"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
@@ -382,7 +333,7 @@
     "worktree": "/home/igor/cursor/trading-lab.fronts/paper-unblock",
     "branch": "front/paper-unblock"
   },
-  "sprint_branch": "front/paper-unblock",
+  "sprint_branch": "front/signals-fx-value",
   "sprint_categoria": "N",
   "validation_gate_qa": {
     "result": "APROVADA",
@@ -738,6 +689,12 @@
         "file": "pmo-plan",
         "decision": "category=N; sprint_id=N101; plan_only=true; sprint_atual=N101; checkpoint.phase=planning; front=paper-unblock",
         "rationale": "Parent locked one sprint for paper unblock. Security login stays inside N101. Execution waits for plan review."
+      },
+      {
+        "timestamp": "2026-12-17T14:36:52.706263+00:00",
+        "file": "pmo-plan",
+        "decision": "category=N; feature-com-dominio na N102 (migration 004 sem backfill, fase 10, desenho travado pelo operador); feature-sem-dominio na N103; next_sprint_id MCP sem FRAMEWORK-ROADMAP, IDs N102 e N103 pelo maior N do ROADMAP (N101); plan_only=true; sprint_atual=N102; N103 no roadmap e fora de sprint_tasks; skip ISSUES (achados em FINDINGS F-055 a F-058)",
+        "rationale": "Parent pediu as duas sprints agora, a primeira ativa. Execução espera revisão do plano. Sem AskQuestion: operador ausente neste subagente."
       }
     ],
     "validator_available": true
@@ -746,15 +703,15 @@
   "rock_mandate": "full",
   "active_automation": null,
   "journal": [],
-  "sprint_tasks_sha256": "8a781f334187d9b69a5876aead8897463c25f2a6bc0690c8ca192f9cfcc5b620",
+  "sprint_tasks_sha256": "cd9f39f56fe09286e9a3f72922b7c4774806e876f12c8ebc8c3b31b65669f750",
   "operator_notes": [
     "2026-11-17: brake UX renumbered N37→N38/ISS-015 because main took N37 for platform_health",
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N101",
-  "sprint_planned": null,
+  "sprint_atual": "N102",
+  "sprint_planned": "N103",
   "plan_only": true,
-  "sprint_nome": "Destravar a conta demo: um limite, senha e o que o painel não mostra",
+  "sprint_nome": "Motivos nativos, dólar em dólar, câmbio à parte",
   "campaign": "PLATAFORMA-RESTRUCT"
 }

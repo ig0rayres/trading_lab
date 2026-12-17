@@ -742,8 +742,101 @@ def _n101_timesfm_queue_notice(state: str | None) -> str:
     )
 
 
-def _n101_usd_input_attrs(fx_on: bool) -> str:
-    return '' if fx_on else ' disabled'
+def _n102_structure_params_notice_html(
+    unset: bool,
+    missing: list[Any] | None,
+) -> str:
+    if not unset:
+        return ''
+    keys = missing if isinstance(missing, list) else []
+    detail = ''
+    if keys:
+        listed = ', '.join(esc(k) for k in keys if k)
+        detail = f' Campos em falta: <span class="mono">{listed}</span>.'
+    return (
+        '<p class="warn" role="status">'
+        'A reversão média e os tickets com stop e alvo estruturais esperam o detector de '
+        'estrutura, as barras do pivô, o M do zigzag e o K do ATR gravados no painel.'
+        f'{detail}</p>'
+    )
+
+
+def _n102_fx_source_label(source: str) -> str:
+    if source == 'explicit':
+        return 'taxa fixa de reserva (USD_BRL_REFERENCE)'
+    if source == 'yahoo':
+        return 'cotação ao vivo'
+    return source
+
+
+def _n102_fx_quote_block_html(quote: dict[str, Any] | None) -> str:
+    data = quote if isinstance(quote, dict) else {}
+    status = str(data.get('status') or 'missing')
+    source_lbl = esc(_n102_fx_source_label(str(data.get('source') or '')))
+    if status == 'ok':
+        rate = esc(data.get('rate') or '—')
+        as_of = esc(data.get('as_of_utc') or '—')
+        body = (
+            f'<p><strong>{rate}</strong> BRL por USD · atualizado em <strong>{as_of}</strong> · '
+            f'fonte: {source_lbl}</p>'
+        )
+        return f'<section class="panel-section"><h2>Câmbio USD/BRL</h2>{body}</section>'
+    warnings = {
+        'stale': 'A cotação está velha (mais de uma hora). Este número não entra na conta.',
+        'missing': 'Sem cotação válida no momento. Nenhuma taxa inventada será usada.',
+        'out_of_range': 'A cotação está fora da faixa permitida (2 a 12). Não será usada.',
+    }
+    msg = warnings.get(status, warnings['missing'])
+    as_of = data.get('as_of_utc')
+    as_of_bit = (
+        f' Última tentativa: <strong>{esc(as_of)}</strong>.'
+        if as_of
+        else ''
+    )
+    body = (
+        f'<p class="warn" role="status">{esc(msg)}{as_of_bit} Fonte: {source_lbl}.</p>'
+    )
+    return f'<section class="panel-section"><h2>Câmbio USD/BRL</h2>{body}</section>'
+
+
+def _n102_us_limits_status_html(status: str | None) -> str:
+    code = str(status or '').strip()
+    if code == 'us_migration_missing':
+        return (
+            '<p class="warn" role="status">'
+            'O banco ainda não tem as colunas de limite em dólar (migration 004). '
+            'O envio na conta americana permanece bloqueado até aplicar a migration.</p>'
+        )
+    if code == 'us_limits_unconfirmed':
+        return (
+            '<p class="warn" role="status">'
+            'O envio na conta americana permanece bloqueado até você salvar os cinco '
+            'limites de perda em dólar (por operação, diário, semanal, agregado e Prodígio).</p>'
+        )
+    return ''
+
+
+def _n102_brl_legacy_limits_html(brl_cents: dict[str, Any] | None) -> str:
+    data = brl_cents if isinstance(brl_cents, dict) else {}
+    if not data:
+        return ''
+    parts = [
+        f'{esc(key)}={esc(val)}'
+        for key, val in sorted(data.items())
+        if val is not None
+    ]
+    if not parts:
+        return ''
+    joined = '; '.join(parts)
+    return (
+        '<p class="muted">'
+        f'Valores antigos em centavos de real no ledger ({joined}): referem-se à B3 '
+        'e não são usados na conta americana.</p>'
+    )
+
+
+def _n101_usd_input_attrs(_fx_on: bool) -> str:
+    return ''
 
 
 def _n101_usd_field_value(view: dict[str, Any], key: str) -> str:
@@ -774,7 +867,7 @@ def _n101_capital_fields_html(view: dict[str, Any], fx_on: bool) -> str:
             '<label>Patrimônio em uso (corretora, somente leitura) '
             f'<input type="text" readonly value="{capital}"></label>'
         )
-    fallback_val = capital if source == 'explicit_fallback' else ''
+    fallback_val = capital if source == 'explicit_usd' else ''
     return (
         f'{equity_row}'
         '<label>Patrimônio fallback (USD) '
@@ -789,31 +882,73 @@ def _n101_risk_limits_form_html(
     bundle: dict[str, Any],
 ) -> str:
     data = view if isinstance(view, dict) else {}
-    fx_on = data.get('fx_configured') is True
     flags = (triggers or {}).get('control_flags') or {}
     max_pos = flags.get('max_open_positions')
     if max_pos is None:
         max_pos = data.get('max_open_positions')
     max_pos_val = '' if max_pos is None else esc(max_pos)
-    dis = _n101_usd_input_attrs(fx_on)
-    fx_note = ''
-    if not fx_on:
-        fx_note = (
-            '<p class="warn">Falta a taxa USD/BRL já configurada no ambiente. '
-            'Os campos em dólar ficam visíveis, mas não podem ser gravados.</p>'
+    dis = _n101_usd_input_attrs(False)
+    status_note = _n102_us_limits_status_html(data.get('us_limits_status'))
+    brl_line = _n102_brl_legacy_limits_html(data.get('brl_cents'))
+    currency = str(data.get('limits_currency') or '')
+    currency_bit = ''
+    if currency == 'unconfirmed':
+        currency_bit = (
+            '<p class="muted">Limites americanos ainda não confirmados em dólar no ledger.</p>'
         )
     return (
         '<section class="panel-section"><h2>Limites em dólar (Central)</h2>'
-        f'{fx_note}'
+        f'{status_note}'
+        f'{currency_bit}'
         f'{_n101_risk_pct_readout(bundle)}'
+        f'{brl_line}'
         '<form id="risk-limits-form" class="form-grid">'
-        f'{_n101_capital_fields_html(data, fx_on)}'
+        f'{_n101_capital_fields_html(data, True)}'
         f'{_n101_risk_limits_usd_inputs_html(data, dis)}'
         '<label>Posições abertas máximas '
         f'<input name="max_open_positions" type="number" step="1" min="1" value="{max_pos_val}"></label>'
         '<button type="submit" class="btn btn-primary">Salvar limites</button>'
         '</form></section>'
     )
+
+
+def _n102_rejection_rows_html(rejections: dict[str, Any]) -> str:
+    rows: list[str] = []
+    for strategy_key, reasons in sorted(rejections.items()):
+        if not isinstance(reasons, dict):
+            continue
+        for reason, payload in sorted(reasons.items()):
+            if not isinstance(payload, dict):
+                continue
+            count = esc(payload.get('count'))
+            sample = payload.get('sample') or []
+            if isinstance(sample, list):
+                symbols = ', '.join(esc(s) for s in sample if s)
+            else:
+                symbols = ''
+            rows.append(
+                f'<tr><td class="mono">{esc(strategy_key)}</td>'
+                f'<td class="mono">{esc(reason)}</td>'
+                f'<td>{count}</td>'
+                f'<td>{symbols or "—"}</td></tr>'
+            )
+    return ''.join(rows)
+
+
+def _n102_native_rejections_section_html(rejections: dict[str, Any] | None) -> str:
+    data = rejections if isinstance(rejections, dict) else {}
+    body = _n102_rejection_rows_html(data)
+    if not body:
+        return (
+            '<h3>Motivos da leitura (sem oportunidades)</h3>'
+            '<p class="muted">Nenhum motivo registrado nesta leitura.</p>'
+        )
+    table = (
+        '<table><thead><tr><th>Estratégia</th><th>Motivo</th><th>Quantidade</th>'
+        '<th>Amostra de símbolos</th></tr></thead>'
+        f'<tbody>{body}</tbody></table>'
+    )
+    return f'<h3>Motivos da leitura (sem oportunidades)</h3>{table}'
 
 
 def _n101_native_board_html(board: dict[str, Any] | None) -> str:
@@ -846,6 +981,9 @@ def _n101_native_board_html(board: dict[str, Any] | None) -> str:
     )
     errors_html = f'<ul>{err_rows}</ul>' if err_rows else '<p class="muted">Nenhum erro de coleta.</p>'
     skip_html = f'<ul>{skip_rows}</ul>' if skip_rows else ''
+    reject_html = ''
+    if not opps:
+        reject_html = _n102_native_rejections_section_html(data.get('rejections'))
     meta = (
         f'<p class="muted">as_of={esc(data.get("as_of_utc") or "—")} · '
         f'registrado={esc(data.get("recorded_at_utc") or "—")}</p>'
@@ -856,6 +994,7 @@ def _n101_native_board_html(board: dict[str, Any] | None) -> str:
         '<table><thead><tr><th>Estratégia</th><th>Símbolo</th><th>Lado</th>'
         '<th>Entrada</th><th>Stop</th><th>Alvo</th></tr></thead>'
         f'<tbody>{rows}</tbody></table>'
+        f'{reject_html}'
         '<h3>Erros de coleta</h3>'
         f'{errors_html}'
         + (f'<h3>Ignorados no scan</h3>{skip_html}' if skip_html else '')
@@ -991,11 +1130,18 @@ def render_central_page(data: dict[str, Any], triggers: dict[str, Any] | None) -
         triggers,
         data,
     )
+    structure_note = _n102_structure_params_notice_html(
+        data.get('structure_params_unset') is True,
+        data.get('structure_params_missing'),
+    )
+    fx_block = _n102_fx_quote_block_html(data.get('fx_quote'))
     body = (
         f'{strips_html}'
         f'{op_banner}'
         f'{_n101_us_sale_audit_html(data.get("paper_readiness"), data.get("paper_audit_timestamp_utc"))}'
         f'{_n101_timesfm_queue_notice(data.get("timesfm_auto_queue"))}'
+        f'{structure_note}'
+        f'{fx_block}'
         f'{n101_limits}'
         f'{paper_obs}'
         f'{demo_loop}'
@@ -2007,7 +2153,12 @@ def _strategy_phase_select_html(
     )
 
 
-def _paper_readiness_html(readiness: dict[str, Any] | None) -> str:
+def _paper_readiness_html(
+    readiness: dict[str, Any] | None,
+    *,
+    structure_params_unset: bool = False,
+    structure_params_missing: list[Any] | None = None,
+) -> str:
     data = readiness if isinstance(readiness, dict) else {}
     live = esc(str(data.get('live_trading_enabled') or 'absent'))
     broker_auto = 'sim' if data.get('broker_auto_allowed') else 'não'
@@ -2040,8 +2191,13 @@ def _paper_readiness_html(readiness: dict[str, Any] | None) -> str:
         f'as_of={esc(snap.get("as_of_utc") or "—")}'
     )
     note = f'<p class="muted">{esc(short_note)}</p>' if short_note else ''
+    structure_note = _n102_structure_params_notice_html(
+        structure_params_unset,
+        structure_params_missing,
+    )
     return (
         '<section class="panel-section"><h2>Prontidão paper (somente leitura)</h2>'
+        f'{structure_note}'
         f'<p class="muted">Live: <b>{live}</b> (deve estar off). '
         f'Broker auto (três PAPER_*): <b>{broker_auto}</b>. '
         f'Venda US: <b>{esc(shorting)}</b>.</p>'
@@ -2085,7 +2241,7 @@ def render_strategies_page(bundle: dict[str, Any]) -> str:
     )
     page_body = (
         f'{_workflow_steps_html("estrategias")}'
-        f'{_paper_readiness_html(bundle.get("paper_readiness"))}'
+        f'{_paper_readiness_html(bundle.get("paper_readiness"), structure_params_unset=bundle.get("structure_params_unset") is True, structure_params_missing=bundle.get("structure_params_missing"))}'
         '<table><thead><tr><th>Chave</th><th>Fase</th><th>Paper permitido</th><th></th></tr></thead>'
         f'<tbody>{rows}</tbody></table><p class="muted">{esc(disclaimer)}</p>'
         '<p class="muted">Sinais de terceiros (pérola) ficam no <a href="/sinais">Feed</a>.</p>'

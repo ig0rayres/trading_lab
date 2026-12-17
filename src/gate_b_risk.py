@@ -62,9 +62,16 @@ def config_for_fx(
 
     equity_usd, _eq_err = read_paper_equity_usd(env, use_cache=True)
     view = us_paper_limits(flags, fx, equity_usd)
-    cap_usd = float(view['capital_usd'])
-    max_loss_usd = float(view['max_loss_per_trade_usd'])
-    max_daily = float(view['max_daily_loss_usd'])
+    if view.get('limits_currency') != 'USD':
+        raise ValueError('LIMITS_CURRENCY_UNCONFIRMED')
+    cap_raw = view.get('capital_usd')
+    loss_raw = view.get('max_loss_per_trade_usd')
+    daily_raw = view.get('max_daily_loss_usd')
+    if cap_raw is None or loss_raw is None or daily_raw is None:
+        raise ValueError('LIMITS_CURRENCY_UNCONFIRMED')
+    cap_usd = float(cap_raw)
+    max_loss_usd = float(loss_raw)
+    max_daily = float(daily_raw)
     max_trades = int(view['max_open_positions'])
     root = dashboard_root or Path(env.get('DASHBOARD_ROOT', '/app/reports'))
     min_rr = 2.0
@@ -159,6 +166,16 @@ def evaluate_signed_signal(
     if not within_signal_session(signal, session_now):
         return {'decision': 'rejected', 'reject_code': 'OUTSIDE_SESSION', 'risk_amount_cents': 0}
     flags = fetch_control_flags(conn_factory=conn_factory)
+    from operation_params import read_paper_equity_usd  # noqa: PLC0415
+
+    equity_usd, _eq_err = read_paper_equity_usd(env or os.environ, use_cache=True)
+    preview = us_paper_limits(flags, fx, equity_usd)
+    if preview.get('limits_currency') != 'USD':
+        return {
+            'decision': 'rejected',
+            'reject_code': 'LIMITS_CURRENCY_UNCONFIRMED',
+            'risk_amount_cents': 0,
+        }
     cap_code = open_positions_cap_reached(
         open_positions, cap=int(flags['max_open_positions']),
     )

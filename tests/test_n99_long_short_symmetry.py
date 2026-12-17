@@ -15,6 +15,7 @@ sys.path.insert(0, str(_root.parent / 'src'))
 if str(_root) not in sys.path:
     sys.path.insert(0, str(_root))
 
+from n102_fixtures import apply_n102_fixtures, control_flags
 import operation_params as op
 from gate_b_risk import reward_risk_ratio_cents
 from paper_gateway import account_gate, ticket_gate
@@ -148,6 +149,9 @@ def _save_zigzag_root(root: Path) -> None:
 
 @unittest.skipUnless(_upstream_ready(), 'vendor trader-exit missing')
 class N994SymmetryPathTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_gap_registry_matches_declared_paths(self):
         self.assertLessEqual(set(KNOWN_SYMMETRY_GAPS.keys()), ALL_SIGNAL_PATHS)
         documented = set(KNOWN_SYMMETRY_GAPS.keys())
@@ -356,7 +360,6 @@ class N994SymmetryPathTests(unittest.TestCase):
         from unittest.mock import patch
 
         import signal_paper_runner as runner
-        from risk_control_flags import TIGHT_DEFAULTS
 
         sell = {
             'symbol': 'AAPL',
@@ -372,7 +375,7 @@ class N994SymmetryPathTests(unittest.TestCase):
         account = {'status': 'ACTIVE', 'currency': 'USD', 'cash': '5000', 'equity': '5000',
                    'shorting_enabled': False}
         env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5'}
-        with patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS)), \
+        with patch.object(runner, 'fetch_control_flags', return_value=control_flags()), \
                 patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
             sell_reasons = runner.risk_check(dict(sell), account, [], [], FX, env)
             buy_reasons = runner.risk_check(dict(buy), account, [], [], FX, env)
@@ -388,7 +391,6 @@ class N994SymmetryPathTests(unittest.TestCase):
         from unittest.mock import patch
 
         import signal_paper_runner as runner
-        from risk_control_flags import TIGHT_DEFAULTS
 
         self.assertEqual(KNOWN_MARKET_LIMITS['signal_paper_runner'], 'sell only on US_EQUITY')
         sell = {'symbol': 'BTCUSD', 'side': 'sell', 'market': 'CRYPTO', 'signal_id': 'n99-4-crypto-sell',
@@ -397,7 +399,7 @@ class N994SymmetryPathTests(unittest.TestCase):
         account = {'status': 'ACTIVE', 'currency': 'USD', 'cash': '5000', 'equity': '5000',
                    'shorting_enabled': True}
         env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5'}
-        with patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS)), \
+        with patch.object(runner, 'fetch_control_flags', return_value=control_flags()), \
                 patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
             sell_reasons = runner.risk_check(dict(sell), account, [], [], FX, env)
             buy_reasons = runner.risk_check(dict(buy), account, [], [], FX, env)
@@ -547,7 +549,6 @@ class N994SymmetryPathTests(unittest.TestCase):
 
         import native_strategy_scan as nss
         import signal_paper_runner as runner
-        from risk_control_flags import TIGHT_DEFAULTS
 
         self.assertEqual(
             KNOWN_MARKET_LIMITS['native_strategy_scan'],
@@ -562,7 +563,7 @@ class N994SymmetryPathTests(unittest.TestCase):
                    'shorting_enabled': True}
         crypto_sell = {'symbol': 'BTCBRL', 'side': 'sell', 'market': 'CRYPTO', 'signal_id': 'sym-crypto-s',
                        'entry': '100', 'stop': '102', 'target': '96', 'quantity': 1}
-        with __import__('unittest').mock.patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS)), \
+        with __import__('unittest').mock.patch.object(runner, 'fetch_control_flags', return_value=control_flags()), \
                 __import__('unittest').mock.patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
             reasons = runner.risk_check(dict(crypto_sell), account, [], [], FX, env)
         self.assertIn('INVALID_TICKET', reasons)

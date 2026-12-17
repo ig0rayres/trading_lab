@@ -2,10 +2,14 @@
 
 No guarantee of provider availability, exchange licensing, or independent price
 verification. Never usable by an execution adapter without separate validation.
+
+Operator decision 2026-12-17: public USD/BRL quotes (Yahoo chart) are allowed for
+paper diagnostics; guessing or silent default rates remains forbidden.
 """
 import argparse
 import hashlib
 import json
+import os
 import re
 import urllib.parse
 import urllib.request
@@ -16,6 +20,10 @@ ENDPOINT = 'https://query1.finance.yahoo.com/v8/finance/chart/'
 MAX_BYTES = 3_000_000
 INTERVALS = {'1d', '1h'}
 RANGES = {'5d', '1mo', '3mo'}
+FX_SYMBOL = 'USDBRL=X'
+FX_MIN_BRL_PER_USD = Decimal('2')
+FX_MAX_BRL_PER_USD = Decimal('12')
+FX_STALE_AFTER_SEC = 3600
 from us_equity_symbol import normalize_us_symbol, yahoo_chart_symbol
 
 US_SYMBOL = re.compile(r'^[A-Z][A-Z0-9.]{0,9}$')
@@ -196,6 +204,98 @@ def parse_chart(payload, *, market, symbol, interval, now_seconds=None):
         'provenance_level': 'SINGLE_PUBLIC_DATA_PROVIDER',
         'independent_market_verification': False,
         'usable_for_live_trading': False,
+    }
+
+
+def _fx_chart_meta(payload):
+    if not isinstance(payload, dict):
+        return None
+    try:
+        chart = payload['chart']
+        if chart.get('error') is not None:
+            return None
+        results = chart['result']
+        if not isinstance(results, list) or len(results) != 1:
+            return None
+        meta = results[0]['meta']
+    except (KeyError, IndexError, TypeError):
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def _fx_quote_error(status, *, source='yahoo'):
+    return {'status': status, 'source': source}
+
+
+def _fx_rate_in_sanity_range(price_str):
+    try:
+        rate = Decimal(price_str)
+    except InvalidOperation:
+        return False
+    return FX_MIN_BRL_PER_USD <= rate <= FX_MAX_BRL_PER_USD
+
+
+def _fx_market_time_stale(time_utc, now_seconds):
+    if not time_utc:
+        return True
+    try:
+        price_dt = datetime.fromisoformat(str(time_utc).replace('Z', '+00:00'))
+    except (TypeError, ValueError):
+        return True
+    if price_dt.tzinfo is None:
+        price_dt = price_dt.replace(tzinfo=timezone.utc)
+    age = now_seconds - int(price_dt.timestamp())
+    return age > FX_STALE_AFTER_SEC
+
+
+def _fetch_usd_brl_chart_json(*, opener=None):
+    url = ENDPOINT + urllib.parse.quote(FX_SYMBOL, safe='=.') + '?' + urllib.parse.urlencode(
+        {'interval': '1d', 'range': '1mo'},
+    )
+    request = urllib.request.Request(
+        url,
+        headers={'User-Agent': 'TradingLabResearch/4.0', 'Accept': 'application/json'},
+    )
+    opener = opener or urllib.request.urlopen
+    with opener(request, timeout=10) as response:
+        raw = response.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError('RESPONSE_TOO_LARGE')
+    try:
+        return json.loads(raw)
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError('INVALID_JSON') from exc
+
+
+def fetch_usd_brl_quote(*, opener=None, now_seconds=None, env=None):
+    env = env if env is not None else os.environ
+    if env.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
+        return _fx_quote_error('LIVE_TRADING_ENABLED')
+    now_seconds = now_seconds if now_seconds is not None else int(datetime.now(timezone.utc).timestamp())
+    if type(now_seconds) is not int:
+        return _fx_quote_error('FX_MISSING')
+    try:
+        payload = _fetch_usd_brl_chart_json(opener=opener)
+    except (OSError, ValueError):
+        return _fx_quote_error('FX_MISSING')
+    meta = _fx_chart_meta(payload)
+    if meta is None:
+        return _fx_quote_error('FX_MISSING')
+    if meta.get('instrumentType') != 'CURRENCY':
+        return _fx_quote_error('UNSUPPORTED_INSTRUMENT')
+    price, time_utc = _regular_market_from_meta(meta)
+    if price is None:
+        return _fx_quote_error('FX_MISSING')
+    if not _fx_rate_in_sanity_range(price):
+        return _fx_quote_error('FX_OUT_OF_RANGE')
+    if _fx_market_time_stale(time_utc, now_seconds):
+        return _fx_quote_error('FX_STALE')
+    return {
+        'status': 'ok',
+        'rate': float(price),
+        'as_of_utc': time_utc,
+        'source': 'yahoo',
+        'symbol': FX_SYMBOL,
     }
 
 

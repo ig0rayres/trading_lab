@@ -13,8 +13,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from paper_gateway import account_gate, ticket_gate
+from n102_fixtures import apply_n102_fixtures, control_flags
 
 NOW = datetime(2026, 10, 28, 17, 0, tzinfo=timezone.utc)
 OLD_CODE = 'ONLY_LONG_US_EQUITY_PAPER_SUPPORTED'
@@ -50,6 +52,9 @@ NEWS = {
 
 
 class N988GatewayReasonTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_crypto_gives_unsupported_asset_not_old_code(self):
         reasons = ticket_gate({**NEWS, 'asset_class': 'crypto'}, Decimal(5), NOW)
         self.assertIn('UNSUPPORTED_ASSET', reasons)
@@ -85,6 +90,9 @@ class N988GatewayReasonTests(unittest.TestCase):
 
 
 class N988ShortingStillEnforcedTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_sell_blocked_when_shorting_disabled(self):
         account = {'status': 'ACTIVE', 'currency': 'USD', 'cash': '5000', 'equity': '5000',
                    'shorting_enabled': False}
@@ -102,14 +110,18 @@ class N992RunnerShortingTests(unittest.TestCase):
 
     def _reasons(self, ticket, shorting):
         from src import signal_paper_runner as runner
-        from src.risk_control_flags import TIGHT_DEFAULTS
 
         account = {'status': 'ACTIVE', 'currency': 'USD', 'trading_blocked': False,
                    'cash': '5000', 'equity': '5000'}
         if shorting is not None:
             account['shorting_enabled'] = shorting
-        env = {'LIVE_TRADING_ENABLED': 'false', 'USD_BRL_REFERENCE': '5'}
-        with patch.object(runner, 'fetch_control_flags', return_value=dict(TIGHT_DEFAULTS), create=True), \
+        env = {
+            'LIVE_TRADING_ENABLED': 'false',
+            'USD_BRL_REFERENCE': '5',
+            'PAPER_DAILY_RISK_CONFIRMED': 'true',
+            'V4_RISK_SNAPSHOT_FILE': '/dev/null',
+        }
+        with patch.object(runner, 'fetch_control_flags', return_value=control_flags(), create=True), \
                 patch.object(runner, 'evaluate_portfolio_risk', return_value={'reasons': []}):
             return runner.risk_check(dict(ticket), account, [], [], Decimal(5), env)
 

@@ -104,12 +104,14 @@ class PanelN101HtmlTests(unittest.TestCase):
         self.assertIn("method:'PATCH'", html.replace(' ', ''))
         self.assertIn("fetch('/api/triggers'", html)
 
-    def test_central_fx_missing_disables_usd_inputs(self):
+    def test_central_fx_missing_still_enables_usd_inputs(self):
         bundle = _bundle_full()
         bundle['risk_limits_view'] = {
             'fx_configured': False,
+            'us_limits_status': 'us_limits_unconfirmed',
+            'limits_currency': 'unconfirmed',
             'capital_usd': None,
-            'capital_source': None,
+            'capital_source': 'unconfirmed',
             'max_loss_per_trade_usd': None,
             'max_daily_loss_usd': None,
             'max_weekly_loss_usd': None,
@@ -118,8 +120,8 @@ class PanelN101HtmlTests(unittest.TestCase):
             'max_open_positions': 3,
         }
         html = render_central_page(bundle, _triggers())
-        self.assertIn('taxa', html.lower())
-        self.assertIn('disabled', html)
+        self.assertNotIn('name="max_risk_per_trade_usd" disabled', html.replace(' ', ''))
+        self.assertIn('cinco', html.lower())
         self.assertIn('name="max_open_positions"', html)
 
     def test_central_broker_equity_readonly_and_risk_pct_note(self):

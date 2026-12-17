@@ -7,7 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from n102_fixtures import apply_n102_fixtures
 import operation_params as op
 import paper_gateway as pg
 
@@ -21,6 +23,9 @@ def _patch_env(**overrides):
 
 
 class F028BracketNotionalGateTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_notional_cap_enforced_when_risk_pct_set(self):
         ticket = {
             'symbol': 'AAPL',

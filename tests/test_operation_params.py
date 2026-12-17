@@ -109,7 +109,12 @@ class OperationParamsInvalidNumberTests(unittest.TestCase):
             path.write_text(raw, encoding='utf-8')
             loaded = mod.load_settings(root)
             self.assertIsNone(loaded.get('risk_pct'))
-            usd, _meta = mod.resolve_max_loss_usd(root, env={'USD_BRL_REFERENCE': '5'})
+            flags = OperationRiskBudgetTests._us_confirmed_flags()
+            usd, _meta = mod.resolve_max_loss_usd(
+                root,
+                env={'USD_BRL_REFERENCE': '5'},
+                flags=flags,
+            )
             self.assertAlmostEqual(usd, 10.0)
             self.assertIn('nan', path.read_text(encoding='utf-8').lower())
 
@@ -260,18 +265,119 @@ class OperationGeometryTests(unittest.TestCase):
         self.assertGreaterEqual(rr, 2.0)
 
 
+class OperationParamsN102NoDefaultFxTests(unittest.TestCase):
+    """N102.2: missing USD_BRL_REFERENCE must not imply rate 5."""
+
+    def test_resolve_notional_cap_without_fx_is_zero_not_thousand(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        with tempfile.TemporaryDirectory() as d:
+            cap = mod.resolve_notional_cap_usd(Path(d), env=env)
+        self.assertEqual(cap, 0.0)
+        self.assertNotAlmostEqual(cap, 1000.0)
+
+    def test_resolve_notional_cap_uses_confirmed_us_capital(self):
+        mod = op
+        from risk_control_flags import TIGHT_DEFAULTS
+
+        flags = {
+            **TIGHT_DEFAULTS,
+            'us_capital_cents': 100_000,
+            'us_max_risk_per_trade_cents': 1000,
+            'us_max_daily_loss_cents': 4000,
+            'us_max_weekly_loss_cents': 10_000,
+            'us_max_aggregate_risk_cents': 4000,
+            'us_prodigy_risk_cents': 400,
+        }
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(mod, 'read_paper_equity_usd', return_value=(None, 'ACCOUNT_ERROR')):
+                cap = mod.resolve_notional_cap_usd(
+                    Path(d),
+                    env={'USD_BRL_REFERENCE': '5'},
+                    flags=flags,
+                )
+        self.assertAlmostEqual(cap, 1000.0)
+
+    def test_equity_cache_key_missing_fx_uses_missing_suffix(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        env['LIVE_TRADING_ENABLED'] = 'false'
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+            key = mod._equity_cache_key(env)
+        self.assertTrue(key.endswith(':missing'), key)
+        self.assertNotIn(':5', key)
+
+    def test_equity_cache_key_explicit_five(self):
+        mod = op
+        env = {'USD_BRL_REFERENCE': '5', 'LIVE_TRADING_ENABLED': 'false'}
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+            key = mod._equity_cache_key(env)
+        self.assertTrue(key.endswith(':5'), key)
+
+    def test_fetch_paper_equity_brl_without_fx_returns_fx_missing(self):
+        mod = op
+        env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
+        with patch.object(mod, '_fetch_paper_equity_usd', return_value=(5000.0, None)):
+            with patch.object(
+                mod,
+                '_fx_brl_per_usd',
+                return_value=(None, 'FX_MISSING'),
+            ):
+                brl, err = mod._fetch_paper_equity_brl(env)
+        self.assertIsNone(brl)
+        self.assertEqual(err, 'FX_MISSING')
+
+    def test_fetch_paper_equity_brl_with_explicit_fx_multiplies(self):
+        mod = op
+        env = {'USD_BRL_REFERENCE': '5', 'LIVE_TRADING_ENABLED': 'false'}
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch.object(mod, '_fetch_paper_equity_usd', return_value=(100.0, None)):
+            with patch('paper_audit.resolve_usd_brl', wraps=__import__('paper_audit').resolve_usd_brl):
+                with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+                    brl, err = mod._fetch_paper_equity_brl(env)
+        self.assertIsNone(err)
+        self.assertEqual(brl, Decimal('500'))
+
+
 class OperationRiskBudgetTests(unittest.TestCase):
+    @staticmethod
+    def _us_confirmed_flags():
+        from risk_control_flags import TIGHT_DEFAULTS
+
+        return {
+            **TIGHT_DEFAULTS,
+            'us_capital_cents': 100_000,
+            'us_max_risk_per_trade_cents': 1000,
+            'us_max_daily_loss_cents': 4000,
+            'us_max_weekly_loss_cents': 10_000,
+            'us_max_aggregate_risk_cents': 4000,
+            'us_prodigy_risk_cents': 400,
+        }
+
     def test_empty_risk_pct_keeps_fixed_fifty_brl_cap(self):
         mod = op
         with tempfile.TemporaryDirectory() as d:
-            usd, meta = mod.resolve_max_loss_usd(Path(d), env={'USD_BRL_REFERENCE': '5'})
+            usd, meta = mod.resolve_max_loss_usd(
+                Path(d),
+                env={'USD_BRL_REFERENCE': '5'},
+                flags=self._us_confirmed_flags(),
+            )
         self.assertAlmostEqual(usd, 10.0)
         self.assertNotIn('PRINCIPAL_FALLBACK', (meta or {}).get('notes', []))
 
     def test_equity_failure_keeps_central_trade_cap_despite_risk_pct(self):
         mod = op
-        from risk_control_flags import TIGHT_DEFAULTS
-
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             mod.save_settings(root, {'risk_pct': 1.0})
@@ -279,27 +385,28 @@ class OperationRiskBudgetTests(unittest.TestCase):
                 usd, meta = mod.resolve_max_loss_usd(
                     root,
                     env={'USD_BRL_REFERENCE': '5'},
-                    flags=TIGHT_DEFAULTS,
+                    flags=self._us_confirmed_flags(),
                 )
         self.assertAlmostEqual(usd, 10.0)
-        self.assertEqual(meta, {})
+        self.assertEqual(meta.get('limits_currency'), 'USD')
 
     def test_risk_pct_ignored_for_gate_b_max_loss_with_equity(self):
         mod = op
-        from risk_control_flags import TIGHT_DEFAULTS, us_paper_limits
+        from risk_control_flags import us_paper_limits
 
+        flags = self._us_confirmed_flags()
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             mod.save_settings(root, {'risk_pct': 3.0, 'min_reward_risk': 2.0})
             fx = Decimal('5')
             with patch.object(mod, 'read_paper_equity_usd', return_value=(5000.0, None)):
-                view = us_paper_limits(TIGHT_DEFAULTS, fx, 5000.0)
+                view = us_paper_limits(flags, fx, 5000.0)
                 usd, _meta = mod.resolve_max_loss_usd(
                     root,
                     env={'USD_BRL_REFERENCE': '5'},
-                    flags=TIGHT_DEFAULTS,
+                    flags=flags,
                 )
-                cfg = gb.config_for_fx(fx, TIGHT_DEFAULTS, dashboard_root=root)
+                cfg = gb.config_for_fx(fx, flags, dashboard_root=root)
         self.assertAlmostEqual(float(view['max_loss_per_trade_usd']), 10.0)
         self.assertAlmostEqual(usd, 10.0)
         self.assertAlmostEqual(cfg['max_loss_per_trade_usd'], 10.0)
@@ -324,8 +431,6 @@ class OperationRiskBudgetTests(unittest.TestCase):
                     self.assertEqual(path.read_text(encoding='utf-8'), before)
 
     def test_legacy_risk_pct_above_ceiling_uses_central_cap_not_pct(self):
-        from risk_control_flags import TIGHT_DEFAULTS
-
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             path = root / 'intelligence' / 'operation_settings.json'
@@ -335,14 +440,12 @@ class OperationRiskBudgetTests(unittest.TestCase):
                 usd, meta = op.resolve_max_loss_usd(
                     root,
                     env={'USD_BRL_REFERENCE': '5'},
-                    flags=TIGHT_DEFAULTS,
+                    flags=self._us_confirmed_flags(),
                 )
         self.assertAlmostEqual(usd, 10.0)
         self.assertNotIn('RISK_PCT_CLAMPED', meta.get('notes', []))
 
     def test_risk_pct_within_ceiling_still_uses_central_cap(self):
-        from risk_control_flags import TIGHT_DEFAULTS
-
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             op.save_settings(root, {'risk_pct': 2.0})
@@ -350,10 +453,22 @@ class OperationRiskBudgetTests(unittest.TestCase):
                 usd, meta = op.resolve_max_loss_usd(
                     root,
                     env={'USD_BRL_REFERENCE': '5'},
-                    flags=TIGHT_DEFAULTS,
+                    flags=self._us_confirmed_flags(),
                 )
         self.assertAlmostEqual(usd, 10.0)
-        self.assertEqual(meta, {})
+        self.assertEqual(meta.get('limits_currency'), 'USD')
+
+    def test_unconfirmed_us_limits_resolve_max_loss_zero(self):
+        from risk_control_flags import TIGHT_DEFAULTS
+
+        with tempfile.TemporaryDirectory() as d:
+            usd, meta = op.resolve_max_loss_usd(
+                Path(d),
+                env={'USD_BRL_REFERENCE': '5'},
+                flags=dict(TIGHT_DEFAULTS),
+            )
+        self.assertEqual(usd, 0.0)
+        self.assertIn('LIMITS_CURRENCY_UNCONFIRMED', meta.get('notes', []))
 
 
 class OperationGateARiskCapTests(unittest.TestCase):
@@ -364,6 +479,7 @@ class OperationGateARiskCapTests(unittest.TestCase):
         mod = op
         secret = 'r' * 32
         now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+        confirmed = OperationRiskBudgetTests._us_confirmed_flags()
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             mod.save_settings(root, {'risk_pct': 1.0})
@@ -371,28 +487,32 @@ class OperationGateARiskCapTests(unittest.TestCase):
                 'DASHBOARD_ROOT': str(root),
                 'USD_BRL_REFERENCE': '5',
             }
-            with patch.object(mod, 'read_paper_equity_usd', return_value=(5000.0, None)):
-                with patch.dict(os.environ, env, clear=False):
-                    body = {
-                        'provider': 'tv',
-                        'signal_id': 'risk-cap-10',
-                        'symbol': 'AAPL',
-                        'side': 'buy',
-                        'asset_class': 'us_equity',
-                        'market': 'US_EQUITY',
-                        'sent_at_utc': now.isoformat(),
-                        'entry': '50',
-                        'stop': '49',
-                        'target': '52',
-                        'quantity': 10,
-                        'ttl_seconds': 30,
-                    }
-                    body['provider_signature'] = sign(body, secret)
-                    self.assertEqual(validate(body, secret, Decimal('5'), now), [])
-                    body['quantity'] = 11
-                    body['signal_id'] = 'risk-cap-11'
-                    body['provider_signature'] = sign(body, secret)
-                    self.assertIn('RISK_OR_NOTIONAL_LIMIT', validate(body, secret, Decimal('5'), now))
+            with patch('risk_control_flags.fetch_control_flags', return_value=confirmed):
+                with patch.object(mod, 'read_paper_equity_usd', return_value=(5000.0, None)):
+                    with patch.dict(os.environ, env, clear=False):
+                        body = {
+                            'provider': 'tv',
+                            'signal_id': 'risk-cap-10',
+                            'symbol': 'AAPL',
+                            'side': 'buy',
+                            'asset_class': 'us_equity',
+                            'market': 'US_EQUITY',
+                            'sent_at_utc': now.isoformat(),
+                            'entry': '50',
+                            'stop': '49',
+                            'target': '52',
+                            'quantity': 10,
+                            'ttl_seconds': 30,
+                        }
+                        body['provider_signature'] = sign(body, secret)
+                        self.assertEqual(validate(body, secret, Decimal('5'), now), [])
+                        body['quantity'] = 11
+                        body['signal_id'] = 'risk-cap-11'
+                        body['provider_signature'] = sign(body, secret)
+                        self.assertIn(
+                            'RISK_OR_NOTIONAL_LIMIT',
+                            validate(body, secret, Decimal('5'), now),
+                        )
 
 
 class GateBOperationIntegrationTests(unittest.TestCase):
@@ -402,6 +522,12 @@ class GateBOperationIntegrationTests(unittest.TestCase):
         self.risk = load_original().risk
         self.now = self.risk.parse_now('2026-10-28 10:15')
         self.fx = Decimal('5')
+        self._flags_patch = patch(
+            'gate_b_risk.fetch_control_flags',
+            return_value=OperationRiskBudgetTests._us_confirmed_flags(),
+        )
+        self._flags_patch.start()
+        self.addCleanup(self._flags_patch.stop)
 
     def test_default_min_reward_risk_rejects_one_r(self):
         mod = op
@@ -433,10 +559,17 @@ class GateBOperationIntegrationTests(unittest.TestCase):
 
     def test_config_for_fx_reads_operation_min_reward_risk(self):
         mod = op
+        flags = OperationRiskBudgetTests._us_confirmed_flags()
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             mod.save_settings(root, {'min_reward_risk': 2.5})
-            cfg = gb.config_for_fx(self.fx, {}, dashboard_root=root)
+            with patch.object(mod, 'read_paper_equity_usd', return_value=(None, 'ACCOUNT_ERROR')):
+                cfg = gb.config_for_fx(
+                    self.fx,
+                    flags,
+                    dashboard_root=root,
+                    env={'USD_BRL_REFERENCE': '5'},
+                )
         self.assertAlmostEqual(cfg['min_reward_risk'], 2.5)
 
 

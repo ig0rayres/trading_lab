@@ -1,5 +1,6 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -7,6 +8,11 @@ from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
+_tests_dir = Path(__file__).resolve().parent
+sys.path.insert(0, str(_tests_dir.parent / 'src'))
+sys.path.insert(0, str(_tests_dir))
+
+from n102_fixtures import apply_n102_fixtures
 from market_defer import (
     defer_signal_record,
     deferred_dir,
@@ -19,6 +25,9 @@ from paper_audit import amount
 
 
 class MarketDeferTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_entry_geometry_long(self):
         sig = {'side': 'buy', 'stop': '99', 'target': '102'}
         self.assertIsNone(entry_still_valid(sig, 100.0))

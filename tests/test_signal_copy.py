@@ -3,10 +3,13 @@ from datetime import datetime, timezone, timedelta
 from decimal import Decimal
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from signal_copy import preflight, sign
+from n102_fixtures import apply_n102_fixtures
 
 class SignalCopyTests(unittest.TestCase):
     def setUp(self):
+        apply_n102_fixtures(self)
         self.now=datetime(2026,10,28,17,0,tzinfo=timezone.utc)
         self.secret='a'*32
         self.s={'provider':'sample','signal_id':'ABC-0001','symbol':'AAPL','side':'buy','asset_class':'us_equity',

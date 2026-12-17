@@ -150,9 +150,17 @@ def main():
     if os.environ.get('LIVE_TRADING_ENABLED','false').lower()!='false':
         raise SystemExit('LIVE trading disabled')
     try:
-        fx=amount(os.environ['USD_BRL_REFERENCE'])
-        if not 2<=fx<=12: raise ValueError('fx')
-        result=preflight(json.loads(Path(args.signal).read_text()), os.environ.get('SIGNAL_COPY_SECRET',''),fx)
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+        resolved = resolve_usd_brl(os.environ)
+        if resolved.get('status') != 'ok' or resolved.get('rate') is None:
+            raise ValueError(str(resolved.get('status') or 'FX_MISSING'))
+        fx = amount(resolved['rate'])
+        result = preflight(
+            json.loads(Path(args.signal).read_text()),
+            os.environ.get('SIGNAL_COPY_SECRET', ''),
+            fx,
+        )
     except (KeyError,ValueError,OSError) as e:
         result={'status':'BLOCKED','reasons':[type(e).__name__],'orders_sent':0}
     print(json.dumps(result,indent=2))

@@ -118,10 +118,12 @@ def main():
         observations = json.loads(Path(args.observations).read_text(encoding='utf-8'))
         news = json.loads(Path(args.news).read_text(encoding='utf-8')) if args.news else None
         signals = json.loads(Path(args.signed_signals).read_text(encoding='utf-8')) if args.signed_signals else None
-        fx = os.getenv('USD_BRL_REFERENCE')
-        # Existing adapter uses USD/BRL reference; missing FX fails the external preview closed.
         from decimal import Decimal
-        fx = Decimal(fx) if fx else None
+
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+        resolved = resolve_usd_brl(os.environ)
+        fx = Decimal(str(resolved['rate'])) if resolved.get('status') == 'ok' else None
         result = consolidate(observations, news, signals, secret=os.getenv('SIGNAL_COPY_SECRET', ''), fx=fx)
         output = Path(args.output)
         output.parent.mkdir(parents=True, exist_ok=True)

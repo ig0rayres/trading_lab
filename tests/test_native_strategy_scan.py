@@ -20,6 +20,7 @@ from native_strategy_scan import run_once  # noqa: E402
 from operation_params import save_settings  # noqa: E402
 
 from market_opportunities import build_ta_barato_ticket, inspect  # noqa: E402
+from n102_fixtures import apply_n102_fixtures, offline_fx_missing  # noqa: E402
 
 
 def _upstream_ready() -> bool:
@@ -114,6 +115,7 @@ def _ta_barato_short_b3() -> dict:
 @unittest.skipUnless(_upstream_ready(), 'vendor trader-exit missing')
 class NativeStrategyScanTests(unittest.TestCase):
     def setUp(self) -> None:
+        apply_n102_fixtures(self)
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
         save_settings(
@@ -210,14 +212,15 @@ class NativeStrategyScanTests(unittest.TestCase):
 
     def test_fx_missing_blocks_submit_but_collect_persists_snapshot(self):
         self.env['USD_BRL_REFERENCE'] = ''
-        out = self._run(opportunities=[_momentum_long_opp()])
-        self.assertEqual(out['reject_code'], 'FX_MISSING')
-        self.assertEqual(list(self.queue.glob('*.json')), [])
-        collected = self._run(submit=False, collect_fn=lambda **_k: [_momentum_long_opp()])
-        self.assertEqual(collected['status'], 'OK')
-        self.assertTrue(nss._snapshot_path(self.root).is_file())
-        reasons = {row['reason'] for row in collected.get('skipped', [])}
-        self.assertIn('FX_MISSING', reasons)
+        with offline_fx_missing():
+            out = self._run(opportunities=[_momentum_long_opp()])
+            self.assertEqual(out['reject_code'], 'FX_MISSING')
+            self.assertEqual(list(self.queue.glob('*.json')), [])
+            collected = self._run(submit=False, collect_fn=lambda **_k: [_momentum_long_opp()])
+            self.assertEqual(collected['status'], 'OK')
+            self.assertTrue(nss._snapshot_path(self.root).is_file())
+            reasons = {row['reason'] for row in collected.get('skipped', [])}
+            self.assertIn('FX_MISSING', reasons)
 
     def test_both_sides_same_bar_dropped(self):
         buy = {**_momentum_long_opp(), 'strategy_key': 'ta_barato'}
@@ -242,7 +245,7 @@ class NativeStrategyScanTests(unittest.TestCase):
         fetch = MagicMock(return_value=[])
         report = {'candidates': [{'symbol': 'AAPL', 'intraday_bars': []}]}
         with patch.dict(os.environ, self.env, clear=False):
-            _opps, errors = nss.collect_opportunities_bundle(
+            _opps, errors, _rej = nss.collect_opportunities_bundle(
                 self.root,
                 now=NOW_US,
                 exit_mod=exit_mod,
@@ -294,7 +297,7 @@ class NativeStrategyScanTests(unittest.TestCase):
             raw.append({'day': stale_day, 'time': f'10:{k:02d}', 'open': c, 'high': c + 1, 'low': c - 1, 'close': c, 'volume': 200})
         report = {'candidates': [{'symbol': 'AAPL', 'intraday_bars': raw}]}
         with patch.dict(os.environ, self.env, clear=False):
-            opps, _errors = nss.collect_opportunities_bundle(
+            opps, _errors, _rej = nss.collect_opportunities_bundle(
                 self.root,
                 now=NOW_US,
                 exit_mod=exit_mod,
@@ -646,7 +649,7 @@ class NativeStrategyScanTests(unittest.TestCase):
             return pairs
 
         with patch.object(nss, '_capped_universe', return_value=[{'market': 'US_EQUITY', 'symbol': 'MSFT'}]):
-            opps, _errs = nss.collect_opportunities_bundle(
+            opps, _errs, _rej = nss.collect_opportunities_bundle(
                 self.root,
                 now=NOW_US,
                 daily_series=daily,
@@ -683,7 +686,7 @@ class NativeStrategyScanTests(unittest.TestCase):
                 {'market': 'US_EQUITY', 'symbol': 'FAIL'},
             ],
         ):
-            opps, errs = nss.collect_opportunities_bundle(
+            opps, errs, _rej = nss.collect_opportunities_bundle(
                 self.root,
                 now=NOW_US,
                 daily_series=daily,
@@ -711,3 +714,133 @@ class NativeStrategyScanTests(unittest.TestCase):
                 )
         payload = json.loads(nss._snapshot_path(self.root).read_text(encoding='utf-8'))
         self.assertEqual(payload['as_of_utc'], end_stamp.astimezone(timezone.utc).isoformat())
+
+    def _n102_ta_barato_collect_patches(self, universe: list[dict[str, str]], bars: list[dict]):
+        return (
+            patch.object(nss, '_capped_universe', return_value=universe),
+            patch.object(nss, '_read_day_report', return_value={'candidates': []}),
+            patch.object(
+                nss,
+                '_default_opportunity_bars',
+                lambda _m, _s, **kwargs: (bars, True, None),
+            ),
+            patch.object(nss, '_default_daily_series', lambda _sym, _clock, _scanner: []),
+            patch.object(
+                nss,
+                '_default_bars_for',
+                lambda _m, _s, **kwargs: (None, 'SKIP'),
+            ),
+        )
+
+    def test_n102_rejections_two_symbols_two_reasons_empty_opportunities(self):
+        bars = [
+            {
+                'at': '2026-01-01T12:00:00+00:00',
+                'close': 100.0,
+                'high': 101.0,
+                'low': 99.0,
+                'volume': 1000.0,
+            },
+        ]
+
+        def fake_tb(item: dict, side: str, operation_params: dict) -> dict:
+            sym = str(item.get('symbol') or '')
+            if sym == 'AAA':
+                return {'ok': False, 'reason': 'REVERSAL_UNCONFIRMED'}
+            if sym == 'BBB':
+                return {'ok': False, 'reason': 'DROP_BELOW_RADAR_THRESHOLD'}
+            return {'ok': False, 'reason': 'NO_SIGNAL'}
+
+        universe = [
+            {'market': 'US_EQUITY', 'symbol': 'AAA'},
+            {'market': 'US_EQUITY', 'symbol': 'BBB'},
+        ]
+        patches = self._n102_ta_barato_collect_patches(universe, bars)
+        with patch('market_opportunities.build_ta_barato_ticket', fake_tb):
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                with patch.dict(os.environ, self.env, clear=False):
+                    out = run_once(self.root, submit=False, now=NOW_US)
+        self.assertEqual(out['orders_sent'], 0)
+        snap = json.loads(nss._snapshot_path(self.root).read_text(encoding='utf-8'))
+        self.assertEqual(snap['opportunities'], [])
+        tb = snap['rejections']['ta_barato']
+        self.assertEqual(tb['REVERSAL_UNCONFIRMED']['count'], 2)
+        self.assertEqual(tb['REVERSAL_UNCONFIRMED']['sample'], ['AAA'])
+        self.assertEqual(tb['DROP_BELOW_RADAR_THRESHOLD']['count'], 2)
+        self.assertEqual(tb['DROP_BELOW_RADAR_THRESHOLD']['sample'], ['BBB'])
+        status = json.loads(
+            (self.root / 'intelligence' / nss._STATUS_NAME).read_text(encoding='utf-8'),
+        )
+        self.assertEqual(status['rejections'], snap['rejections'])
+
+    def test_n102_rejection_sample_cap_five_symbols(self):
+        bars = [
+            {
+                'at': '2026-01-01T12:00:00+00:00',
+                'close': 100.0,
+                'high': 101.0,
+                'low': 99.0,
+                'volume': 1000.0,
+            },
+        ]
+        universe = [{'market': 'US_EQUITY', 'symbol': f'S{i}'} for i in range(6)]
+
+        def fake_tb(item: dict, side: str, operation_params: dict) -> dict:
+            return {'ok': False, 'reason': 'REVERSAL_UNCONFIRMED'}
+
+        patches = self._n102_ta_barato_collect_patches(universe, bars)
+        with patch('market_opportunities.build_ta_barato_ticket', fake_tb):
+            with patches[0], patches[1], patches[2], patches[3], patches[4]:
+                with patch.dict(os.environ, self.env, clear=False):
+                    run_once(self.root, submit=False, now=NOW_US)
+        snap = json.loads(nss._snapshot_path(self.root).read_text(encoding='utf-8'))
+        bucket = snap['rejections']['ta_barato']['REVERSAL_UNCONFIRMED']
+        self.assertEqual(bucket['count'], 12)
+        self.assertEqual(len(bucket['sample']), nss.REJECTION_SAMPLE_CAP)
+        self.assertEqual(bucket['sample'], ['S0', 'S1', 'S2', 'S3', 'S4'])
+
+    def test_n102_no_bars_stays_collect_errors_not_rejections(self):
+        universe = [{'market': 'US_EQUITY', 'symbol': 'ZZZ'}]
+        with patch.object(nss, '_capped_universe', return_value=universe):
+            with patch.object(nss, '_read_day_report', return_value={'candidates': []}):
+                with patch.object(
+                    nss,
+                    '_default_opportunity_bars',
+                    lambda _m, _s, **kwargs: (None, False, 'NO_BARS'),
+                ):
+                    with patch.object(nss, '_default_daily_series', lambda _sym, _clock, _scanner: []):
+                        with patch.object(
+                            nss,
+                            '_default_bars_for',
+                            lambda _m, _s, **kwargs: (None, 'SKIP'),
+                        ):
+                            with patch.dict(os.environ, self.env, clear=False):
+                                run_once(self.root, submit=False, now=NOW_US)
+        snap = json.loads(nss._snapshot_path(self.root).read_text(encoding='utf-8'))
+        self.assertEqual(snap.get('rejections', {}).get('ta_barato', {}), {})
+        reasons = {row['reason'] for row in snap['collect_errors']}
+        self.assertIn('NO_BARS', reasons)
+        self.assertEqual(
+            [row for row in snap['collect_errors'] if row.get('strategy_key') == 'ta_barato'],
+            [{'strategy_key': 'ta_barato', 'symbol': 'ZZZ', 'reason': 'NO_BARS'}],
+        )
+
+    def test_n102_submit_copies_rejections_from_snapshot_to_status(self):
+        rejections = {
+            'mean_reversion': {
+                'NO_SIGNAL': {'count': 2, 'sample': ['MSFT']},
+            },
+        }
+        nss.persist_opportunities_snapshot(
+            self.root,
+            [],
+            now=NOW_US,
+            rejections=rejections,
+        )
+        with patch.dict(os.environ, self.env, clear=False):
+            out = self._run(opportunities=[])
+        self.assertEqual(out['orders_sent'], 0)
+        status = json.loads(
+            (self.root / 'intelligence' / nss._STATUS_NAME).read_text(encoding='utf-8'),
+        )
+        self.assertEqual(status['rejections'], rejections)

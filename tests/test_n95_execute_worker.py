@@ -24,6 +24,7 @@ def _enqueue_manual_ticket(*args, **kwargs):
     return enqueue_manual_ticket(*args, **kwargs)
 
 
+from n102_fixtures import apply_n102_fixtures
 from tradingview_worker import process_one
 
 SECRET = 'w' * 32
@@ -146,6 +147,9 @@ def _enqueue_manual(dashboard: Path, wh: Path) -> Path:
 
 
 class N95ExecuteWorkerTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def _layout(self):
         tmp = Path(tempfile.mkdtemp())
         dashboard = tmp / 'dash'

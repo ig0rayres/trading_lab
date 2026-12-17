@@ -7,6 +7,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+_tests_dir = Path(__file__).resolve().parent
+if str(_tests_dir) not in sys.path:
+    sys.path.insert(0, str(_tests_dir))
+
+from n102_fixtures import apply_n102_fixtures
 from paper_audit import amount as audit_amount
 from signal_copy import validate
 from timesfm_context import forecast_many
@@ -162,6 +167,9 @@ class TimesFmAnnotateTests(unittest.TestCase):
 
 
 class TimesFmShortCandidateTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_structure_params_unset_blocks_eligibility(self):
         snap = {
             'forecasts': [

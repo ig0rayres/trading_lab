@@ -55,8 +55,19 @@ class _JsonResponse:
         return False
 
 
+_US_LIMITS_CONFIRMED = {
+    'us_capital_cents': 100_000,
+    'us_max_risk_per_trade_cents': 1000,
+    'us_max_daily_loss_cents': 4000,
+    'us_max_weekly_loss_cents': 10_000,
+    'us_max_aggregate_risk_cents': 4000,
+    'us_prodigy_risk_cents': 400,
+}
+
+
 def _control_flags(**overrides):
     flags = dict(TIGHT_DEFAULTS)
+    flags.update(_US_LIMITS_CONFIRMED)
     flags.update(overrides)
     return flags
 
@@ -71,6 +82,7 @@ def _n101_production_flags(**overrides):
         'max_open_positions': 3,
         'prodigy_risk_cents': 2_000,
         'risk_pct': 3,
+        **_US_LIMITS_CONFIRMED,
     }
     flags.update(overrides)
     return flags
@@ -80,6 +92,14 @@ class PaperRunnerTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        confirmed = _control_flags()
+        self._flags_patchers = [
+            patch('risk_control_flags.fetch_control_flags', return_value=confirmed),
+            patch.object(x, 'fetch_control_flags', return_value=confirmed),
+        ]
+        for patcher in self._flags_patchers:
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.ledger=str(Path(self.tmp.name)/'journal.jsonl')
         self.env={'LIVE_TRADING_ENABLED':'false','ALPACA_PAPER_TRADE':'true',
                   'ALPACA_BASE_URL':'https://paper-api.alpaca.markets',
@@ -347,7 +367,7 @@ class PaperRunnerTests(unittest.TestCase):
     @patch('src.signal_paper_runner.fetch_control_flags', create=True)
     def test_n32_lowered_capital_cents_blocks_capital_limit(self, mock_flags, _demo, _validate):
         """N32.2 scenario 2: lowered capital_cents → BLOCKED, CAPITAL_LIMIT, no POST."""
-        mock_flags.return_value = _control_flags(capital_cents=5_000)
+        mock_flags.return_value = _control_flags(capital_cents=5_000, us_capital_cents=5_000)
         self._auto_env_with_snapshot()
 
         def getter(endpoint, env):
@@ -376,7 +396,10 @@ class PaperRunnerTests(unittest.TestCase):
         self, mock_flags, _demo, _validate,
     ):
         """N32.2 scenario 3: lowered max_risk_per_trade_cents → TRADE_RISK_LIMIT."""
-        mock_flags.return_value = _control_flags(max_risk_per_trade_cents=50)
+        mock_flags.return_value = _control_flags(
+            max_risk_per_trade_cents=50,
+            us_max_risk_per_trade_cents=50,
+        )
         self._auto_env_with_snapshot()
         getter = self._broker_getter()
         post_calls, poster = self._tracking_poster()
@@ -412,7 +435,7 @@ class PaperRunnerTests(unittest.TestCase):
         self.assertEqual(max_pos, 3)
 
     def test_n101_parallel_usd_limits_explicit_capital_without_equity(self):
-        """N101.3: without positive equity, capital is centavos convertidos pela taxa."""
+        """N102.3: without equity, US capital comes from us_capital_cents, not BRL/fx."""
         fx = Decimal('5')
         flags = _n101_production_flags()
         cap, per_trade, _max_pos = x._parallel_usd_limits(
@@ -420,6 +443,20 @@ class PaperRunnerTests(unittest.TestCase):
         )
         self.assertEqual(cap, Decimal('1000'))
         self.assertEqual(per_trade, Decimal('10'))
+
+    def test_n102_us_limits_unconfirmed_blocks_parallel(self):
+        flags = _n101_production_flags(
+            us_max_risk_per_trade_cents=None,
+            us_max_daily_loss_cents=None,
+            us_max_weekly_loss_cents=None,
+            us_max_aggregate_risk_cents=None,
+            us_prodigy_risk_cents=None,
+        )
+        cap, per_trade, _ = x._parallel_usd_limits(
+            flags, self.signal, self.env, Decimal('5'), account={'equity': '5000'},
+        )
+        self.assertIsNone(cap)
+        self.assertIsNone(per_trade)
 
     @patch('src.signal_paper_runner.validate', return_value=[])
     @patch('src.risk_control_flags.demo_send_allowed', return_value=(True, None))

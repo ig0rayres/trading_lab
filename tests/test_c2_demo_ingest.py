@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import c2_demo_ingest as c2ingest
+from n102_fixtures import apply_n102_fixtures
 from panel_ops_data import resolve_c2_paper_copy_approved_ids, upsert_signal_provider_approval
 
 SECRET = 'x' * 32
@@ -118,6 +119,9 @@ def _conn_factory(store):
 
 
 class C2DemoIngestTests(unittest.TestCase):
+    def setUp(self):
+        apply_n102_fixtures(self)
+
     def test_map_requires_stop_and_symbol(self):
         row = {'StrategyId': '114146885', 'ExchangeSymbol': 'NASDAQ:AAPL', 'LimitPrice': '100'}
         body, err = c2ingest.map_c2_active_order_to_ticket(row, strategy_id='114146885')

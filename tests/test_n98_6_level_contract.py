@@ -14,7 +14,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from n102_fixtures import apply_n102_fixtures
 from strategy_catalog import KNOWN_STRATEGY_KEYS
 
 LEVELS_SOURCES_ALLOWED = frozenset({
@@ -146,6 +148,9 @@ class N986ValidatorTests(unittest.TestCase):
 
 class N993OperatorTicketProducerTests(unittest.TestCase):
     """N99.3 (F-033): operator-priced tickets declare levels_source; missing prices are refused."""
+
+    def setUp(self):
+        apply_n102_fixtures(self)
 
     def test_prodigy_ticket_declares_operator_levels_source(self):
         from prodigy_paper_ingest import map_rank_to_signal

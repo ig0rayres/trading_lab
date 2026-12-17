@@ -23,7 +23,7 @@ from demo_broker_adapters import (
     build_demo_adapter,
 )
 from paper_audit import PAPER_URL, get_json, short_sell_asset_block, validate_env, amount
-from risk_control_flags import fetch_control_flags, us_paper_limits
+from risk_control_flags import brl_from_cents, fetch_control_flags, flag_cents, us_paper_limits
 from signal_copy import validate, canonical_payload
 from gate_b_risk import kill_switch_active
 from portfolio_risk_v4 import evaluate as evaluate_portfolio_risk
@@ -86,15 +86,19 @@ def _parallel_usd_limits(
     prodigy = signal.get('provider') in set(
         filter(None, env.get('PRODIGY_PROVIDERS', '').split(',')),
     )
-    view = us_paper_limits(flags, fx, equity_usd=_broker_equity_usd(account))
-    cap = view['capital_usd']
-    per_trade = (
-        view['prodigy_risk_usd'] if prodigy else view['max_loss_per_trade_usd']
-    )
-    max_positions = view['max_open_positions']
+    max_positions = flag_cents(flags, 'max_open_positions')
     if price_in_brl:
-        cap = cap * fx
-        per_trade = per_trade * fx
+        cap = brl_from_cents(flag_cents(flags, 'capital_cents'))
+        risk_key = 'prodigy_risk_cents' if prodigy else 'max_risk_per_trade_cents'
+        per_trade = brl_from_cents(flag_cents(flags, risk_key))
+        return cap, per_trade, max_positions
+    view = us_paper_limits(flags, fx, equity_usd=_broker_equity_usd(account))
+    if view.get('limits_currency') != 'USD':
+        return None, None, max_positions
+    cap = view.get('capital_usd')
+    per_trade = view['prodigy_risk_usd'] if prodigy else view.get('max_loss_per_trade_usd')
+    if cap is None or per_trade is None:
+        return None, None, max_positions
     return cap, per_trade, max_positions
 
 
@@ -135,6 +139,8 @@ def risk_check(signal, account, positions, open_orders, fx, env):
     cap, per_trade, max_positions = _parallel_usd_limits(
         flags, signal, env, fx, account=account,
     )
+    if cap is None or per_trade is None:
+        return ['LIMITS_CURRENCY_UNCONFIRMED']
     try:
         entry, stop, target = (amount(signal[k]) for k in ('entry','stop','target'))
         qty=signal['quantity']
@@ -217,6 +223,8 @@ def demo_market_risk_check(signal, env, fx, adapter, market: str) -> list[str]:
     cap, per_trade, max_positions = _parallel_usd_limits(
         flags, signal, env, fx, price_in_brl=(market == 'B3_EQUITY'),
     )
+    if cap is None or per_trade is None:
+        return ['LIMITS_CURRENCY_UNCONFIRMED']
     try:
         entry, stop, target = (amount(signal[k]) for k in ('entry', 'stop', 'target'))
         qty = signal['quantity']

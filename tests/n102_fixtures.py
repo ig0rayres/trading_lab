@@ -184,6 +184,19 @@ def apply_n102_fixtures(
     return flags
 
 
+def apply_offline_fx(testcase, rate: float | Decimal = FX_BRL_PER_USD) -> None:
+    clear_equity_cache()
+    for patcher in _fx_patchers(rate):
+        patcher.start()
+        testcase.addCleanup(patcher.stop)
+    testcase.addCleanup(clear_equity_cache)
+
+
+def us_limits_sql_set() -> tuple[str, tuple[int, ...]]:
+    cols = list(US_LIMITS_LEGACY_AT_FX5)
+    return ', '.join(f'{col} = %s' for col in cols), tuple(US_LIMITS_LEGACY_AT_FX5[c] for c in cols)
+
+
 @contextmanager
 def offline_fx_missing() -> Iterator[None]:
     patchers = [

@@ -283,15 +283,13 @@
     }
   ],
   "checkpoint": {
-    "sprint": "N102",
+    "sprint": "N103",
     "phase": "verify_green",
-    "branch": "front/signals-fx-value",
-    "base_sha": "d90470a39dfb6dbd4e415da618731629cfae8079",
-    "plan": "docs/.briefs/N102-native-reasons-currency.plan.md",
+    "branch": "front/ta-barato-fundamentals",
+    "base_sha": "32dd6eab4dd3d087df88ea53bb2ec007125df7ea",
+    "plan": "docs/.briefs/N103-ta-barato-fundamentals.plan.md",
     "plan_only": false,
-    "front": "signals-fx-value",
-    "next_sprint": "N103",
-    "next_plan": "docs/.briefs/N103-ta-barato-fundamentals.plan.md"
+    "front": "ta-barato-fundamentals"
   },
   "artefatos_gerados": [
     ".cursor/rules/10-general.mdc",
@@ -709,7 +707,7 @@
     "2026-11-30: build concluída = merge em main no mesmo closeout (push+PR+gh pr merge); ver docs/AGENT-NOTES.md § 2026-11-30",
     "2026-11-30b: operador só EasyPanel Deploy; zero git manual; agente git -C frente; ver AGENT-NOTES § 2026-11-30b"
   ],
-  "sprint_atual": "N102",
+  "sprint_atual": "N103",
   "sprint_planned": "N103",
   "plan_only": true,
   "sprint_nome": "Motivos nativos, dólar em dólar, câmbio à parte",

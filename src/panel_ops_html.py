@@ -912,6 +912,62 @@ def _n101_risk_limits_form_html(
     )
 
 
+_N103_FACTOR_LABEL_PT: dict[str, str] = {
+    'pe': 'P/L',
+    'pb': 'P/VP',
+    'dy': 'Dividendo',
+    'roe': 'ROE',
+    'net_debt_ebitda': 'Dívida líquida/EBITDA',
+    'net_debt_equity': 'Dívida líquida/patrimônio',
+    'dcf': 'DCF',
+    'history_pe': 'P/L histórico',
+    'history_pb': 'P/VP histórico',
+}
+
+
+def _n103_factor_line(key: str, factor: Any) -> str:
+    if not isinstance(factor, dict):
+        return ''
+    label = _N103_FACTOR_LABEL_PT.get(key, key)
+    val = factor.get('value')
+    reason = factor.get('reason')
+    if val is not None:
+        text = f'{label}: {esc(val)}'
+    elif reason:
+        text = f'{label}: {esc(_criteria_reason_pt(reason))}'
+    else:
+        return ''
+    return f'<li>{text}</li>'
+
+
+def _n103_sample_block(entry: Any) -> str:
+    if isinstance(entry, str):
+        sym = entry.strip()
+        return esc(sym) if sym else ''
+    if not isinstance(entry, dict):
+        return ''
+    sym = str(entry.get('symbol') or '').strip()
+    sym_html = esc(sym) if sym else '—'
+    factors = entry.get('factors')
+    if not isinstance(factors, dict) or not factors:
+        return sym_html
+    lines = ''.join(
+        line
+        for k in sorted(factors.keys())
+        if (line := _n103_factor_line(k, factors[k]))
+    )
+    if not lines:
+        return sym_html
+    return f'<div class="n103-sample"><strong>{sym_html}</strong><ul class="n103-factors">{lines}</ul></div>'
+
+
+def _n103_samples_cell(sample: Any) -> str:
+    if not isinstance(sample, list) or not sample:
+        return '—'
+    parts = [block for entry in sample if (block := _n103_sample_block(entry))]
+    return '<br>'.join(parts) if parts else '—'
+
+
 def _n102_rejection_rows_html(rejections: dict[str, Any]) -> str:
     rows: list[str] = []
     for strategy_key, reasons in sorted(rejections.items()):
@@ -921,16 +977,13 @@ def _n102_rejection_rows_html(rejections: dict[str, Any]) -> str:
             if not isinstance(payload, dict):
                 continue
             count = esc(payload.get('count'))
-            sample = payload.get('sample') or []
-            if isinstance(sample, list):
-                symbols = ', '.join(esc(s) for s in sample if s)
-            else:
-                symbols = ''
+            sample_html = _n103_samples_cell(payload.get('sample'))
+            reason_pt = esc(_criteria_reason_pt(reason))
             rows.append(
                 f'<tr><td class="mono">{esc(strategy_key)}</td>'
-                f'<td class="mono">{esc(reason)}</td>'
+                f'<td>{reason_pt}</td>'
                 f'<td>{count}</td>'
-                f'<td>{symbols or "—"}</td></tr>'
+                f'<td>{sample_html}</td></tr>'
             )
     return ''.join(rows)
 
@@ -945,7 +998,7 @@ def _n102_native_rejections_section_html(rejections: dict[str, Any] | None) -> s
         )
     table = (
         '<table><thead><tr><th>Estratégia</th><th>Motivo</th><th>Quantidade</th>'
-        '<th>Amostra de símbolos</th></tr></thead>'
+        '<th>Amostra</th></tr></thead>'
         f'<tbody>{body}</tbody></table>'
     )
     return f'<h3>Motivos da leitura (sem oportunidades)</h3>{table}'
@@ -1792,7 +1845,20 @@ async function saveOperationSettings(ev){
     structure_pivot_bars:form.structure_pivot_bars.value===''?null:parseInt(form.structure_pivot_bars.value,10),
     structure_zigzag_m:form.structure_zigzag_m.value===''?null:Number(form.structure_zigzag_m.value),
     structure_atr_k:form.structure_atr_k.value===''?null:Number(form.structure_atr_k.value),
-    structure_queue_enabled:form.structure_queue_enabled.checked};
+    structure_queue_enabled:form.structure_queue_enabled.checked,
+    tb_pe_max:form.tb_pe_max.value===''?null:Number(form.tb_pe_max.value),
+    tb_pb_max:form.tb_pb_max.value===''?null:Number(form.tb_pb_max.value),
+    tb_dy_min:form.tb_dy_min.value===''?null:Number(form.tb_dy_min.value),
+    tb_roe_min:form.tb_roe_min.value===''?null:Number(form.tb_roe_min.value),
+    tb_net_debt_ebitda_max:form.tb_net_debt_ebitda_max.value===''?null:Number(form.tb_net_debt_ebitda_max.value),
+    tb_net_debt_equity_max:form.tb_net_debt_equity_max.value===''?null:Number(form.tb_net_debt_equity_max.value),
+    tb_dcf_discount_rate:form.tb_dcf_discount_rate.value===''?null:Number(form.tb_dcf_discount_rate.value),
+    tb_dcf_growth:form.tb_dcf_growth.value===''?null:Number(form.tb_dcf_growth.value),
+    tb_dcf_margin_of_safety:form.tb_dcf_margin_of_safety.value===''?null:Number(form.tb_dcf_margin_of_safety.value),
+    tb_history_window:form.tb_history_window.value===''?null:form.tb_history_window.value.trim(),
+    tb_history_min_points:form.tb_history_min_points.value===''?null:parseInt(form.tb_history_min_points.value,10),
+    tb_history_stat:form.tb_history_stat.value===''?null:form.tb_history_stat.value,
+    tb_history_discount:form.tb_history_discount.value===''?null:Number(form.tb_history_discount.value)};
   const res=await fetch('/api/operation/settings',{
     method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
     body:JSON.stringify(payload)});
@@ -1892,6 +1958,41 @@ _CRITERIA_REASON_PT: dict[str, str] = {
     'BAND_TOO_WIDE': 'faixa larga demais',
     'EXIT_COMPUTE_FAILED': 'não foi possível calcular a saída',
     'OK': 'elegível',
+    'SEC_USER_AGENT_MISSING': 'agente da SEC não configurado',
+    'MISSING_EPS': 'lucro por ação ausente',
+    'PE_EPS_NOT_POSITIVE': 'lucro por ação não positivo',
+    'MISSING_BOOK': 'patrimônio ausente',
+    'MISSING_SHARES': 'ações em circulação ausentes',
+    'MISSING_DIVIDEND': 'dividendo ausente',
+    'MISSING_ROE_INPUTS': 'dados de ROE incompletos',
+    'ROE_EQUITY_NOT_POSITIVE': 'patrimônio não positivo para ROE',
+    'MISSING_DEBT': 'dívida ausente',
+    'MISSING_CASH': 'caixa ausente',
+    'MISSING_EBITDA': 'EBITDA ausente',
+    'MISSING_CASH_FLOW': 'fluxo de caixa ausente',
+    'TB_PE_UNSET': 'corte de P/L não definido',
+    'TB_PB_UNSET': 'corte de P/VP não definido',
+    'TB_DY_UNSET': 'corte de dividendo não definido',
+    'TB_ROE_UNSET': 'corte de ROE não definido',
+    'TB_NET_DEBT_EBITDA_UNSET': 'corte de dívida líquida/EBITDA não definido',
+    'TB_NET_DEBT_EQUITY_UNSET': 'corte de dívida líquida/patrimônio não definido',
+    'TB_DCF_UNSET': 'parâmetros do DCF não definidos',
+    'TB_DCF_MARGIN_INVALID': 'margem de segurança do DCF inválida',
+    'TB_HISTORY_PARAMS_UNSET': 'parâmetros de história não definidos',
+    'TB_HISTORY_DISCOUNT_INVALID': 'desconto de história inválido',
+    'TB_HISTORY_INSUFFICIENT': 'história própria curta demais',
+    'TB_PE_ABOVE_MAX': 'P/L acima do corte',
+    'TB_PB_ABOVE_MAX': 'P/VP acima do corte',
+    'TB_PE_ABOVE_OWN_HISTORY': 'P/L acima da história própria',
+    'TB_PB_ABOVE_OWN_HISTORY': 'P/VP acima da história própria',
+    'TB_DY_BELOW_MIN': 'dividendo abaixo do mínimo',
+    'TB_ROE_BELOW_MIN': 'ROE abaixo do mínimo',
+    'TB_NET_DEBT_EBITDA_ABOVE_MAX': 'dívida líquida/EBITDA acima do corte',
+    'TB_NET_DEBT_EQUITY_ABOVE_MAX': 'dívida líquida/patrimônio acima do corte',
+    'DCF_RATE_NOT_ABOVE_GROWTH': 'taxa de desconto não maior que o crescimento',
+    'TB_DCF_ABOVE_VALUE': 'preço acima do valor do DCF',
+    'TB_LONG_ONLY': 'esta estratégia só compra',
+    'MARKET_FUNDAMENTALS_UNAVAILABLE': 'fundamentos indisponíveis para este mercado',
 }
 
 _DIRECTION_PT = {'up': 'alta', 'down': 'baixa', 'flat': 'lateral'}
@@ -1998,6 +2099,55 @@ def _timesfm_annotations_section(block: dict[str, Any]) -> str:
     )
 
 
+def _tb_settings_field_value(operation: dict[str, Any], key: str) -> str:
+    val = operation.get(key)
+    return '' if val is None else esc(val)
+
+
+def _tb_fundamentals_fieldset(operation: dict[str, Any]) -> str:
+    op = operation if isinstance(operation, dict) else {}
+    stat = op.get('tb_history_stat')
+    stat_empty = 'selected' if stat not in ('mean', 'median') else ''
+    stat_mean = 'selected' if stat == 'mean' else ''
+    stat_median = 'selected' if stat == 'median' else ''
+    frac_hint = '<p class="muted">Percentuais e taxas em fração (1 = 100%).</p>'
+    def num(name: str, label: str) -> str:
+        return (
+            f'<label>{label} '
+            f'<input name="{name}" type="number" step="any" value="{_tb_settings_field_value(op, name)}">'
+            '</label><br>'
+        )
+    return (
+        '<fieldset class="tb-fundamentals-fieldset"><legend>Tá Barato — fundamentos</legend>'
+        f'{frac_hint}'
+        f'{num("tb_pe_max", "P/L máximo")}'
+        f'{num("tb_pb_max", "P/VP máximo")}'
+        f'{num("tb_dy_min", "Dividendo mínimo")}'
+        f'{num("tb_roe_min", "ROE mínimo")}'
+        f'{num("tb_net_debt_ebitda_max", "Dívida líquida/EBITDA máxima")}'
+        f'{num("tb_net_debt_equity_max", "Dívida líquida/patrimônio máxima")}'
+        f'{num("tb_dcf_discount_rate", "Taxa de desconto (DCF)")}'
+        f'{num("tb_dcf_growth", "Crescimento (DCF)")}'
+        f'{num("tb_dcf_margin_of_safety", "Margem de segurança (DCF)")}'
+        '<p class="muted">História do próprio papel: janela de preço, mínimo de pontos anuais válidos, '
+        'referência e desconto contra ela.</p>'
+        '<label>Janela de preço histórico '
+        f'<input name="tb_history_window" type="text" value="{_tb_settings_field_value(op, "tb_history_window")}">'
+        '</label><br>'
+        '<label>Pontos anuais mínimos '
+        f'<input name="tb_history_min_points" type="number" step="1" '
+        f'value="{_tb_settings_field_value(op, "tb_history_min_points")}"></label><br>'
+        '<label>Estatístico da história '
+        '<select name="tb_history_stat">'
+        f'<option value="" {stat_empty}>não definido</option>'
+        f'<option value="mean" {stat_mean}>média</option>'
+        f'<option value="median" {stat_median}>mediana</option>'
+        '</select></label><br>'
+        f'{num("tb_history_discount", "Desconto contra a referência")}'
+        '</fieldset><br>'
+    )
+
+
 def _operation_settings_form(block: dict[str, Any]) -> str:
     operation = block.get('operation') if isinstance(block.get('operation'), dict) else {}
     target_r = esc(operation.get('target_r') if operation.get('target_r') is not None else 2)
@@ -2011,6 +2161,7 @@ def _operation_settings_form(block: dict[str, Any]) -> str:
     zz_m = '' if operation.get('structure_zigzag_m') is None else esc(operation.get('structure_zigzag_m'))
     atr_k = '' if operation.get('structure_atr_k') is None else esc(operation.get('structure_atr_k'))
     queue_on = '' if not operation.get('structure_queue_enabled') else 'checked'
+    tb_fieldset = _tb_fundamentals_fieldset(operation)
     return (
         '<h2>Operação</h2>'
         '<form id="operation-settings-form">'
@@ -2034,6 +2185,7 @@ def _operation_settings_form(block: dict[str, Any]) -> str:
         f'<input name="structure_atr_k" type="number" step="any" value="{atr_k}"></label><br>'
         f'<label><input type="checkbox" name="structure_queue_enabled" {queue_on}> '
         'Liberar fila estrutural (paper)</label><br>'
+        f'{tb_fieldset}'
         '<button type="submit" class="btn btn-outline">Salvar operação</button>'
         '</form>'
     )

@@ -573,5 +573,83 @@ class GateBOperationIntegrationTests(unittest.TestCase):
         self.assertAlmostEqual(cfg['min_reward_risk'], 2.5)
 
 
+class OperationParamsN103TbFundamentalsTests(unittest.TestCase):
+    _TB_DEFAULT_KEYS = (
+        'tb_pe_max',
+        'tb_pb_max',
+        'tb_dy_min',
+        'tb_roe_min',
+        'tb_net_debt_ebitda_max',
+        'tb_net_debt_equity_max',
+        'tb_dcf_discount_rate',
+        'tb_dcf_growth',
+        'tb_dcf_margin_of_safety',
+        'tb_history_window',
+        'tb_history_min_points',
+        'tb_history_stat',
+        'tb_history_discount',
+    )
+
+    def test_defaults_tb_cuts_unset(self):
+        for key in self._TB_DEFAULT_KEYS:
+            self.assertIsNone(op.DEFAULT_SETTINGS.get(key), key)
+
+    def test_load_without_tb_keys_stays_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(
+                root,
+                {'target_r': 2.0, 'min_reward_risk': 2.0},
+            )
+            loaded = op.load_settings(root)
+        for key in self._TB_DEFAULT_KEYS:
+            self.assertIsNone(loaded.get(key), key)
+
+    def test_tb_pe_max_valid_number_persists(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            saved = op.save_settings(root, {'tb_pe_max': 18.5})
+            self.assertAlmostEqual(saved['tb_pe_max'], 18.5)
+            loaded = op.load_settings(root)
+            self.assertAlmostEqual(loaded['tb_pe_max'], 18.5)
+
+    def test_tb_nan_rejected_and_file_unchanged(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            op.save_settings(root, {'target_r': 2.0, 'min_reward_risk': 2.0})
+            path = root / 'intelligence' / 'operation_settings.json'
+            before = path.read_text(encoding='utf-8')
+            with self.assertRaises(ValueError):
+                op.save_settings(root, {'tb_roe_min': float('nan')})
+            self.assertEqual(path.read_text(encoding='utf-8'), before)
+
+    def test_tb_history_stat_outside_pair_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaisesRegex(ValueError, 'INVALID_TB_HISTORY_STAT'):
+                op.save_settings(root, {'tb_history_stat': 'average'})
+
+    def test_tb_history_stat_mean_and_median_save(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for stat in ('mean', 'median'):
+                with self.subTest(stat=stat):
+                    saved = op.save_settings(root, {'tb_history_stat': stat})
+                    self.assertEqual(saved['tb_history_stat'], stat)
+
+    def test_tb_history_discount_at_least_one_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for val in (1.0, 1.5):
+                with self.subTest(val=val):
+                    with self.assertRaises(ValueError):
+                        op.save_settings(root, {'tb_history_discount': val})
+
+    def test_tb_history_window_blank_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaisesRegex(ValueError, 'INVALID_TB_HISTORY_WINDOW'):
+                op.save_settings(Path(d), {'tb_history_window': '   '})
+
+
 if __name__ == '__main__':
     unittest.main()

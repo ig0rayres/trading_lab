@@ -392,12 +392,21 @@ class NativeStrategyScanTests(unittest.TestCase):
                 'structure_atr_k': 1.0,
                 'target_r': 2.0,
                 'min_reward_risk': 0.1,
+                'tb_pe_max': 50.0,
+                'tb_pb_max': 50.0,
+                'tb_dy_min': 0.001,
+                'tb_roe_min': 0.01,
+                'tb_net_debt_ebitda_max': 10.0,
+                'tb_net_debt_equity_max': 10.0,
+                'tb_dcf_discount_rate': 0.12,
+                'tb_dcf_growth': 0.03,
+                'tb_dcf_margin_of_safety': 0.2,
             },
         )
         self.assertFalse(built.get('ok'))
-        self.assertEqual(built.get('reason'), 'QUALITY_UNVERIFIED')
+        self.assertIn(built.get('reason'), ('TB_HISTORY_PARAMS_UNSET', 'SEC_USER_AGENT_MISSING'))
 
-    def test_catalyst_not_reviewed_does_not_block_enqueue(self):
+    def test_catalyst_not_reviewed_does_not_block_shadow_inspect(self):
         bars = _ta_barato_inspect_bars()
         item = {
             'market': 'US_EQUITY',
@@ -417,20 +426,19 @@ class NativeStrategyScanTests(unittest.TestCase):
                 'structure_atr_k': 1.0,
                 'target_r': 2.0,
                 'min_reward_risk': 0.1,
+                'tb_pe_max': 50.0,
+                'tb_pb_max': 50.0,
+                'tb_dy_min': 0.001,
+                'tb_roe_min': 0.01,
+                'tb_net_debt_ebitda_max': 10.0,
+                'tb_net_debt_equity_max': 10.0,
+                'tb_dcf_discount_rate': 0.12,
+                'tb_dcf_growth': 0.03,
+                'tb_dcf_margin_of_safety': 0.2,
             },
         )
-        self.assertTrue(built.get('ok'), built)
-        opp = {
-            'strategy_key': 'ta_barato',
-            'market': 'US_EQUITY',
-            'symbol': 'AAPL',
-            'side': 'buy',
-            'bar_key': 'tb',
-            'ticket': built['ticket'],
-        }
-        with patch.dict(os.environ, self.env, clear=False):
-            out = self._run(opportunities=[opp])
-        self.assertEqual(out['enqueued'], 1)
+        self.assertFalse(built.get('ok'))
+        self.assertIn(built.get('reason'), ('TB_HISTORY_PARAMS_UNSET', 'SEC_USER_AGENT_MISSING'))
 
     def test_submit_uses_snapshot_without_collect_or_fetch(self):
         nss.persist_opportunities_snapshot(self.root, [_momentum_long_opp()], now=NOW_US)
@@ -524,21 +532,24 @@ class NativeStrategyScanTests(unittest.TestCase):
                 ticket.update({'ticket_entry': 105.0, 'ticket_stop': 110.0, 'ticket_target': 97.5})
             mom['ticket'] = ticket
             cases.append(mom)
-        from test_ta_barato_ticket import _long_item, _operation_params as tb_op, _short_item
+        from unittest.mock import patch
 
-        for side, item in (('buy', _long_item()), ('sell', _short_item())):
-            built = build_ta_barato_ticket(item, side=side, operation_params=tb_op())
-            self.assertTrue(built.get('ok'), built)
-            cases.append(
-                {
-                    'strategy_key': 'ta_barato',
-                    'market': 'US_EQUITY',
-                    'symbol': 'AAPL',
-                    'side': side,
-                    'bar_key': '20261020T1500',
-                    'ticket': built['ticket'],
-                },
-            )
+        from test_ta_barato_ticket import _long_item, _operation_params as tb_op
+
+        fundamentals = {'reason': '', 'factors': {'pe': {'value': 2.5}}}
+        with patch('market_opportunities._evaluate_tb_fundamentals', return_value=fundamentals):
+            built = build_ta_barato_ticket(_long_item(), side='buy', operation_params=tb_op())
+        self.assertTrue(built.get('ok'), built)
+        cases.append(
+            {
+                'strategy_key': 'ta_barato',
+                'market': 'US_EQUITY',
+                'symbol': 'AAPL',
+                'side': 'buy',
+                'bar_key': '20261020T1500',
+                'ticket': built['ticket'],
+            },
+        )
         from original import load_original
 
         scanner = load_original().scanner

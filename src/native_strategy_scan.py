@@ -89,11 +89,21 @@ def _empty_rejections() -> RejectionsMap:
     return {}
 
 
+def _sample_symbol(entry: Any) -> str:
+    if isinstance(entry, str):
+        return entry
+    if isinstance(entry, dict):
+        return str(entry.get('symbol') or '').strip()
+    return ''
+
+
 def _record_rejection(
     rejections: RejectionsMap,
     strategy_key: str,
     symbol: str,
     reason: Any,
+    *,
+    factors: dict[str, Any] | None = None,
 ) -> None:
     code = str(reason) if reason else 'NO_SIGNAL'
     by_reason = rejections.setdefault(strategy_key, {})
@@ -104,8 +114,12 @@ def _record_rejection(
         sample = []
         bucket['sample'] = sample
     sym = str(symbol or '').strip()
-    if sym and sym not in sample and len(sample) < REJECTION_SAMPLE_CAP:
-        sample.append(sym)
+    existing = {_sample_symbol(entry) for entry in sample}
+    if sym and sym not in existing and len(sample) < REJECTION_SAMPLE_CAP:
+        if factors is not None:
+            sample.append({'symbol': sym, 'factors': factors})
+        else:
+            sample.append(sym)
 
 
 def _read_day_report(root: Path) -> dict[str, Any] | None:
@@ -238,7 +252,13 @@ def _ta_barato_opportunities(
             if built.get('ok'):
                 built_sides.append({'side': side, 'ticket': built['ticket']})
             else:
-                _record_rejection(rejections, 'ta_barato', display, built.get('reason'))
+                _record_rejection(
+                    rejections,
+                    'ta_barato',
+                    display,
+                    built.get('reason'),
+                    factors=built.get('factors'),
+                )
         for row_out in built_sides:
             out.append(
                 {

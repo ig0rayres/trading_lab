@@ -28,8 +28,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     'structure_zigzag_m': None,
     'structure_atr_k': None,
     'structure_queue_enabled': False,
+    'tb_pe_max': None,
+    'tb_pb_max': None,
+    'tb_dy_min': None,
+    'tb_roe_min': None,
+    'tb_net_debt_ebitda_max': None,
+    'tb_net_debt_equity_max': None,
+    'tb_dcf_discount_rate': None,
+    'tb_dcf_growth': None,
+    'tb_dcf_margin_of_safety': None,
+    'tb_history_window': None,
+    'tb_history_min_points': None,
+    'tb_history_stat': None,
+    'tb_history_discount': None,
 }
 STRUCTURE_DETECTORS: tuple[str, ...] = ('fractal', 'zigzag')
+TB_HISTORY_STATS: tuple[str, ...] = ('mean', 'median')
 _KNOWN_KEYS = frozenset(DEFAULT_SETTINGS)
 
 
@@ -114,6 +128,7 @@ def _sanitize_loaded_settings(merged: dict[str, Any]) -> dict[str, Any]:
                 v if v is not None else DEFAULT_SETTINGS['structure_queue_enabled'],
             ),
         ),
+        **_tb_sanitized_fields(merged),
     }
 
 
@@ -215,6 +230,89 @@ def _validate_structure_queue(val: Any) -> bool:
     return val
 
 
+def _validate_tb_finite(val: Any, field: str) -> float | None:
+    if val is None:
+        return None
+    return _reject_non_number(val, f'INVALID_{field.upper()}')
+
+
+def _validate_tb_open_unit_fraction(val: Any, field: str) -> float | None:
+    if val is None:
+        return None
+    code = f'INVALID_{field.upper()}'
+    num = _reject_non_number(val, code)
+    if num < 0 or num >= 1:
+        raise ValueError(code)
+    return num
+
+
+def _validate_tb_history_window(val: Any) -> str | None:
+    if val is None:
+        return None
+    if not isinstance(val, str):
+        raise ValueError('INVALID_TB_HISTORY_WINDOW')
+    text = val.strip()
+    if not text:
+        raise ValueError('INVALID_TB_HISTORY_WINDOW')
+    return text
+
+
+def _validate_tb_history_stat(val: Any) -> str | None:
+    if val is None:
+        return None
+    if val not in TB_HISTORY_STATS:
+        raise ValueError('INVALID_TB_HISTORY_STAT')
+    return val
+
+
+def _validate_tb_history_min_points(val: Any) -> int | None:
+    if val is None:
+        return None
+    if isinstance(val, bool):
+        raise ValueError('INVALID_TB_HISTORY_MIN_POINTS')
+    try:
+        num = int(val)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError('INVALID_TB_HISTORY_MIN_POINTS') from None
+    if num < 1:
+        raise ValueError('INVALID_TB_HISTORY_MIN_POINTS')
+    return num
+
+
+def _tb_field_specs() -> tuple[tuple[str, Any], ...]:
+    finite = lambda name: (lambda v: _validate_tb_finite(v, name))
+    unit = lambda name: (lambda v: _validate_tb_open_unit_fraction(v, name))
+    return (
+      ('tb_pe_max', finite('tb_pe_max')),
+      ('tb_pb_max', finite('tb_pb_max')),
+      ('tb_dy_min', finite('tb_dy_min')),
+      ('tb_roe_min', finite('tb_roe_min')),
+      ('tb_net_debt_ebitda_max', finite('tb_net_debt_ebitda_max')),
+      ('tb_net_debt_equity_max', finite('tb_net_debt_equity_max')),
+      ('tb_dcf_discount_rate', finite('tb_dcf_discount_rate')),
+      ('tb_dcf_growth', finite('tb_dcf_growth')),
+      ('tb_dcf_margin_of_safety', unit('tb_dcf_margin_of_safety')),
+      ('tb_history_window', _validate_tb_history_window),
+      ('tb_history_min_points', _validate_tb_history_min_points),
+      ('tb_history_stat', _validate_tb_history_stat),
+      ('tb_history_discount', unit('tb_history_discount')),
+  )
+
+
+def _tb_sanitized_fields(merged: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for key, validator in _tb_field_specs():
+        try:
+            out[key] = validator(merged.get(key))
+        except ValueError:
+            out[key] = DEFAULT_SETTINGS[key]
+    return out
+
+
+def _tb_saved_fields(merged: dict[str, Any]) -> dict[str, Any]:
+    return {key: validator(merged.get(key)) for key, validator in _tb_field_specs()}
+
+
 def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(body, dict):
         raise ValueError('INVALID_BODY')
@@ -237,6 +335,7 @@ def save_settings(root: Path, body: dict[str, Any]) -> dict[str, Any]:
         'structure_queue_enabled': _validate_structure_queue(
             merged.get('structure_queue_enabled', False),
         ),
+        **_tb_saved_fields(merged),
     }
     path = _settings_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)

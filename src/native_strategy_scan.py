@@ -43,6 +43,8 @@ def normalize_bar_key(raw: Any, *, fallback: str = '0') -> str:
 _DEDUPE_NAME = 'native_strategy_dedupe.json'
 _STATUS_NAME = 'native_strategy_scan.json'
 _SNAPSHOT_NAME = 'native_strategy_opportunities.json'
+REJECTION_SAMPLE_CAP = 5
+RejectionsMap = dict[str, dict[str, dict[str, Any]]]
 
 
 def _day_radar_interval_sec() -> int:
@@ -83,6 +85,29 @@ def _lab_bars_from_day_radar(bars: list[dict[str, Any]]) -> list[dict[str, Any]]
     return out
 
 
+def _empty_rejections() -> RejectionsMap:
+    return {}
+
+
+def _record_rejection(
+    rejections: RejectionsMap,
+    strategy_key: str,
+    symbol: str,
+    reason: Any,
+) -> None:
+    code = str(reason) if reason else 'NO_SIGNAL'
+    by_reason = rejections.setdefault(strategy_key, {})
+    bucket = by_reason.setdefault(code, {'count': 0, 'sample': []})
+    bucket['count'] = int(bucket['count']) + 1
+    sample = bucket['sample']
+    if not isinstance(sample, list):
+        sample = []
+        bucket['sample'] = sample
+    sym = str(symbol or '').strip()
+    if sym and sym not in sample and len(sample) < REJECTION_SAMPLE_CAP:
+        sample.append(sym)
+
+
 def _read_day_report(root: Path) -> dict[str, Any] | None:
     path = Path(root) / 'day' / 'latest.json'
     if not path.is_file():
@@ -100,6 +125,7 @@ def _momentum_opportunities(
     now: datetime,
     exit_mod: Any,
     collect_errors: list[dict[str, str]],
+    rejections: RejectionsMap,
 ) -> list[dict[str, Any]]:
     from lab import build_momentum_ticket  # noqa: PLC0415
 
@@ -139,6 +165,10 @@ def _momentum_opportunities(
                 continue
             picked = buy if buy.get('ok') else sell if sell.get('ok') else None
             if not picked:
+                if not buy.get('ok'):
+                    _record_rejection(rejections, 'momentum', symbol, buy.get('reason'))
+                if not sell.get('ok'):
+                    _record_rejection(rejections, 'momentum', symbol, sell.get('reason'))
                 continue
             ticket = picked['ticket']
             bar_key = normalize_bar_key(picked.get('signal_bar'), fallback=f'{today}-m')
@@ -165,6 +195,7 @@ def _ta_barato_opportunities(
     opportunity_bars: Callable[..., tuple[list[dict[str, Any]] | None, bool, str | None]],
     operation_params: dict[str, Any],
     collect_errors: list[dict[str, str]],
+    rejections: RejectionsMap,
 ) -> list[dict[str, Any]]:
     from market_opportunities import build_ta_barato_ticket
 
@@ -206,6 +237,8 @@ def _ta_barato_opportunities(
                 break
             if built.get('ok'):
                 built_sides.append({'side': side, 'ticket': built['ticket']})
+            else:
+                _record_rejection(rejections, 'ta_barato', display, built.get('reason'))
         for row_out in built_sides:
             out.append(
                 {
@@ -229,6 +262,7 @@ def _mean_reversion_opportunities(
     operation_params: dict[str, Any],
     scanner: Any,
     collect_errors: list[dict[str, str]],
+    rejections: RejectionsMap,
 ) -> list[dict[str, Any]]:
     from mean_reversion import build_mean_reversion_ticket
 
@@ -276,6 +310,7 @@ def _mean_reversion_opportunities(
                     )
                     break
                 if not built.get('ok'):
+                    _record_rejection(rejections, 'mean_reversion', symbol, built.get('reason'))
                     continue
                 out.append(
                     {
@@ -337,7 +372,7 @@ def collect_opportunities(
     scanner: Any | None = None,
     series_cache: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    opps, _errors = collect_opportunities_bundle(
+    opps, _errors, _rejections = collect_opportunities_bundle(
         root,
         now=now,
         bars_for=bars_for,
@@ -362,7 +397,7 @@ def collect_opportunities_bundle(
     day_report: dict[str, Any] | None = None,
     scanner: Any | None = None,
     series_cache: dict[str, Any] | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+) -> tuple[list[dict[str, Any]], list[dict[str, str]], RejectionsMap]:
     root = Path(root)
     report = day_report if day_report is not None else _read_day_report(root)
     if exit_mod is None:
@@ -381,9 +416,16 @@ def collect_opportunities_bundle(
     daily_fn = daily_series or (lambda sym, clock: _default_daily_series(sym, clock, scanner))
     entries = _capped_universe(root)
     collect_errors: list[dict[str, str]] = []
+    rejections = _empty_rejections()
     opps: list[dict[str, Any]] = []
     opps.extend(
-        _momentum_opportunities(report, now=now, exit_mod=exit_mod, collect_errors=collect_errors),
+        _momentum_opportunities(
+            report,
+            now=now,
+            exit_mod=exit_mod,
+            collect_errors=collect_errors,
+            rejections=rejections,
+        ),
     )
     opps.extend(
         _ta_barato_opportunities(
@@ -391,6 +433,7 @@ def collect_opportunities_bundle(
             opportunity_bars=opp_fn,
             operation_params=op,
             collect_errors=collect_errors,
+            rejections=rejections,
         ),
     )
     opps.extend(
@@ -402,9 +445,10 @@ def collect_opportunities_bundle(
             operation_params=op,
             scanner=scanner,
             collect_errors=collect_errors,
+            rejections=rejections,
         ),
     )
-    return _drop_conflicting_sides(opps, collect_errors), collect_errors
+    return _drop_conflicting_sides(opps, collect_errors), collect_errors, rejections
 
 
 def _drop_conflicting_sides(
@@ -440,12 +484,27 @@ def _snapshot_path(root: Path) -> Path:
     return Path(root) / 'intelligence' / _SNAPSHOT_NAME
 
 
+def _rejections_from_snapshot_file(root: Path) -> RejectionsMap:
+    path = _snapshot_path(root)
+    if not path.is_file():
+        return _empty_rejections()
+    try:
+        payload = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return _empty_rejections()
+    if not isinstance(payload, dict):
+        return _empty_rejections()
+    raw = payload.get('rejections')
+    return raw if isinstance(raw, dict) else _empty_rejections()
+
+
 def persist_opportunities_snapshot(
     root: Path,
     opportunities: list[dict[str, Any]],
     *,
     now: datetime,
     collect_errors: list[dict[str, str]] | None = None,
+    rejections: RejectionsMap | None = None,
 ) -> None:
     path = _snapshot_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -453,6 +512,7 @@ def persist_opportunities_snapshot(
         'as_of_utc': now.astimezone(timezone.utc).isoformat(),
         'opportunities': opportunities,
         'collect_errors': collect_errors or [],
+        'rejections': rejections if rejections is not None else _empty_rejections(),
     }
     path.write_text(json.dumps(body, indent=2), encoding='utf-8')
 
@@ -777,18 +837,29 @@ def _resolve_opportunities(
         return load_opportunities_snapshot(root, now=now)
     if collect_fn is not None:
         opps = collect_fn(root=root, now=now)
-        collect_errors: list[dict[str, str]] = []
+        collect_errors = []
+        rejections = _empty_rejections()
     else:
-        opps, collect_errors = collect_opportunities_bundle(root, now=now)
+        opps, collect_errors, rejections = collect_opportunities_bundle(root, now=now)
     as_of = snapshot_clock() if snapshot_clock is not None else now
-    persist_opportunities_snapshot(root, opps, now=as_of, collect_errors=collect_errors)
+    persist_opportunities_snapshot(
+        root,
+        opps,
+        now=as_of,
+        collect_errors=collect_errors,
+        rejections=rejections,
+    )
     return opps
 
 
 def _persist_status(root: Path, payload: dict[str, Any]) -> None:
     path = Path(root) / 'intelligence' / _STATUS_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = {**payload, 'recorded_at_utc': datetime.now(timezone.utc).isoformat()}
+    body = {
+        **payload,
+        'recorded_at_utc': datetime.now(timezone.utc).isoformat(),
+        'rejections': _rejections_from_snapshot_file(root),
+    }
     path.write_text(json.dumps(body, indent=2), encoding='utf-8')
 
 

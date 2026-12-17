@@ -1,4 +1,9 @@
-"""Read-only Alpaca PAPER account audit. No order mutation imports or methods."""
+"""Read-only Alpaca PAPER account audit. No order mutation imports or methods.
+
+Operator decision 2026-12-17: when USD_BRL_REFERENCE is unset, validate_env may use a
+public Yahoo USD/BRL quote (see v4_equity_feed.fetch_usd_brl_quote). Guessed rates
+remain forbidden.
+"""
 import argparse
 import json
 import os
@@ -20,7 +25,9 @@ def amount(x):
         raise ValueError('Invalid numeric value') from exc
 
 
-def validate_env(env):
+def validate_env(env, *, now_seconds=None):
+    from v4_equity_feed import FX_MAX_BRL_PER_USD, FX_MIN_BRL_PER_USD, fetch_usd_brl_quote  # noqa: PLC0415
+
     if env.get('LIVE_TRADING_ENABLED', 'false').lower() != 'false':
         raise ValueError('LIVE_TRADING_ENABLED must be false')
     if env.get('ALPACA_PAPER_TRADE', '').lower() != 'true':
@@ -29,12 +36,16 @@ def validate_env(env):
         raise ValueError('Paper endpoint mismatch')
     if not env.get('ALPACA_API_KEY') or not env.get('ALPACA_SECRET_KEY'):
         raise ValueError('Paper credentials missing')
-    if not env.get('USD_BRL_REFERENCE'):
-        raise ValueError('USD_BRL_REFERENCE required: explicit BRL per USD, not fetched or guessed')
-    fx = amount(env['USD_BRL_REFERENCE'])
-    if not Decimal('2') <= fx <= Decimal('12'):
-        raise ValueError('USD_BRL_REFERENCE outside sanity range')
-    return fx
+    ref = str(env.get('USD_BRL_REFERENCE') or '').strip()
+    if ref:
+        fx = amount(ref)
+        if not FX_MIN_BRL_PER_USD <= fx <= FX_MAX_BRL_PER_USD:
+            raise ValueError('USD_BRL_REFERENCE outside sanity range')
+        return fx
+    quote = fetch_usd_brl_quote(env=env, now_seconds=now_seconds)
+    if quote.get('status') != 'ok':
+        raise ValueError(str(quote.get('status') or 'FX_MISSING'))
+    return amount(quote['rate'])
 
 
 def get_json(endpoint, env, opener=urlopen):

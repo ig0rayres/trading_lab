@@ -9329,9 +9329,10 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 | [ ] | M | N102.8 Levar recusa, estrutura e câmbio para o pacote da página | N102.1, N102.3, N102.5 | `src/panel_ops_data.py`, `tests/test_panel_n102_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
 | [ ] | M | N102.9 Mostrar recusa, estrutura, moeda e câmbio na página | N102.6, N102.8 | `src/panel_ops_html.py`, `tests/test_panel_n102_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
 | [ ] | P | N102.10 Escrever o roteiro do que só o operador faz | N102.0 | `docs/NATIVE-FX-OPERATOR.md` |
-| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9 | nenhum arquivo de produto |
+| [ ] | M | N102.12 Um leitor de câmbio só, com a cotação ao vivo primeiro | N102.1, N102.5, N102.6, N102.8 | `src/paper_audit.py`, `src/native_strategy_scan.py`, `src/panel_ops_data.py`, `src/signal_copy.py`, `src/timesfm_scan.py`, `src/v4_decision_cycle.py`, `src/v4_run_once.py`, `src/v4_signal_intelligence.py`, `src/v4_web_dashboard.py`, `tests/test_fx_resolver.py`, `tests/test_paper_audit.py` |
+| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9, N102.12 | nenhum arquivo de produto |
 
-Ondas (arquivos disjuntos na mesma onda): 0 = N102.0, N102.10. 1 = N102.1, N102.2, N102.4, N102.5. 2 = N102.3. 3 = N102.6, N102.8. 4 = N102.9. 5 = N102.11.
+Ondas (arquivos disjuntos na mesma onda): 0 = N102.0, N102.10. 1 = N102.1, N102.2, N102.4, N102.5. 2 = N102.3. 3 = N102.6, N102.8. 4 = N102.9, N102.12. 5 = N102.11.
 
 Achados: F-055, F-056, F-057. Prompt de cada tarefa: `docs/.briefs/N102-native-reasons-currency.plan.md`.
 

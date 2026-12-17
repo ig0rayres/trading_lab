@@ -192,7 +192,7 @@ Arquivos disjuntos dentro da onda. `depends_on` serializa.
 1. `N102.1`, `N102.2`, `N102.4`, `N102.5`
 2. `N102.3`
 3. `N102.6`, `N102.8`
-4. `N102.9`
+4. `N102.9`, `N102.12`
 5. `N102.11`
 
 Tabela para o agente; o operador lê as tarefas abaixo.
@@ -209,7 +209,8 @@ Tabela para o agente; o operador lê as tarefas abaixo.
 | [ ] | M | N102.8 Levar recusa, estrutura e câmbio para o pacote da página | N102.1, N102.3, N102.5 | `src/panel_ops_data.py`, `tests/test_panel_n102_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
 | [ ] | M | N102.9 Mostrar recusa, estrutura, moeda e câmbio na página | N102.6, N102.8 | `src/panel_ops_html.py`, `tests/test_panel_n102_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
 | [ ] | P | N102.10 Escrever o roteiro do que só o operador faz | N102.0 | `docs/NATIVE-FX-OPERATOR.md` |
-| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9 | nenhum arquivo de produto |
+| [ ] | M | N102.12 Um leitor de câmbio só, com a cotação ao vivo primeiro | N102.1, N102.5, N102.6, N102.8 | `src/paper_audit.py`, `src/native_strategy_scan.py`, `src/panel_ops_data.py`, `src/signal_copy.py`, `src/timesfm_scan.py`, `src/v4_decision_cycle.py`, `src/v4_run_once.py`, `src/v4_signal_intelligence.py`, `src/v4_web_dashboard.py`, `tests/test_fx_resolver.py`, `tests/test_paper_audit.py` |
+| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9, N102.12 | nenhum arquivo de produto |
 
 ## Tarefas
 
@@ -542,6 +543,33 @@ Escreva `docs/NATIVE-FX-OPERATOR.md` em português, com esta lista e nada de seg
 Não leia `.env`. Não inclua senha, URL chutada nem taxa de exemplo.
 
 **Aceite:** o arquivo não contém chave, senha nem connection string.
+
+### Task N102.12 — Um leitor de câmbio só, com a cotação ao vivo primeiro
+
+**Entrega:** Todo módulo que precisa de dólar/real pergunta a um leitor só. Ele usa a cotação ao vivo; a taxa fixa `USD_BRL_REFERENCE` vira reserva quando a cotação falha, e o painel diz qual das duas está em uso.
+**Como conferir:** Com cotação falsa `ok`, os módulos usam a cotação mesmo com a variável preenchida. Com cotação falhando e variável preenchida, usam a variável e marcam a fonte como reserva. Com as duas ausentes, devolvem `FX_MISSING` sem quebrar. Nenhum `os.environ['USD_BRL_REFERENCE']` sobra em `src/`.
+**Por quê:** Decisão do operador em 2026-12-17: "o câmbio precisa ser atualizado em tempo real". A N102.5 só ligou a cotação na auditoria paper; oito leitores continuavam na taxa fixa e `signal_copy` quebrava sem a variável.
+
+**Detalhe técnico**
+
+depends_on: [N102.1, N102.5, N102.6, N102.8]
+files:
+  - src/paper_audit.py
+  - src/native_strategy_scan.py
+  - src/panel_ops_data.py
+  - src/signal_copy.py
+  - src/timesfm_scan.py
+  - src/v4_decision_cycle.py
+  - src/v4_run_once.py
+  - src/v4_signal_intelligence.py
+  - src/v4_web_dashboard.py
+  - tests/test_fx_resolver.py
+  - tests/test_paper_audit.py
+
+**executor_prompt**:
+Em `src/paper_audit.py`, crie `resolve_usd_brl(env=None, *, now_seconds=None, fetch=None) -> dict` com `{'status','rate','source','as_of_utc'}`. Ordem: (1) `fetch_usd_brl_quote` com status `ok` -> `source='live_quote'`; (2) senão, `USD_BRL_REFERENCE` válida na faixa de `v4_equity_feed` -> `source='env_fallback'`, guardando o código da falha da cotação; (3) senão, o código da falha (`FX_MISSING`, `FX_STALE`, `FX_OUT_OF_RANGE`, `UNSUPPORTED_INSTRUMENT`). Cache em memória do processo com validade `FX_QUOTE_TTL_SEC`, lida do ambiente, sem padrão inventado: ausente ou inválida = sem cache. `validate_env` passa a usar `resolve_usd_brl` e devolve só a taxa. Troque as leituras diretas de `USD_BRL_REFERENCE` nos outros oito arquivos pelo leitor, mantendo os códigos de erro que cada um já devolve. Não mude limites nem regras de estratégia. Testes sem rede, com `fetch` falso. `LIVE_TRADING_ENABLED` diferente de false continua bloqueando a busca.
+
+**Aceite:** testes novos verdes; `rg -n "environ\[.USD_BRL_REFERENCE.\]" src/` vazio; suíte das áreas tocadas verde.
 
 ### Task N102.11 — Rodar a suíte sem rede
 

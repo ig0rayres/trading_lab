@@ -9280,3 +9280,535 @@ executor_prompt no brief, tarefa N101.12. `depends_on: [N101.1, N101.4]`.
 executor_prompt no brief, tarefa N101.13. `depends_on: [N101.5, N101.12]`.
 
 Tarefas P (N101.0, N101.6, N101.8, N101.9, N101.11, N101.14, N101.15): entrega e aceite no brief. Nenhuma delas edita `src/`.
+
+## Sprint N102 — Motivos nativos, dólar em dólar, câmbio à parte
+
+> Categoria: N
+> Status: planejada
+> titulo_humano: O painel explica o vazio e o dólar fica em dólar
+> resumo_humano: As estratégias nativas aparecem com zero oportunidades porque o motivo da recusa é descartado, e os limites americanos ainda são centavos de real convertidos por uma taxa. Esta sprint grava o motivo, separa dólar e real sem converter a linha antiga, e busca o câmbio só onde as duas moedas se encontram. A conta real continua desligada. A definição nova de Tá Barato fica na N103.
+> Gate: suíte verde sem rede; snapshot com contagem de motivos; limite americano em centavos de dólar sem UPDATE a partir do real; cotação fora de 2 a 12 ou velha não entra na conta; LIVE_TRADING_ENABLED false
+> Brief: `docs/.briefs/N102-native-reasons-currency.plan.md`
+> review: pendente (plan_only)
+> Decisões 2026-12-17: dólar permanece dólar; real permanece real; câmbio ao vivo não converte limite; sem taxa 5; sem limiar novo
+> Branch: `front/signals-fx-value`
+> plan_only: true
+
+### Em uma frase
+
+O painel passa a dizer por que as estratégias nativas não acharam nada, os limites americanos ficam em dólar, os da B3 ficam em reais, e o câmbio do dia só entra onde as duas moedas precisam se encontrar.
+
+### O que muda para você
+
+- A lista nativa vazia mostra a contagem de motivos e alguns símbolos, e a prontidão avisa quando os parâmetros de estrutura estão vazios.
+- Você digita o limite da conta americana em dólar. O valor antigo em reais continua na tabela e não vira dólar sozinho.
+- O limite da B3 continua em reais.
+- A página mostra o câmbio, a hora e um aviso se ele estiver fora da faixa ou velho. Sem câmbio válido, nenhuma conta usa a taxa 5.
+
+| nº | Entrega | Como você confere |
+|----|---------|-------------------|
+| 1 | Motivo por estratégia quando a lista nativa vem vazia | Abrir o painel e ver a contagem e uma amostra de símbolos, em vez de só zero |
+| 2 | Aviso quando os parâmetros de estrutura estão vazios | Na prontidão, ler que a reversão média e os tickets estruturais esperam você gravar esses campos |
+| 3 | Limites da conta americana gravados em dólar, sem converter o valor antigo | Digitar um limite em dólar e ver esse número; o valor antigo em reais segue visível e não vira dólar sozinho |
+| 4 | Limites da B3 continuam em reais | O campo em reais da B3 permanece em reais |
+| 5 | Câmbio do dia, com hora, faixa e aviso se estiver velho | Na página, ver a cotação, a hora e um aviso se ela estiver fora da faixa de 2 a 12 ou com mais de uma hora |
+| 6 | A taxa 5 deixa de entrar quando a variável está vazia | Sem a variável e sem cotação válida, o tamanho da ordem não usa 5 |
+| 7 | Roteiro do que continua com você | Abrir o roteiro e achar estrutura, volume do TradingView, banco, chave da Collective2, venda na corretora e a digitação dos limites em dólar |
+
+Tabela para o agente; o operador lê as tarefas abaixo.
+
+| Status | Tamanho | Tarefa | Depende de | Arquivos |
+|--------|---------|--------|------------|----------|
+| [ ] | P | N102.0 Registrar a base e o reuso | — | `docs/.briefs/N102-GIT-FIRST-REUSE.md` |
+| [ ] | M | N102.1 Gravar o motivo quando a estratégia recusa o símbolo | N102.0 | `src/native_strategy_scan.py`, `tests/test_native_strategy_scan.py` |
+| [ ] | M | N102.2 Tirar a taxa 5 do caminho sem cotação | N102.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
+| [ ] | M | N102.4 Abrir colunas de limite em dólar sem copiar o real | N102.0 | `migrations/004_us_limits_up.sql`, `migrations/004_us_limits_down.sql`, `src/ledger_migrate.py`, `tests/test_ledger_migration.py` |
+| [ ] | M | N102.5 Buscar o câmbio do dia com faixa e validade | N102.0 | `src/v4_equity_feed.py`, `src/paper_audit.py`, `tests/test_v4_fx_quote.py`, `tests/test_paper_audit.py` |
+| [ ] | M | N102.3 Ler o limite americano em dólar e o da B3 em reais | N102.2, N102.4, N102.5 | `src/risk_control_flags.py`, `src/gate_b_risk.py`, `src/signal_paper_runner.py`, `src/operation_params.py`, `tests/test_risk_control_flags.py`, `tests/test_gate_b_risk.py`, `tests/test_signal_paper_runner.py`, `tests/test_operation_params.py` |
+| [ ] | M | N102.6 Gravar o limite americano em centavos de dólar | N102.3 | `src/v4_web_dashboard.py`, `tests/test_panel_triggers.py` |
+| [ ] | M | N102.8 Levar recusa, estrutura e câmbio para o pacote da página | N102.1, N102.3, N102.5 | `src/panel_ops_data.py`, `tests/test_panel_n102_data.py`, `tests/test_panel_n101_data.py`, `tests/test_panel_paper_readiness.py` |
+| [ ] | M | N102.9 Mostrar recusa, estrutura, moeda e câmbio na página | N102.6, N102.8 | `src/panel_ops_html.py`, `tests/test_panel_n102_html.py`, `tests/test_panel_n101_html.py`, `tests/test_panel_html_baseline.py` |
+| [ ] | P | N102.10 Escrever o roteiro do que só o operador faz | N102.0 | `docs/NATIVE-FX-OPERATOR.md` |
+| [ ] | P | N102.11 Rodar a suíte sem rede | N102.9 | nenhum arquivo de produto |
+
+Ondas (arquivos disjuntos na mesma onda): 0 = N102.0, N102.10. 1 = N102.1, N102.2, N102.4, N102.5. 2 = N102.3. 3 = N102.6, N102.8. 4 = N102.9. 5 = N102.11.
+
+Achados: F-055, F-056, F-057. Prompt de cada tarefa: `docs/.briefs/N102-native-reasons-currency.plan.md`.
+
+### Task N102.1 — Gravar o motivo quando a estratégia recusa o símbolo
+
+**Entrega:** O arquivo da leitura nativa passa a trazer, por estratégia, quantas vezes cada motivo apareceu e até cinco símbolos de exemplo.
+**Como conferir:** Um teste com ticket recusado grava a contagem e a amostra, e a lista de oportunidades continua vazia.
+**Por quê:** Hoje a recusa some e a página só consegue dizer zero.
+
+**Detalhe técnico**
+
+depends_on: [N102.0]
+
+- **Arquivo(s)**: `src/native_strategy_scan.py`
+- **Arquivo(s)**: `tests/test_native_strategy_scan.py`
+
+**executor_prompt**:
+Em `_ta_barato_opportunities`, `_mean_reversion_opportunities` e `_momentum_opportunities`, quando o ticket volta `ok` falso, acumule `rejections[strategy_key][reason]` com `count` e `sample`. `reason` é `built['reason']` ou `NO_SIGNAL`. Cada lado conta. `REJECTION_SAMPLE_CAP = 5`. Não apague `collect_errors`. Exceção e barra ausente continuam só em `collect_errors`.
+`persist_opportunities_snapshot` grava a chave `rejections`. `_persist_status` grava a mesma chave em `native_strategy_scan.json` (no `--submit`, copie do snapshot se ele tiver a chave).
+Não mude `DROP_RADAR`, não preencha estrutura, não chame a rede no teste. Não edite `panel_ops_data.py` nem `market_opportunities.py` (a definição de Tá Barato é a N103).
+Teste: dois símbolos com `ok` falso e motivos diferentes geram contagens certas; o sexto símbolo do mesmo motivo não entra na amostra; `collect_errors` de `NO_BARS` permanece. `orders_sent` do resultado continua 0.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-1-no-live
+        target: src/native_strategy_scan.py
+        check: 'rg -n "LIVE_TRADING_ENABLED\\s*=\\s*true" src/native_strategy_scan.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/native_strategy_scan.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_native_strategy_scan
+
+**Aceite:** testes deste arquivo verdes. Nenhum limiar novo.
+
+
+### Task N102.2 — Tirar a taxa 5 do caminho sem cotação
+
+**Entrega:** Com a variável de câmbio vazia, o código não usa mais a taxa 5.
+**Como conferir:** O teste sem a variável não devolve patrimônio em reais nem nocional calculado com 5.
+**Por quê:** Três pontos ainda tratam o vazio como se a taxa fosse 5.
+
+**Detalhe técnico**
+
+depends_on: [N102.0]
+
+- **Arquivo(s)**: `src/operation_params.py`
+- **Arquivo(s)**: `tests/test_operation_params.py`
+
+**executor_prompt**:
+Troque só os três `env.get('USD_BRL_REFERENCE', '5')`:
+- `_equity_cache_key` (~289): vazio vira o sufixo `missing`.
+- `_fetch_paper_equity_brl` (~347): use `_fx_decimal_from_env`. Sem taxa, devolva `None, 'FX_MISSING'`. Não multiplique.
+- `resolve_notional_cap_usd` (~437): sem taxa, devolva `0.0`. Não divida `_DEFAULT_NOTIONAL_BRL`.
+Não chame Yahoo nesta tarefa (a cotação entra em N102.3, que depende desta). Não mude `us_paper_limits`. Não leia `.env`. Não crie limiar.
+Testes: variável ausente não produz `1000` (5000/5) nem cache `:5`. Variável `5` explícita continua válida dentro da faixa que `_fx_decimal_from_env` já aceita.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-2-no-default-five
+        target: src/operation_params.py
+        check: 'rg -n "USD_BRL_REFERENCE'', ''5''|USD_BRL_REFERENCE\", ''5''" src/operation_params.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/operation_params.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_operation_params
+
+**Aceite:** os três defaults sumiram. `LIVE_TRADING_ENABLED` não é ligado.
+
+
+### Task N102.3 — Ler o limite americano em dólar e o da B3 em reais
+
+**Entrega:** A recusa e o tamanho da ordem americana usam o dólar gravado. A B3 usa o real gravado. A taxa não transforma um no outro.
+**Como conferir:** Com mil centavos de dólar, a perda por operação é dez dólares qualquer que seja a taxa. Só com centavos de real, a ordem americana é recusada por limite não confirmado.
+**Por quê:** A vista atual ainda divide o real pela taxa e chama isso de dólar.
+
+**Detalhe técnico**
+
+depends_on: [N102.2, N102.4, N102.5]
+
+- **Arquivo(s)**: `src/risk_control_flags.py`
+- **Arquivo(s)**: `src/gate_b_risk.py`
+- **Arquivo(s)**: `src/signal_paper_runner.py`
+- **Arquivo(s)**: `src/operation_params.py`
+- **Arquivo(s)**: `tests/test_risk_control_flags.py`
+- **Arquivo(s)**: `tests/test_gate_b_risk.py`
+- **Arquivo(s)**: `tests/test_signal_paper_runner.py`
+- **Arquivo(s)**: `tests/test_operation_params.py`
+
+**executor_prompt**:
+Siga o contrato da moeda e o contrato do câmbio deste brief.
+`us_paper_limits`: não chame `_brl_cents_to_usd` para os limites. `fx` permanece na assinatura e é ignorado nessa divisão. Inclua `limits_currency` e `brl_cents`. `_FETCH_SQL` e `merge_row` passam a ler as seis colunas `us_*`. Ausência da coluna no banco antigo (antes do 004) equivale a NULL, não a `TIGHT_DEFAULTS` em dólar.
+`config_for_fx`: se `limits_currency` não for `USD`, não monte `budget` dividindo real. O caminho de avaliação que já existe deve recusar com `LIMITS_CURRENCY_UNCONFIRMED` e não chamar `risk.check` com número inventado. `min_reward_risk` continua o de `load_settings`. Não reimplemente `trader-risk`.
+`_parallel_usd_limits`: ramo `price_in_brl` usa `brl_from_cents` das colunas antigas e não multiplica pela taxa. Ramo americano usa a vista; perda ausente vira `LIMITS_CURRENCY_UNCONFIRMED`.
+`operation_params`: onde ainda converte patrimônio americano para reais, precedência do contrato do câmbio (variável, senão `fetch_usd_brl_quote`, senão `FX_MISSING`). `resolve_notional_cap_usd` usa o capital americano confirmado ou `0.0`. Não reintroduza `'5'`. Cache de cotação pode reusar o TTL de 30 s já escrito para o patrimônio. Sem rede no teste: injete a cotação.
+Atualize os testes que hoje esperam `centavos de real / 5`. Não edite `v4_web_dashboard.py` nem `panel_ops_*.py`.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-3-no-live
+        target: src/gate_b_risk.py
+        check: 'rg -n "LIVE_TRADING_ENABLED\\s*=\\s*true" src/gate_b_risk.py src/signal_paper_runner.py src/operation_params.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/original.py
+    reuse_as: call
+    convergence_check: python3 -m unittest tests.test_gate_b_risk tests.test_risk_control_flags tests.test_signal_paper_runner tests.test_operation_params
+  - component: src/risk_control_flags.py
+    reuse_as: extend
+    convergence_check: rg "def us_paper_limits" src/risk_control_flags.py
+
+**Aceite:** `orders_sent` nos testes novos permanece 0. Nenhum limiar de estratégia novo.
+
+
+### Task N102.4 — Abrir colunas de limite em dólar sem copiar o real
+
+**Entrega:** O banco ganha colunas de limite em dólar, vazias, e o valor em reais permanece onde está.
+**Como conferir:** O teste da migration mostra as colunas novas e a ausência de uma cópia a partir dos centavos de real.
+**Por quê:** Converter a linha atual em silêncio faria o dólar herdar um número que estava em reais.
+
+**Detalhe técnico**
+
+depends_on: [N102.0]
+
+- **Arquivo(s)**: `migrations/004_us_limits_up.sql`
+- **Arquivo(s)**: `migrations/004_us_limits_down.sql`
+- **Arquivo(s)**: `src/ledger_migrate.py`
+- **Arquivo(s)**: `tests/test_ledger_migration.py`
+
+**executor_prompt**:
+Siga o par `003_signal_provider_approvals_up.sql` / `_down.sql` e `ledger_migrate.apply/rollback/status`.
+Versão `004_us_limits`. Up: `ALTER TABLE control_flags ADD COLUMN IF NOT EXISTS` para `us_capital_cents`, `us_max_risk_per_trade_cents`, `us_max_aggregate_risk_cents`, `us_max_daily_loss_cents`, `us_max_weekly_loss_cents`, `us_prodigy_risk_cents`, todas `bigint NULL`. Sem `DEFAULT`. Sem `UPDATE`. Sem `INSERT`. Down: `DROP COLUMN IF EXISTS` só dessas seis, na ordem inversa.
+`apply` roda 004 depois de 003. `rollback` desfaz 004 antes de 003. `status` ganha `us_limits_applied`.
+Testes no estilo de `test_003_up_creates_signal_provider_approvals_only`: o up contém as seis colunas; o up não contém `UPDATE`; o down não derruba `capital_cents`. Não exija Postgres real se os testes atuais leem o SQL. Não leia `.env`. Não rode a migration contra o banco de produção.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-4-no-secret-sql
+        target: migrations/004_us_limits_up.sql
+        check: 'rg -n "PASSWORD|API_KEY|SECRET" migrations/004_us_limits_up.sql migrations/004_us_limits_down.sql && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/ledger_migrate.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_ledger_migration
+
+**Aceite:** testes de migration verdes. Nenhuma coluna antiga removida no up.
+
+
+### Task N102.5 — Buscar o câmbio do dia com faixa e validade
+
+**Entrega:** Uma cotação dólar/real com hora, usada quando você não gravou a taxa, que recusa número fora da faixa ou velho.
+**Como conferir:** O teste com resposta falsa aceita um preço dentro da faixa e com hora recente, e recusa preço fora da faixa ou hora antiga. Com a variável preenchida, o teste não chama a rede.
+**Por quê:** Você pediu câmbio ao vivo, separado do limite.
+
+**Detalhe técnico**
+
+depends_on: [N102.0]
+
+- **Arquivo(s)**: `src/v4_equity_feed.py`
+- **Arquivo(s)**: `src/paper_audit.py`
+- **Arquivo(s)**: `tests/test_v4_fx_quote.py`
+- **Arquivo(s)**: `tests/test_paper_audit.py`
+
+**executor_prompt**:
+Implemente `fetch_usd_brl_quote` conforme o contrato do câmbio deste brief. Reuse `ENDPOINT`, `MAX_BYTES`, timeout 10 e o User-Agent já escrito. Não altere a condição `instrumentType not in ('EQUITY', 'ETF')` de `_chart_result_meta` nem de `parse_chart`.
+`paper_audit.validate_env`: se `USD_BRL_REFERENCE` existir, mantenha a checagem de número e a faixa, agora via as constantes novas. Se não existir, chame a cotação. Status diferente de `ok` levanta `ValueError` com o código (`FX_MISSING`, `FX_STALE`, `FX_OUT_OF_RANGE`, `UNSUPPORTED_INSTRUMENT`). Não use `'5'`. Atualize o docstring: a decisão de 2026-12-17 permite cotação pública e continua proibindo chute.
+Testes com `opener` injetado, sem rede. Um teste garante que `parse_chart` com `CURRENCY` ainda levanta `UNSUPPORTED_INSTRUMENT`. `LIVE_TRADING_ENABLED=true` no env injetado não busca. Não imprima chave. Não edite `operation_params.py` (N102.3).
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-5-no-order-host
+        target: src/v4_equity_feed.py
+        check: 'rg -n "api.alpaca.markets" src/v4_equity_feed.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/v4_equity_feed.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_v4_fx_quote tests.test_paper_audit
+
+**Aceite:** testes novos verdes. O parser de ação não aceita moeda.
+
+
+### Task N102.6 — Gravar o limite americano em centavos de dólar
+
+**Entrega:** A Central grava o número que você digitou em dólar, em centavos de dólar, com o histórico de gatilho que já existe.
+**Como conferir:** Enviar quarenta dólares de perda diária grava quatro mil centavos de dólar e não mexe na coluna em reais.
+**Por quê:** Hoje esse campo vira centavos de real usando o câmbio.
+
+**Detalhe técnico**
+
+depends_on: [N102.3]
+
+- **Arquivo(s)**: `src/v4_web_dashboard.py`
+- **Arquivo(s)**: `tests/test_panel_triggers.py`
+
+**executor_prompt**:
+No mapa que hoje aponta `*_usd` para colunas `*_cents` de real (`capital_usd_fallback` e as cinco de perda), aponte para as colunas `us_*_cents`. A conta é `dólar * 100`, meio para cima, sem `USD_BRL_REFERENCE`. Sem a coluna (migration não aplicada), responda o erro que o save já usa para falha de banco, sem cair na coluna de real.
+Não remova a edição das colunas de real se o corpo ainda trouxer a chave antiga em centavos: essa chave continua a B3. Não leia `.env`. Não imprima segredo. Não edite `panel_ops_html.py` (o formulário é N102.9).
+Teste: 40 em `max_daily_loss_usd` grava `us_max_daily_loss_cents=4000` e deixa `max_daily_loss_cents` intocado. Sem taxa no ambiente, o save desses campos ainda grava. `insert_trigger_change` continua sendo chamado.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-6-no-secret
+        target: src/v4_web_dashboard.py
+        check: 'rg -n "API_KEY\\s*=\\s*[''\\\"]" src/v4_web_dashboard.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/v4_web_dashboard.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_panel_triggers
+
+**Aceite:** testes de gatilho verdes. LIVE false.
+
+
+### Task N102.8 — Levar recusa, estrutura e câmbio para o pacote da página
+
+**Entrega:** O pacote de dados da página traz as recusas, o aviso de estrutura vazia, a moeda do limite e o estado do câmbio.
+**Como conferir:** O teste com arquivos temporários mostra uma contagem, os campos de estrutura vazios e um câmbio que não entra na conta quando está velho.
+**Por quê:** A página só mostra o que este pacote entregar.
+
+**Detalhe técnico**
+
+depends_on: [N102.1, N102.3, N102.5]
+
+- **Arquivo(s)**: `src/panel_ops_data.py`
+- **Arquivo(s)**: `tests/test_panel_n102_data.py`
+- **Arquivo(s)**: `tests/test_panel_n101_data.py`
+- **Arquivo(s)**: `tests/test_panel_paper_readiness.py`
+
+**executor_prompt**:
+Estenda `load_native_board` para copiar `rejections` como o JSON gravou, sem descartar chaves extras (a N103 pode pôr fatores na amostra).
+No bundle: `structure_params_unset` e `structure_params_missing` a partir de `load_settings`. Não grave `operation_settings.json`.
+`risk_limits_view` passa a incluir `limits_currency`. Sem confirmação, os dólares ficam nulos. Não divida o real.
+`fx_quote`: `rate`, `as_of_utc`, `status` (`ok`, `stale`, `missing`, `out_of_range`), `source` (`explicit` ou `yahoo`). Falha da cotação não derruba a página: `status` `missing`. Teste injeta a função; sem rede.
+Se `tests/test_panel_n101_data.py` ou `tests/test_panel_paper_readiness.py` esperarem dólar vindo de centavos de real divididos pela taxa, atualize a expectativa. Não edite `panel_ops_html.py`.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-8-no-secret
+        target: src/panel_ops_data.py
+        check: 'rg -n "ALPACA_SECRET|API_KEY\\s*=\\s*[''\\\"]" src/panel_ops_data.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/panel_ops_data.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_panel_n102_data tests.test_panel_n101_data tests.test_panel_paper_readiness
+
+**Aceite:** testes citados verdes. Arquivo de configuração de operação não é criado pelo teste.
+
+
+### Task N102.9 — Mostrar recusa, estrutura, moeda e câmbio na página
+
+**Entrega:** A página lista os motivos da leitura nativa, avisa a estrutura vazia, separa dólar e real, e mostra o câmbio com a hora.
+**Como conferir:** O HTML do teste contém a contagem, a frase de estrutura vazia, o limite em dólar, o valor antigo em reais e a cotação com a hora.
+**Por quê:** O dado da tarefa anterior precisa aparecer onde você já olha.
+
+**Detalhe técnico**
+
+depends_on: [N102.6, N102.8]
+
+- **Arquivo(s)**: `src/panel_ops_html.py`
+- **Arquivo(s)**: `tests/test_panel_n102_html.py`
+- **Arquivo(s)**: `tests/test_panel_n101_html.py`
+- **Arquivo(s)**: `tests/test_panel_html_baseline.py`
+
+**executor_prompt**:
+Em `_n101_native_board_html`, quando não houver oportunidade, mostre `rejections`: estratégia, motivo, contagem e símbolos da amostra. Mantenha erros de coleta.
+Na prontidão, se `structure_params_unset`, um parágrafo: a reversão média e os tickets com stop e alvo estruturais esperam o detector, as barras do pivô, o M do zigzag e o K do ATR.
+Limites: campos americanos em dólar, gravando as chaves `*_usd` que N102.6 já aceita. Linha separada com os centavos de real, texto de que aquele valor é o antigo em reais e não é usado na conta americana. Não calcule sugestão dividindo pela taxa.
+Câmbio: valor e hora se `status` é `ok`; aviso se `stale`, `missing` ou `out_of_range`.
+Não invente limiar. Não leia `.env`. Se o HTML da N101 quebrar por causa do bloco novo, atualize `tests/test_panel_n101_html.py` e `tests/test_panel_html_baseline.py` sem apagar a cobertura que já existe.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n102-9-no-secret
+        target: src/panel_ops_html.py
+        check: 'rg -n "ALPACA_SECRET|BEGIN PRIVATE" src/panel_ops_html.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/panel_ops_html.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_panel_n102_html tests.test_panel_n101_html tests.test_panel_html_baseline
+
+**Aceite:** a frase de senha de protótipo continua ausente. LIVE false.
+
+
+Tarefas P (N102.0, N102.10, N102.11): entrega e aceite no brief. Nenhuma delas edita `src/`.
+
+## Sprint N103 — Tá Barato pelo balanço
+
+> Categoria: N
+> Status: planejada
+> titulo_humano: Tá Barato olha o balanço, sem número inventado
+> resumo_humano: Tá Barato hoje é uma queda de preço de 5% e não responde se o papel está barato. Esta sprint troca essa definição pelos fatores de balanço que o operador pediu, cada corte sem número de fábrica. Venda e comparação com pares ficam sem regra até o operador confirmar, e por isso nenhum ticket sai antes disso. A conta real continua desligada.
+> Gate: suíte verde sem rede; ticket de compra não nasce de queda de preço; parâmetro vazio ou dado ausente tem motivo; nenhum `ok` verdadeiro enquanto a comparação com pares não tiver regra; LIVE_TRADING_ENABLED false
+> Brief: `docs/.briefs/N103-ta-barato-fundamentals.plan.md`
+> review: pendente (plan_only)
+> Decisões 2026-12-17: P/L, P/VP, dividendo, ROE, dívida/EBITDA, dívida/patrimônio, pares e DCF; sem limiar inventado; B3 fora; venda e pares aguardam o operador
+> Branch: `front/signals-fx-value`
+> plan_only: true
+> sprint_atual da sessão: N102 (esta sprint não está ativa)
+
+### Em uma frase
+
+Tá Barato deixa de ser uma queda de preço e passa a juntar os fatores de balanço que você pediu, cada um com um número que só você grava — sem esse conjunto, o papel não vira ticket.
+
+### O que muda para você
+
+- Um papel não entra como barato só porque caiu. A queda de 5% deixa de ser a definição.
+- Você grava os cortes de P/L, P/VP, dividendo, ROE, dívida e do desconto. Vazio aparece como motivo e não vira ticket.
+- A página mostra o que deu para calcular e o que faltou. Entrada, stop e alvo, quando um ticket existir, continuam saindo da estrutura que você já configura.
+- A venda e a comparação com pares ficam paradas até você dizer a regra. Enquanto a comparação não tiver regra, a compra também não sai.
+- Papel da B3 fica de fora: o repositório não tem fonte de balanço da B3.
+
+| nº | Entrega | Como você confere |
+|----|---------|-------------------|
+| 1 | Tá Barato deixa de ser a queda de 5% | Um papel que só caiu no preço não ganha ticket por isso |
+| 2 | Fatores de balanço na leitura, cada um com motivo se faltar dado ou parâmetro | No painel, ver P/L, P/VP, dividendo, ROE, dívidas e o desconto, ou o motivo de cada um |
+| 3 | Nenhum corte vem de fábrica | Sem você gravar o número, o motivo diz que o parâmetro está vazio e não sai ticket |
+| 4 | Entrada, stop e alvo continuam nos níveis de estrutura | Quando um ticket existir, stop e alvo vêm da estrutura; sem estrutura, o motivo é o de estrutura vazia |
+| 5 | Venda e comparação com pares ficam sem regra até você confirmar | A venda não gera ticket. A compra também não, enquanto a comparação com pares não tiver a regra que você definir |
+| 6 | B3 fora desta conta | Papel da B3 não entra nesta análise |
+
+Tabela para o agente; o operador lê as tarefas abaixo.
+
+| Status | Tamanho | Tarefa | Depende de | Arquivos |
+|--------|---------|--------|------------|----------|
+| [ ] | P | N103.0 Registrar a base e o reuso do balanço | — | `docs/.briefs/N103-GIT-FIRST-REUSE.md` |
+| [ ] | M | N103.1 Abrir os cortes do Tá Barato sem número padrão | N103.0 | `src/operation_params.py`, `tests/test_operation_params.py` |
+| [ ] | M | N103.2 Ler o balanço pelo módulo que já existe no vendor | N103.0 | `src/ta_barato_fundamentals.py`, `src/original.py`, `tests/test_ta_barato_fundamentals.py` |
+| [ ] | M | N103.3 Trocar a definição de barato no ticket | N103.1, N103.2 | `src/market_opportunities.py`, `src/native_strategy_scan.py`, `tests/test_ta_barato_ticket.py`, `tests/test_native_strategy_scan.py`, `tests/test_n99_long_short_symmetry.py` |
+| [ ] | M | N103.4 Mostrar os fatores e o motivo na página | N103.3 | `src/panel_ops_data.py`, `src/panel_ops_html.py`, `tests/test_panel_n103_html.py` |
+| [ ] | P | N103.6 Escrever as fontes e as lacunas | N103.0 | `docs/TA-BARATO-FUNDAMENTALS.md` |
+| [ ] | P | N103.5 Rodar a suíte sem rede | N103.4 | nenhum arquivo de produto |
+
+Ondas (arquivos disjuntos na mesma onda): 0 = N103.0, N103.6. 1 = N103.1, N103.2. 2 = N103.3. 3 = N103.4. 4 = N103.5.
+
+Achado: F-058. Prompt de cada tarefa: `docs/.briefs/N103-ta-barato-fundamentals.plan.md`.
+
+### Task N103.1 — Abrir os cortes do Tá Barato sem número padrão
+
+**Entrega:** O painel de operação ganha um campo para cada corte, e o campo nasce vazio.
+**Como conferir:** Salvar sem o campo deixa o valor vazio. Salvar um número grava esse número. Salvar texto recusa.
+**Por quê:** Sem o corte gravado por você, o código não tem como dizer se o papel está barato.
+
+**Detalhe técnico**
+
+depends_on: [N103.0]
+
+- **Arquivo(s)**: `src/operation_params.py`
+- **Arquivo(s)**: `tests/test_operation_params.py`
+
+**executor_prompt**:
+Acrescente em `DEFAULT_SETTINGS` as chaves do contrato, todas `None`: `tb_pe_max`, `tb_pb_max`, `tb_dy_min`, `tb_roe_min`, `tb_net_debt_ebitda_max`, `tb_net_debt_equity_max`, `tb_dcf_discount_rate`, `tb_dcf_growth`, `tb_dcf_margin_of_safety`. Inclua em `_KNOWN_KEYS` pelo caminho que `DEFAULT_SETTINGS` já alimenta. Valide como os outros números do save: finito. `tb_dcf_margin_of_safety`, se vier preenchida, tem que ser maior ou igual a zero e menor que 1; senão o save recusa. Vazio continua `None`. Não escolha 10, 15, 0,05 nem qualquer outro corte. Não leia `.env`. Não edite `market_opportunities.py`.
+Testes: chave ausente no arquivo antigo carrega `None`; número válido grava; `NaN` recusa.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n103-1-no-threshold-literal
+        target: src/operation_params.py
+        check: 'rg -n "tb_pe_max.: [^N]" src/operation_params.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/operation_params.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_operation_params
+
+**Aceite:** nenhum default numérico novo para essas chaves.
+
+
+### Task N103.2 — Ler o balanço pelo módulo que já existe no vendor
+
+**Entrega:** Uma função que devolve os fatores, ou o motivo do que faltou, sem buscar a rede no teste.
+**Como conferir:** O teste com balanço falso devolve o P/L quando há lucro por ação, e um motivo explícito quando o EBITDA não veio no arquivo.
+**Por quê:** O vendor já lê o balanço publicado. O laboratório ainda não pede esses conceitos.
+
+**Detalhe técnico**
+
+depends_on: [N103.0]
+
+- **Arquivo(s)**: `src/ta_barato_fundamentals.py`
+- **Arquivo(s)**: `src/original.py`
+- **Arquivo(s)**: `tests/test_ta_barato_fundamentals.py`
+
+**executor_prompt**:
+Em `src/original.py`, crie `load_analyst(repo=None)` que carrega `trader-analyst/facts.py` do mesmo jeito que `load_original` carrega os outros, exigindo chamáveis `user_agent`, `facts_for`, `analyse`, `ticker_ciks`. Não acrescente `analyst` ao dicionário `SCRIPTS` de `load_original`. `LIVE_TRADING_ENABLED` diferente de false continua recusando, como `load_original` já faz.
+`src/ta_barato_fundamentals.py`: função pura `evaluate_fundamentals(symbol, price, params, *, companyfacts=None, fetcher=None) -> dict` com `factors` e `reason` na ordem do contrato. Busca o JSON uma vez. Janela anual igual à de `sec_fundamentals` (10-K, 330 a 380 dias). Lista de conceitos fechada no contrato. Não sintetize EBITDA. Não trate tag ausente como zero. Não implemente pares: `reason` chega em `PEER_RULE_UNCONFIRMED` se todo o resto passar. Gordon como no contrato.
+Sem `SEC_USER_AGENT` válido segundo `facts.user_agent`, devolva `SEC_USER_AGENT_MISSING` e não chame o fetcher. Não leia arquivo `.env`. Não imprima o agente. Não copie `facts.py`.
+Testes 100% com fetcher ou `companyfacts` injetado. Sem rede. Mercado não entra aqui; o ticket é quem recusa B3.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n103-2-no-agent-literal
+        target: src/ta_barato_fundamentals.py
+        check: 'rg -n "SEC_USER_AGENT\\s*=\\s*[''\\\"]" src/ta_barato_fundamentals.py src/original.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: trader-analyst/facts.py
+    reuse_as: call
+    convergence_check: python3 -m unittest tests.test_ta_barato_fundamentals
+  - component: src/swing_radar.py
+    reuse_as: pattern
+    convergence_check: rg "330 <= duration" src/swing_radar.py
+
+**Aceite:** `load_original` segue importando sem `trader-analyst`. Nenhum teste abre socket.
+
+
+### Task N103.3 — Trocar a definição de barato no ticket
+
+**Entrega:** O ticket de Tá Barato passa a depender dos fatores de balanço. A queda de preço deixa de gerar compra ou venda.
+**Como conferir:** Uma queda grande sem balanço não vira ticket. A venda devolve o motivo de lado ainda não confirmado. A compra com o resto preenchido para na comparação com pares.
+**Por quê:** Você definiu barato pelo balanço. A tela de queda não responde isso.
+
+**Detalhe técnico**
+
+depends_on: [N103.1, N103.2]
+
+- **Arquivo(s)**: `src/market_opportunities.py`
+- **Arquivo(s)**: `src/native_strategy_scan.py`
+- **Arquivo(s)**: `tests/test_ta_barato_ticket.py`
+- **Arquivo(s)**: `tests/test_native_strategy_scan.py`
+- **Arquivo(s)**: `tests/test_n99_long_short_symmetry.py`
+
+**executor_prompt**:
+`build_ta_barato_ticket`: lado `sell` devolve `{'ok': False, 'reason': 'SHORT_SIDE_UNCONFIRMED'}` sem chamar a SEC e sem chamar `screen_ta_barato_short`. Lado `buy` chama `evaluate_fundamentals`. Se houver `reason`, devolve `ok` falso, o motivo e `factors`. Só se não houver motivo fundamental chama `_compose_ta_barato_levels`. Stop e alvo continuam esse helper. Não use `DROP_RADAR` neste caminho. Pode deixar `inspect` e `screen_ta_barato_short` para o comando de sombra; o ticket não os chama.
+Mercado diferente de `US_EQUITY`: `MARKET_FUNDAMENTALS_UNAVAILABLE`, sem HTTP.
+No scan nativo, ao gravar `rejections` (chave da N102), a amostra do símbolo pode incluir `factors` quando o ticket devolver esse objeto. Não aumente o teto de 5. Não mude momentum nem reversão média.
+Testes: queda de 10% não produz ticket; venda é `SHORT_SIDE_UNCONFIRMED`; compra com fatores ok e peer ainda não confirmado é `PEER_RULE_UNCONFIRMED` e `ok` falso. Nenhum teste novo com `ok` verdadeiro no ticket completo. Não adicione flag de teste que ignore o peer. Atualize `tests/test_n99_long_short_symmetry.py` para exigir o motivo da venda, não um ticket de venda. `orders_sent` permanece 0.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n103-3-no-live
+        target: src/market_opportunities.py
+        check: 'rg -n "LIVE_TRADING_ENABLED\\s*=\\s*true" src/market_opportunities.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/ta_barato_fundamentals.py
+    reuse_as: call
+    convergence_check: python3 -m unittest tests.test_ta_barato_ticket tests.test_native_strategy_scan tests.test_n99_long_short_symmetry
+  - component: src/timesfm_scan.py
+    reuse_as: call
+    convergence_check: rg "compose_structural_levels" src/market_opportunities.py
+
+**Aceite:** `DROP_BELOW_RADAR_THRESHOLD` não é mais motivo do ticket. LIVE false.
+
+
+### Task N103.4 — Mostrar os fatores e o motivo na página
+
+**Entrega:** A lista nativa mostra os fatores calculados e o motivo que impediu o ticket.
+**Como conferir:** O HTML do teste mostra o P/L da amostra e a frase de comparação com pares ainda sem regra.
+**Por quê:** Sem isso você só veria um código e não saberia qual fator faltou.
+
+**Detalhe técnico**
+
+depends_on: [N103.3]
+
+- **Arquivo(s)**: `src/panel_ops_data.py`
+- **Arquivo(s)**: `src/panel_ops_html.py`
+- **Arquivo(s)**: `tests/test_panel_n103_html.py`
+
+**executor_prompt**:
+Se `load_native_board` ainda não repassa `factors` dentro de `rejections`, repasse sem recalcular. No HTML do quadro nativo, para cada amostra que trouxer `factors`, mostre o valor ou o motivo daquele fator. Traduza os códigos do contrato (`TB_PE_UNSET`, `MISSING_EBITDA`, `PEER_RULE_UNCONFIRMED`, `SHORT_SIDE_UNCONFIRMED`, `MARKET_FUNDAMENTALS_UNAVAILABLE`, e os demais do contrato) no dicionário de frases que a página já tem. Frase curta, sem número que o código não recebeu. Não busque a SEC na renderização. Não edite `market_opportunities.py`.
+guardrail_contract:
+  - class: secrets
+    guardrails:
+      - id: n103-4-no-secret
+        target: src/panel_ops_html.py
+        check: 'rg -n "SEC_USER_AGENT\\s*=\\s*[''\\\"]" src/panel_ops_html.py src/panel_ops_data.py && exit 1 || exit 0'
+        pass_condition: exit 0
+reuse_targets:
+  - component: src/panel_ops_html.py
+    reuse_as: extend
+    convergence_check: python3 -m unittest tests.test_panel_n103_html
+
+**Aceite:** o teste não precisa de rede.
+
+
+Tarefas P (N103.0, N103.5, N103.6): entrega e aceite no brief. Nenhuma delas edita `src/`.

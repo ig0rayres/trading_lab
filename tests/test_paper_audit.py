@@ -23,7 +23,8 @@ BASE_NO_FX = {k: v for k, v in BASE.items() if k != 'USD_BRL_REFERENCE'}
 
 class PaperTests(unittest.TestCase):
     def test_environment(self):
-        self.assertEqual(validate_env(BASE), Decimal('5.00'))
+        with patch('v4_equity_feed.fetch_usd_brl_quote', return_value={'status': 'FX_MISSING', 'source': 'yahoo'}):
+            self.assertEqual(validate_env(BASE), Decimal('5.00'))
     def test_live_rejected(self):
         with self.assertRaises(ValueError): validate_env({**BASE, 'LIVE_TRADING_ENABLED':'true'})
     def test_live_endpoint_rejected(self):
@@ -33,18 +34,22 @@ class PaperTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'FX_MISSING'):
                 validate_env({**BASE, 'USD_BRL_REFERENCE': ''})
 
-    def test_explicit_fx_does_not_fetch_quote(self):
-        with patch('v4_equity_feed.fetch_usd_brl_quote') as fetch:
-            fetch.side_effect = AssertionError('quote fetch must not run when USD_BRL_REFERENCE is set')
+    def test_live_quote_preferred_over_env_reference(self):
+        quote = {'status': 'ok', 'rate': 5.80, 'as_of_utc': '2026-12-17T12:00:00+00:00', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', return_value=quote):
+            fx = validate_env(BASE)
+        self.assertEqual(fx, Decimal('5.80'))
+
+    def test_env_fx_fallback_when_quote_fails(self):
+        with patch('v4_equity_feed.fetch_usd_brl_quote', return_value={'status': 'FX_STALE', 'source': 'yahoo'}):
             fx = validate_env(BASE)
         self.assertEqual(fx, Decimal('5.00'))
-        fetch.assert_not_called()
 
-    def test_env_fx_uses_sanity_constants(self):
-        with self.assertRaises(ValueError):
-            validate_env({**BASE, 'USD_BRL_REFERENCE': str(FX_MIN_BRL_PER_USD - Decimal('0.01'))})
-        with self.assertRaises(ValueError):
-            validate_env({**BASE, 'USD_BRL_REFERENCE': str(FX_MAX_BRL_PER_USD + Decimal('0.01'))})
+    def test_out_of_range_env_falls_through_to_quote_error(self):
+        with patch('v4_equity_feed.fetch_usd_brl_quote', return_value={'status': 'FX_STALE', 'source': 'yahoo'}):
+            with self.assertRaisesRegex(ValueError, 'FX_STALE'):
+                validate_env({**BASE, 'USD_BRL_REFERENCE': str(FX_MAX_BRL_PER_USD + Decimal('0.01'))})
 
     def test_validate_env_fetches_when_reference_missing(self):
         now = int(datetime(2026, 12, 17, 15, 0, tzinfo=timezone.utc).timestamp())

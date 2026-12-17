@@ -2267,15 +2267,14 @@ def build_panel_copy(
 
 def _panel_fx_decimal(env: dict[str, str]) -> Decimal | None:
     try:
-        from paper_audit import amount  # noqa: PLC0415
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
 
-        raw = str(env.get('USD_BRL_REFERENCE', '')).strip()
-        if not raw:
+        resolved = resolve_usd_brl(env)
+        if resolved.get('status') != 'ok' or resolved.get('rate') is None:
             return None
-        fx = amount(raw)
-        if fx <= 0:
-            return None
-        return fx if isinstance(fx, Decimal) else Decimal(str(fx))
+        rate = resolved['rate']
+        fx = rate if isinstance(rate, Decimal) else Decimal(str(rate))
+        return fx if fx > 0 else None
     except (ImportError, ValueError, TypeError, InvalidOperation):
         return None
 
@@ -2336,58 +2335,40 @@ def _panel_fx_status_from_fetch(status: str) -> str:
     return mapping.get(str(status or ''), 'missing')
 
 
+def _panel_source_from_resolve(source: str) -> str:
+    if source == 'env_fallback':
+        return 'explicit'
+    return 'yahoo'
+
+
 def build_panel_fx_quote(
     env: dict[str, str],
     *,
     fetch_usd_brl_quote: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
-    explicit = _panel_fx_decimal(env)
-    if explicit is not None:
-        try:
-            from v4_equity_feed import FX_MAX_BRL_PER_USD, FX_MIN_BRL_PER_USD  # noqa: PLC0415
-
-            if FX_MIN_BRL_PER_USD <= explicit <= FX_MAX_BRL_PER_USD:
-                return {
-                    'rate': _panel_json_value(explicit),
-                    'as_of_utc': None,
-                    'status': 'ok',
-                    'source': 'explicit',
-                }
-        except ImportError:
-            return {
-                'rate': _panel_json_value(explicit),
-                'as_of_utc': None,
-                'status': 'ok',
-                'source': 'explicit',
-            }
-        return {
-            'rate': None,
-            'as_of_utc': None,
-            'status': 'out_of_range',
-            'source': 'explicit',
-        }
     try:
-        from v4_equity_feed import fetch_usd_brl_quote as default_fetch  # noqa: PLC0415
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
 
-        fetch = fetch_usd_brl_quote if fetch_usd_brl_quote is not None else default_fetch
-        raw = fetch(env=env)
+        resolved = resolve_usd_brl(
+            env,
+            fetch=fetch_usd_brl_quote,
+        )
     except Exception:
         return {'rate': None, 'as_of_utc': None, 'status': 'missing', 'source': 'yahoo'}
-    if not isinstance(raw, dict):
-        return {'rate': None, 'as_of_utc': None, 'status': 'missing', 'source': 'yahoo'}
-    panel_status = _panel_fx_status_from_fetch(str(raw.get('status') or ''))
-    if panel_status != 'ok':
+    panel_source = _panel_source_from_resolve(str(resolved.get('source') or ''))
+    if resolved.get('status') == 'ok' and resolved.get('rate') is not None:
         return {
-            'rate': None,
-            'as_of_utc': _panel_json_value(raw.get('as_of_utc')),
-            'status': panel_status,
-            'source': 'yahoo',
+            'rate': _panel_json_value(resolved['rate']),
+            'as_of_utc': _panel_json_value(resolved.get('as_of_utc')),
+            'status': 'ok',
+            'source': panel_source,
         }
+    panel_status = _panel_fx_status_from_fetch(str(resolved.get('status') or ''))
     return {
-        'rate': _panel_json_value(raw.get('rate')),
-        'as_of_utc': _panel_json_value(raw.get('as_of_utc')),
-        'status': 'ok',
-        'source': 'yahoo',
+        'rate': None,
+        'as_of_utc': _panel_json_value(resolved.get('as_of_utc')),
+        'status': panel_status,
+        'source': panel_source,
     }
 
 

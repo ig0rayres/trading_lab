@@ -1302,14 +1302,12 @@ def persist_dedupe_ids(root: Path, ids: set[str]) -> None:
 
 def _fx_from_env() -> tuple[float | None, str | None]:
     try:
-        from paper_audit import amount  # noqa: PLC0415
-        raw = os.environ.get('USD_BRL_REFERENCE', '')
-        if not raw:
-            return None, 'FX_MISSING'
-        fx = float(amount(raw))
-        if not 2 <= fx <= 12:
-            return None, 'FX_MISSING'
-        return fx, None
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+        resolved = resolve_usd_brl(os.environ)
+        if resolved.get('status') == 'ok' and resolved.get('rate') is not None:
+            return float(resolved['rate']), None
+        return None, str(resolved.get('status') or 'FX_MISSING')
     except (ImportError, TypeError, ValueError):
         return None, 'FX_MISSING'
 

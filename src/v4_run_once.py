@@ -90,8 +90,17 @@ def main(argv=None):
         news = json.loads(Path(args.news).read_text(encoding='utf-8')) if args.news else None
         signals = json.loads(Path(args.signals).read_text(encoding='utf-8')) if args.signals else None
         from decimal import Decimal
-        fx = os.getenv('USD_BRL_REFERENCE')
-        result = build(universe, news=news, signals=signals, secret=os.getenv('SIGNAL_COPY_SECRET', ''), fx=Decimal(fx) if fx else None)
+        from paper_audit import resolve_usd_brl  # noqa: PLC0415
+
+        resolved = resolve_usd_brl(os.environ)
+        fx_val = resolved.get('rate') if resolved.get('status') == 'ok' else None
+        result = build(
+            universe,
+            news=news,
+            signals=signals,
+            secret=os.getenv('SIGNAL_COPY_SECRET', ''),
+            fx=Decimal(str(fx_val)) if fx_val is not None else None,
+        )
         folder = Path(args.output_dir)
         if folder.is_symlink():
             raise ValueError('UNSAFE_OUTPUT_DIRECTORY')

@@ -286,7 +286,7 @@ def end_order_risk_scope() -> None:
 
 def _equity_cache_key(env: dict[str, str]) -> str:
     scope = _order_risk_scope or 'global'
-    fx, _fx_err = _fx_decimal_from_env(env)
+    fx, _fx_err = _fx_brl_per_usd(env)
     suffix = 'missing' if fx is None else str(fx)
     return f'{scope}:{suffix}'
 
@@ -342,21 +342,15 @@ def read_paper_equity_usd(
 
 
 def _fx_brl_per_usd(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
-    fx, fx_err = _fx_decimal_from_env(env)
-    if fx is not None:
-        return fx, None
-    from v4_equity_feed import fetch_usd_brl_quote  # noqa: PLC0415
+    from paper_audit import resolve_usd_brl  # noqa: PLC0415
 
-    quote = fetch_usd_brl_quote(env=env)
-    if quote.get('status') == 'ok' and quote.get('rate') is not None:
+    resolved = resolve_usd_brl(env)
+    if resolved.get('status') == 'ok' and resolved.get('rate') is not None:
         try:
-            return Decimal(str(quote['rate'])), None
+            return Decimal(str(resolved['rate'])), None
         except (TypeError, ValueError):
-            pass
-    code = str(quote.get('status') or quote.get('code') or 'FX_MISSING')
-    if code == 'ok':
-        code = 'FX_MISSING'
-    return None, code
+            return None, 'FX_MISSING'
+    return None, str(resolved.get('status') or 'FX_MISSING')
 
 
 def _fetch_paper_equity_brl(env: dict[str, str]) -> tuple[Decimal | None, str | None]:
@@ -389,10 +383,9 @@ def us_paper_limits_for_env(
     env = env or os.environ
     meta: dict[str, Any] = {}
     if fx is None:
-        rate, fx_err = _fx_decimal_from_env(env)
+        rate, fx_err = _fx_brl_per_usd(env)
         if rate is None:
-            code = fx_err or 'FX_MISSING'
-            raise ValueError(code)
+            raise ValueError(fx_err or 'FX_MISSING')
     else:
         rate = fx if isinstance(fx, Decimal) else Decimal(str(fx))
         if rate <= 0:

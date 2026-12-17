@@ -210,14 +210,19 @@ class NativeStrategyScanTests(unittest.TestCase):
 
     def test_fx_missing_blocks_submit_but_collect_persists_snapshot(self):
         self.env['USD_BRL_REFERENCE'] = ''
-        out = self._run(opportunities=[_momentum_long_opp()])
-        self.assertEqual(out['reject_code'], 'FX_MISSING')
-        self.assertEqual(list(self.queue.glob('*.json')), [])
-        collected = self._run(submit=False, collect_fn=lambda **_k: [_momentum_long_opp()])
-        self.assertEqual(collected['status'], 'OK')
-        self.assertTrue(nss._snapshot_path(self.root).is_file())
-        reasons = {row['reason'] for row in collected.get('skipped', [])}
-        self.assertIn('FX_MISSING', reasons)
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+            out = self._run(opportunities=[_momentum_long_opp()])
+            self.assertEqual(out['reject_code'], 'FX_MISSING')
+            self.assertEqual(list(self.queue.glob('*.json')), [])
+            collected = self._run(submit=False, collect_fn=lambda **_k: [_momentum_long_opp()])
+            self.assertEqual(collected['status'], 'OK')
+            self.assertTrue(nss._snapshot_path(self.root).is_file())
+            reasons = {row['reason'] for row in collected.get('skipped', [])}
+            self.assertIn('FX_MISSING', reasons)
 
     def test_both_sides_same_bar_dropped(self):
         buy = {**_momentum_long_opp(), 'strategy_key': 'ta_barato'}

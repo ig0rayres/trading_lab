@@ -120,11 +120,34 @@ class PanelN102DataTests(unittest.TestCase):
         self.assertEqual(view['max_daily_loss_usd'], '40')
         self.assertEqual(view['max_loss_per_trade_usd'], '5')
 
-    def test_fx_quote_explicit_ok(self):
-        quote = build_panel_fx_quote({'USD_BRL_REFERENCE': '5.25', 'LIVE_TRADING_ENABLED': 'false'})
+    def test_fx_quote_explicit_ok_when_live_fails(self):
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        quote = build_panel_fx_quote(
+            {'USD_BRL_REFERENCE': '5.25', 'LIVE_TRADING_ENABLED': 'false'},
+            fetch_usd_brl_quote=_fail_fetch,
+        )
         self.assertEqual(quote['status'], 'ok')
         self.assertEqual(quote['source'], 'explicit')
         self.assertEqual(quote['rate'], '5.25')
+
+    def test_fx_quote_live_ok_when_env_set(self):
+        def _ok_fetch(**_kwargs):
+            return {
+                'status': 'ok',
+                'rate': 6.0,
+                'as_of_utc': '2026-12-17T12:00:00+00:00',
+                'source': 'yahoo',
+            }
+
+        quote = build_panel_fx_quote(
+            {'USD_BRL_REFERENCE': '5.25', 'LIVE_TRADING_ENABLED': 'false'},
+            fetch_usd_brl_quote=_ok_fetch,
+        )
+        self.assertEqual(quote['status'], 'ok')
+        self.assertEqual(quote['source'], 'yahoo')
+        self.assertEqual(quote['rate'], 6.0)
 
     def test_fx_quote_stale_fetch_does_not_expose_rate(self):
         quote = build_panel_fx_quote(

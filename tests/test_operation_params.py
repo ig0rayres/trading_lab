@@ -301,13 +301,25 @@ class OperationParamsN102NoDefaultFxTests(unittest.TestCase):
     def test_equity_cache_key_missing_fx_uses_missing_suffix(self):
         mod = op
         env = {k: v for k, v in os.environ.items() if k != 'USD_BRL_REFERENCE'}
-        key = mod._equity_cache_key(env)
+        env['LIVE_TRADING_ENABLED'] = 'false'
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+            key = mod._equity_cache_key(env)
         self.assertTrue(key.endswith(':missing'), key)
         self.assertNotIn(':5', key)
 
     def test_equity_cache_key_explicit_five(self):
         mod = op
-        key = mod._equity_cache_key({'USD_BRL_REFERENCE': '5'})
+        env = {'USD_BRL_REFERENCE': '5', 'LIVE_TRADING_ENABLED': 'false'}
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
+        with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+            key = mod._equity_cache_key(env)
         self.assertTrue(key.endswith(':5'), key)
 
     def test_fetch_paper_equity_brl_without_fx_returns_fx_missing(self):
@@ -325,8 +337,15 @@ class OperationParamsN102NoDefaultFxTests(unittest.TestCase):
 
     def test_fetch_paper_equity_brl_with_explicit_fx_multiplies(self):
         mod = op
+        env = {'USD_BRL_REFERENCE': '5', 'LIVE_TRADING_ENABLED': 'false'}
+
+        def _fail_fetch(**_kwargs):
+            return {'status': 'FX_MISSING', 'source': 'yahoo'}
+
         with patch.object(mod, '_fetch_paper_equity_usd', return_value=(100.0, None)):
-            brl, err = mod._fetch_paper_equity_brl({'USD_BRL_REFERENCE': '5'})
+            with patch('paper_audit.resolve_usd_brl', wraps=__import__('paper_audit').resolve_usd_brl):
+                with patch('v4_equity_feed.fetch_usd_brl_quote', side_effect=_fail_fetch):
+                    brl, err = mod._fetch_paper_equity_brl(env)
         self.assertIsNone(err)
         self.assertEqual(brl, Decimal('500'))
 
